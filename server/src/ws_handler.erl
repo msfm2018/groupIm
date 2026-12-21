@@ -473,8 +473,7 @@ send_group_message(Content, State) ->
                 <<"from">> => UserId,
                 <<"to">> => ?GROUP_ID,
                 <<"message">> => Content,
-                <<"timestamp">> => Timestamp,
-                <<"message_id">> => MessageId
+                <<"timestamp">> => Timestamp
             },
 
             %% 广播给所有其他在线用户
@@ -484,6 +483,7 @@ send_group_message(Content, State) ->
             send_json(#{
                 <<"type">> => <<"chat_sent">>,
                 <<"room">> => <<"group">>,
+                <<"message_id">> => MessageId,
                 <<"timestamp">> => Timestamp
             }, State);
 
