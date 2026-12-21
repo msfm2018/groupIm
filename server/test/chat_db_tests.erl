@@ -12,7 +12,8 @@ chat_db_test_() ->
              ?_test(register_login_and_revoke_case()),
              ?_test(expired_token_is_removed_case()),
              ?_test(legacy_password_is_rehashed_on_login_case()),
-             ?_test(friend_relationship_and_history_case())
+             ?_test(friend_relationship_and_history_case()),
+             ?_test(friend_request_lifecycle_case())
          ]
      end}.
 
@@ -80,3 +81,22 @@ friend_relationship_and_history_case() ->
     History = chat_db:history(<<"alice2">>, <<"bob2">>, 100),
     ?assertEqual(1, length(History)),
     ?assertEqual([], chat_db:history(<<"alice2">>, <<"carol2">>, 100)).
+
+friend_request_lifecycle_case() ->
+    {ok, <<"requester">>, _} =
+        chat_db:register(<<"requester">>, <<"secret123">>, <<"Requester">>),
+    {ok, <<"recipient">>, _} =
+        chat_db:register(<<"recipient">>, <<"secret123">>, <<"Recipient">>),
+    ?assertEqual(ok, chat_db:request_friend(<<"requester">>, <<"recipient">>)),
+    ?assertEqual(ok, chat_db:request_friend(<<"requester">>, <<"recipient">>)),
+    Requests = chat_db:pending_friend_requests(<<"recipient">>),
+    ?assertEqual(1, length(Requests)),
+    ?assertEqual(<<"requester">>, maps:get(user_id, hd(Requests))),
+    ?assertEqual(ok, chat_db:accept_friend_request(<<"recipient">>, <<"requester">>)),
+    ?assert(chat_db:are_friends(<<"requester">>, <<"recipient">>)),
+    ?assertEqual([], chat_db:pending_friend_requests(<<"recipient">>)),
+    ?assertEqual(ok, chat_db:remove_friend(<<"recipient">>, <<"requester">>)),
+    ?assertNot(chat_db:are_friends(<<"requester">>, <<"recipient">>)),
+    ?assertEqual(ok, chat_db:request_friend(<<"requester">>, <<"recipient">>)),
+    ?assertEqual(ok, chat_db:reject_friend_request(<<"recipient">>, <<"requester">>)),
+    ?assertEqual([], chat_db:pending_friend_requests(<<"recipient">>)).
