@@ -82,12 +82,17 @@ create_tables() ->
         {groups, [id, name, owner_id, created_at]},
         {group_members, [id, group_id, user_id, role, joined_at]},
         {group_invites, [id, group_id, from_id, to_id, created_at]},
-        {messages, [id, from_id, to_id, content, timestamp]}
+        {messages, [id, from_id, to_id, content, timestamp]},
+        {schema_migrations, [version, applied_at]}
     ],
     lists:foreach(fun create_table/1, Tables),
-    case mnesia:wait_for_tables([users, tokens, friends, friend_requests, groups, group_members, group_invites, messages], 30000) of
+    create_message_timeline_table(),
+    case mnesia:wait_for_tables(
+        [users, tokens, friends, friend_requests, groups, group_members,
+         group_invites, messages, schema_migrations, message_timeline], 30000) of
         ok ->
             ensure_indexes(),
+            backfill_message_timeline(),
             maybe_seed(),
             ok;
         {timeout, BadTables} ->
@@ -95,6 +100,56 @@ create_tables() ->
         {error, Reason} ->
             {error, {mnesia_tables_failed, Reason}}
     end.
+
+%% Ordered timeline keys make older-page reads proportional to page size,
+%% rather than the total number of messages in a conversation.
+create_message_timeline_table() ->
+    case mnesia:create_table(message_timeline, [
+        {attributes, [key, message_id]},
+        {type, ordered_set},
+        {disc_copies, [node()]}
+    ]) of
+        {atomic, ok} -> ok;
+        {aborted, {already_exists, message_timeline}} -> ok;
+        {aborted, Reason} ->
+            erlang:error({create_table_failed, message_timeline, Reason})
+    end.
+
+%% One-time, restart-safe migration for messages written before the timeline
+%% table existed. Dirty writes are idempotent; the marker is written last.
+backfill_message_timeline() ->
+    case mnesia:dirty_read(schema_migrations, message_timeline_v1) of
+        [_] -> ok;
+        [] ->
+            backfill_message_rows(mnesia:dirty_first(messages)),
+            mnesia:dirty_write({
+                schema_migrations, message_timeline_v1,
+                erlang:system_time(millisecond)
+            }),
+            ok
+    end.
+
+backfill_message_rows('$end_of_table') ->
+    ok;
+backfill_message_rows(Id) ->
+    case mnesia:dirty_read(messages, Id) of
+        [{messages, Id, FromId, ToId, _Content, Timestamp}] ->
+            Conversation = conversation_key(FromId, ToId),
+            Key = {Conversation, Timestamp, Id},
+            mnesia:dirty_write({message_timeline, Key, Id});
+        [] ->
+            ok
+    end,
+    backfill_message_rows(mnesia:dirty_next(messages, Id)).
+
+conversation_key(FromId, <<"__group__">>) ->
+    {public_lobby};
+conversation_key(_FromId, <<"grp_", _/binary>> = GroupId) ->
+    {private_group, GroupId};
+conversation_key(UserA, UserB) when UserA =< UserB ->
+    {direct, UserA, UserB};
+conversation_key(UserA, UserB) ->
+    {direct, UserB, UserA}.
 
 %% Add secondary indexes idempotently; Mnesia record positions include
 %% the record tag at tuple element 1, so the first attribute is position 2.
@@ -777,8 +832,8 @@ group_history_page(UserId, GroupId, Limit, BeforeTs, BeforeId)
         case mnesia:read(group_members, {GroupId, UserId}, read) of
             [] -> {error, permission_denied};
             [_] ->
-                Rows = mnesia:index_read(messages, GroupId, 4),
-                {ok, paginate_messages(Rows, Limit, BeforeTs, BeforeId)}
+                Conversation = conversation_key(UserId, GroupId),
+                {ok, timeline_page(Conversation, Limit, BeforeTs, BeforeId)}
         end
     end) of
         {atomic, {ok, Page}} -> {ok, Page};
@@ -806,6 +861,9 @@ save_message(FromId, ToId, Content)
     Timestamp = erlang:system_time(millisecond),
     case mnesia:transaction(fun() ->
         mnesia:write({messages, Id, FromId, ToId, Content, Timestamp}),
+        Conversation = conversation_key(FromId, ToId),
+        TimelineKey = {Conversation, Timestamp, Id},
+        mnesia:write({message_timeline, TimelineKey, Id}),
         Timestamp
     end) of
         {atomic, SavedAt} -> {ok, SavedAt};
@@ -825,23 +883,8 @@ history_page(UserId, FriendId, Limit, BeforeTs, BeforeId)
         when is_binary(UserId), is_binary(FriendId),
              is_integer(Limit), Limit > 0, Limit =< 200 ->
     case mnesia:transaction(fun() ->
-        Rows = case FriendId of
-            <<"__group__">> ->
-                mnesia:index_read(messages, <<"__group__">>, 4);
-            _ ->
-                Sent = [
-                    Row || {messages, _Id, _From, ToId, _Content, _Ts} = Row
-                               <- mnesia:index_read(messages, UserId, 3),
-                           ToId =:= FriendId
-                ],
-                Received = [
-                    Row || {messages, _Id, FromId, _To, _Content, _Ts} = Row
-                               <- mnesia:index_read(messages, UserId, 4),
-                           FromId =:= FriendId
-                ],
-                lists:usort(Sent ++ Received)
-        end,
-        paginate_messages(Rows, Limit, BeforeTs, BeforeId)
+        Conversation = conversation_key(UserId, FriendId),
+        timeline_page(Conversation, Limit, BeforeTs, BeforeId)
     end) of
         {atomic, Page} -> {ok, Page};
         {aborted, Reason} ->
@@ -850,32 +893,54 @@ history_page(UserId, FriendId, Limit, BeforeTs, BeforeId)
     end;
 history_page(_, _, _, _, _) -> {error, invalid_arguments}.
 
-%% Stable keyset pagination: timestamp alone is not unique, so message ID
-%% participates in ordering and in the exclusive "older than" boundary.
-paginate_messages(Rows, Limit, BeforeTs, BeforeId) ->
-    Sorted = lists:sort(
-        fun({messages, IdA, _, _, _, TsA},
-            {messages, IdB, _, _, _, TsB}) ->
-            {TsA, IdA} =< {TsB, IdB}
-        end, Rows),
-    Eligible = case {BeforeTs, BeforeId} of
-        {Ts, Id} when is_integer(Ts), is_binary(Id) ->
-            [R || {messages, MsgId, _, _, _, MsgTs} = R <- Sorted,
-                  {MsgTs, MsgId} < {Ts, Id}];
-        {undefined, undefined} -> Sorted;
-        _ -> []
+%% Read newest-to-oldest from the ordered timeline. At most Limit + 1
+%% keys are visited, and the extra key determines has_more.
+timeline_page(Conversation, Limit, BeforeTs, BeforeId) ->
+    StartKey = case {BeforeTs, BeforeId} of
+        {undefined, undefined} ->
+            {Conversation, infinity, <<>>};
+        {Ts, Id} when is_integer(Ts), is_binary(Id), byte_size(Id) =:= 16 ->
+            {Conversation, Ts, Id};
+        _ ->
+            invalid_cursor
     end,
-    HasMore = length(Eligible) > Limit,
-    PageRows = lists:sublist(lists:reverse(Eligible), Limit),
-    OrderedRows = lists:reverse(PageRows),
-    Messages = [
-        #{message_id => base64:encode(Id), from_id => From, to_id => To,
-          message => Content, timestamp => Ts}
-        || {messages, Id, From, To, Content, Ts} <- OrderedRows
-    ],
-    NextCursor = case {HasMore, OrderedRows} of
-        {true, [{messages, FirstId, _, _, _, FirstTs} | _]} ->
-            #{timestamp => FirstTs, message_id => base64:encode(FirstId)};
-        _ -> null
-    end,
-    #{messages => Messages, has_more => HasMore, next_cursor => NextCursor}.
+    case StartKey of
+        invalid_cursor ->
+            #{messages => [], has_more => false, next_cursor => null};
+        _ ->
+            Keys = collect_timeline_keys(
+                Conversation, StartKey, Limit + 1, []),
+            HasMore = length(Keys) > Limit,
+            SelectedNewestFirst = lists:sublist(Keys, Limit),
+            OrderedKeys = lists:reverse(SelectedNewestFirst),
+            Messages = [
+                begin
+                    [{messages, Id, From, To, Content, Timestamp}] =
+                        mnesia:read(messages, MessageId, read),
+                    #{message_id => base64:encode(Id), from_id => From,
+                      to_id => To, message => Content, timestamp => Timestamp}
+                end
+                || {_Conversation, _Ts, MessageId} <- OrderedKeys
+            ],
+            NextCursor = case {HasMore, OrderedKeys} of
+                {true, [{_Conv, FirstTs, FirstId} | _]} ->
+                    #{timestamp => FirstTs,
+                      message_id => base64:encode(FirstId)};
+                _ -> null
+            end,
+            #{messages => Messages, has_more => HasMore,
+              next_cursor => NextCursor}
+    end.
+
+collect_timeline_keys(_Conversation, _CurrentKey, 0, Acc) ->
+    Acc;
+collect_timeline_keys(Conversation, CurrentKey, Remaining, Acc) ->
+    case mnesia:prev(message_timeline, CurrentKey) of
+        '$end_of_table' ->
+            Acc;
+        {Conversation, _Timestamp, _MessageId} = Key ->
+            collect_timeline_keys(
+                Conversation, Key, Remaining - 1, [Key | Acc]);
+        _OtherConversation ->
+            Acc
+    end.
