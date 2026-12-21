@@ -393,20 +393,27 @@ public_group_single_copy_selective_ack_case() ->
         <<"pubreader">>, ReaderDevice, Seq1, base64:decode(Id1))),
     ?assertEqual({ok, []}, chat_db:pending_public_group_deliveries(
         <<"pubreader">>, ReaderDevice, 20, undefined)),
+    %% Older clients omit delivery_seq; the indexed message-id fallback ACKs it.
+    {ok, _TsLegacyAck, LegacyAckId, _SeqLegacyAck} = chat_db:save_group_message(
+        <<"pubowner">>, OwnerDevice, <<"__group__">>, <<"legacy client ack">>),
+    ?assertEqual(ok, chat_db:ack_public_group_delivery_by_id(
+        <<"pubreader">>, ReaderDevice, base64:decode(LegacyAckId))),
+    ?assertEqual({ok, []}, chat_db:pending_public_group_deliveries(
+        <<"pubreader">>, ReaderDevice, 20, undefined)),
     %% The first device of a user who was offline since account creation
     %% inherits the account-level cursor and receives messages sent meanwhile.
     OfflineDevice = <<"public-offline-device">>,
     ?assertEqual(ok, chat_db:register_device(<<"puboffline">>, OfflineDevice)),
     {ok, OfflinePending} = chat_db:pending_public_group_deliveries(
         <<"puboffline">>, OfflineDevice, 20, undefined),
-    ?assertEqual([Id1, Id2],
+    ?assertEqual([Id1, Id2, LegacyAckId],
         [maps:get(message_id, M) || M <- OfflinePending]),
     %% A device registered after these messages starts at the current tail.
     LateDevice = <<"public-late-device">>,
     ?assertEqual(ok, chat_db:register_device(<<"pubreader">>, LateDevice)),
     {ok, _Ts3, Id3, Seq3} = chat_db:save_group_message(
         <<"pubowner">>, OwnerDevice, <<"__group__">>, <<"public three">>),
-    ?assertEqual(Seq2 + 1, Seq3),
+    ?assertEqual(3, Seq3),
     {ok, [OnlyThird]} = chat_db:pending_public_group_deliveries(
         <<"pubreader">>, LateDevice, 20, undefined),
     ?assertEqual(Id3, maps:get(message_id, OnlyThird)),
