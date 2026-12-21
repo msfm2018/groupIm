@@ -59,7 +59,7 @@ direct_message_reconnect_delivery_and_ack_case() ->
 
     ReceiverState = #{
         authenticated => true, token => ReceiverToken,
-        user_id => <<"receiverws">>, nickname => <<"Receiver">>
+        user_id => <<"receiverws">>, device_id => <<"legacy_device">>, nickname => <<"Receiver">>
     },
     {reply, {text, DeliveryReply}, _} =
         ws_handler:websocket_info({deliver_pending, <<"receiverws">>}, ReceiverState),
