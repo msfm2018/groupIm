@@ -49,7 +49,7 @@ export default function () {
     {
       headers: { "Content-Type": "application/json" },
       timeout: "2m",
-      noConnectionReuse: true,
+      noConnectionReuse: __ENV.NO_CONNECTION_REUSE !== "false",
       tags: { endpoint: "login", scenario: "burst_100k" },
     }
   );
