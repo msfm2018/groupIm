@@ -20,6 +20,14 @@ init([]) ->
             modules => [pg]
         },
         #{
+            id => login_auth_gate,
+            start => {login_auth_gate, start_link, []},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [login_auth_gate]
+        },
+        #{
             id => login_rate_limiter,
             start => {login_rate_limiter, start_link, []},
             restart => permanent,
