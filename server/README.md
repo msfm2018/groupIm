@@ -12,7 +12,7 @@ rebar3 shell
 
 生产启动应使用 OTP release/service manager 启动 `imdemo` 应用，不要直接单独启动 handler 或 Cowboy listener。
 
-默认监听 HTTP 8080（可通过应用环境变量 `imdemo.http_port` 修改）。Cowboy HTTP/WebSocket listener 与 OTP `pg` 进程由 `imdemo_sup` 监督；在线用户 ETS 表由 supervisor 持有，应用停止或 supervisor 重启时会随生命周期清理/重建。
+默认监听 HTTP 8080（可通过应用环境变量 `imdemo.http_port` 修改）。上传目录默认是启动工作目录下的 `uploads/`，可通过 `imdemo.upload_dir` 配置为稳定的绝对路径。Cowboy HTTP/WebSocket listener 与 OTP `pg` 进程由 `imdemo_sup` 监督；在线用户 ETS 表由 supervisor 持有，应用停止或 supervisor 重启时会随生命周期清理/重建。
 
 路由：
 
@@ -37,7 +37,7 @@ Token 默认有效期为 7 天。服务端在每条入站业务消息和推送�
 
 ## Mnesia 数据与升级
 
-当前使用单节点 Mnesia disc_copies。启动时创建缺失表、安装二级索引，并执行有迁移标记的旧数据回填。迁移写入需保持幂等；升级前仍应备份整个 Mnesia 数据目录，并在生产数据副本上完成 v1 到 v2 的升级演练。当前项目尚未提供完整的自动备份/恢复工具或经真实 v1 数据副本验证的发布迁移流程。
+当前使用单节点 Mnesia disc_copies。启动时创建缺失表、安装二级索引，并执行有迁移标记的旧数据回填。迁移写入需保持幂等；升级前必须同时备份整个 Mnesia 数据目录和 `imdemo.upload_dir` 指向的上传文件目录（默认 `uploads/`）；附件引用记录在 Mnesia 中，附件二进制文件独立存放。两者必须成套备份和恢复，并在生产数据副本上完成 v1 到 v2 的升级演练。若更改服务工作目录，务必把 `imdemo.upload_dir` 固定为原上传目录的绝对路径，避免升级后出现附件引用存在但文件找不到。当前项目尚未提供完整的自动备份/恢复工具或经真实 v1 数据副本验证的发布迁移流程。
 
 不要在运行中删除 Mnesia 数据目录，否则用户、好友和消息数据会丢失。
 
