@@ -18,6 +18,7 @@ chat_db_test_() ->
              ?_test(friend_request_lifecycle_case()),
              ?_test(upload_content_validation_case()),
              ?_test(upload_quota_reservation_and_cleanup_case()),
+             ?_test(upload_reservation_schema_migration_case()),
              ?_test(private_group_authorization_case()),
              ?_test(durable_group_delivery_device_ack_case()),
              ?_test(public_group_single_copy_selective_ack_case()),
@@ -330,6 +331,35 @@ upload_quota_reservation_and_cleanup_case() ->
         restore_test_env(upload_user_quota_bytes, PreviousQuota),
         restore_test_env(upload_user_max_concurrent, PreviousConcurrent)
     end.
+
+upload_reservation_schema_migration_case() ->
+    UserId = <<"uploadschemauser">>,
+    FileName = <<"88888888888888888888888888888888.jpg">>,
+    {ok, UserId, _} =
+        chat_db:register(UserId, <<"secret123">>, <<"Schema User">>),
+    ?assertEqual(ok, chat_db:begin_upload(UserId, FileName)),
+    ?assertEqual(ok, chat_db:reserve_upload_bytes(UserId, FileName, 10)),
+    Transform = fun(
+        {upload_reservations, Name, Owner, Bytes, CreatedAt, _Status}
+    ) ->
+        {upload_reservations, Name, Owner, Bytes, CreatedAt}
+    end,
+    ?assertEqual(
+        {atomic, ok},
+        mnesia:transform_table(
+            upload_reservations, Transform,
+            [id, user_id, reserved_bytes, created_at])),
+    ?assertEqual(
+        [id, user_id, reserved_bytes, created_at],
+        mnesia:table_info(upload_reservations, attributes)),
+    ?assertEqual(ok, chat_db:start()),
+    ?assertEqual(
+        [id, user_id, reserved_bytes, created_at, status],
+        mnesia:table_info(upload_reservations, attributes)),
+    ?assertMatch(
+        [{upload_reservations, FileName, UserId, 10, _, active}],
+        mnesia:dirty_read(upload_reservations, FileName)),
+    ?assertEqual(ok, chat_db:release_upload(UserId, FileName)).
 
 restore_test_env(Key, {ok, Value}) ->
     application:set_env(imdemo, Key, Value);
