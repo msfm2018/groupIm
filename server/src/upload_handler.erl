@@ -68,7 +68,9 @@ types() ->
 init(Req0, State) ->
     case cowboy_req:method(Req0) of
         <<"OPTIONS">> ->
-            Req = cowboy_req:reply(204, cors_headers(), Req0),
+            Status = case http_cors:allowed(Req0) of true -> 204; false -> 403 end,
+            Req = cowboy_req:reply(Status,
+                http_cors:headers(Req0, <<"POST, OPTIONS">>), <<>>, Req0),
             {ok, Req, State};
         <<"POST">> ->
             handle_upload(Req0, State);
@@ -219,15 +221,8 @@ bearer_token(Req) ->
         _ -> undefined
     end.
 
-cors_headers() ->
-    #{
-        <<"access-control-allow-origin">> => <<"*">>,
-        <<"access-control-allow-methods">> => <<"POST, OPTIONS">>,
-        <<"access-control-allow-headers">> => <<"authorization, content-type">>
-    }.
-
 reply(Req, Status, Map, State) ->
-    Req2 = cowboy_req:reply(Status, maps:merge(cors_headers(), #{
+    Req2 = cowboy_req:reply(Status, maps:merge(http_cors:headers(Req, <<"POST, OPTIONS">>), #{
         <<"content-type">> => <<"application/json; charset=utf-8">>
     }), jsx:encode(Map), Req),
     {ok, Req2, State}.
