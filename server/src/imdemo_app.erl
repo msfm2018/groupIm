@@ -6,7 +6,12 @@
 start(_StartType, _StartArgs) ->
     case chat_db:start() of
         ok ->
-            imdemo_sup:start_link();
+            case upload_handler:recover_interrupted_uploads() of
+                ok ->
+                    imdemo_sup:start_link();
+                {error, Reason} ->
+                    {error, {upload_recovery_failed, Reason}}
+            end;
         {error, Reason} ->
             {error, {chat_db_start_failed, Reason}}
     end.
