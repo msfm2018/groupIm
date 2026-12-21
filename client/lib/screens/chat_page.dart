@@ -62,60 +62,126 @@ class _ChatPageState extends State<ChatPage> {
     final service = WebRtcCallService(
       onError: (error) => debugPrint('摄像头预览错误：$error'),
     );
+    var cameras = <MediaDeviceInfo>[];
+    String? selectedDeviceId;
+    var status = '正在检测摄像头设备...';
     try {
-      await service.startPreview();
+      cameras = await service.detectCameras();
+      final selectable = cameras.where((camera) => camera.deviceId.isNotEmpty);
+      selectedDeviceId = selectable.isNotEmpty ? selectable.first.deviceId : null;
+      status = cameras.isEmpty
+          ? '没有检测到摄像头。请检查 Windows 摄像头权限、设备管理器和摄像头连接。'
+          : '检测到 ${cameras.length} 个摄像头，请选择设备后启动预览。';
       if (!mounted) return;
+
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (dialogContext) => AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.videocam_rounded, color: Color(0xFF07C160)),
-              SizedBox(width: 8),
-              Text('摄像头预览'),
-            ],
-          ),
-          content: SizedBox(
-            width: 440,
-            height: 280,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: RTCVideoView(
-                service.localRenderer,
-                mirror: true,
-                objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            final cameraItems = <DropdownMenuItem<String>>[
+              const DropdownMenuItem(value: '', child: Text('系统默认摄像头')),
+              for (var i = 0; i < cameras.length; i++)
+                if (cameras[i].deviceId.isNotEmpty)
+                  DropdownMenuItem(
+                    value: cameras[i].deviceId,
+                    child: Text(
+                      cameras[i].label.trim().isEmpty ? '摄像头 ${i + 1}' : cameras[i].label,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+            ];
+            final selected = selectedDeviceId ?? '';
+            return AlertDialog(
+              title: const Row(children: [
+                Icon(Icons.videocam_rounded, color: Color(0xFF07C160)),
+                SizedBox(width: 8),
+                Text('摄像头设备检测'),
+              ]),
+              content: SizedBox(
+                width: 520,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(children: [
+                      const Expanded(child: Text('选择摄像头设备')),
+                      IconButton(
+                        tooltip: '重新检测设备',
+                        onPressed: () async {
+                          setDialogState(() => status = '正在重新检测...');
+                          try {
+                            final found = await service.detectCameras();
+                            setDialogState(() {
+                              cameras = found;
+                              final ids = found.map((camera) => camera.deviceId).where((id) => id.isNotEmpty);
+                              selectedDeviceId = ids.isNotEmpty ? ids.first : null;
+                              status = found.isEmpty
+                                  ? '没有检测到摄像头。检查设备管理器和 Windows 隐私权限。'
+                                  : '重新检测完成：${found.length} 个摄像头。';
+                            });
+                          } catch (error) {
+                            setDialogState(() => status = '设备检测失败：$error');
+                          }
+                        },
+                        icon: const Icon(Icons.refresh_rounded),
+                      ),
+                    ]),
+                    DropdownButtonFormField<String>(
+                      value: selected,
+                      isExpanded: true,
+                      items: cameraItems,
+                      onChanged: (value) => setDialogState(() {
+                        selectedDeviceId = value == null || value.isEmpty ? null : value;
+                      }),
+                      decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
+                    ),
+                    const SizedBox(height: 14),
+                    Container(
+                      height: 280,
+                      decoration: BoxDecoration(color: const Color(0xFF15191F), borderRadius: BorderRadius.circular(12)),
+                      clipBehavior: Clip.antiAlias,
+                      child: service.localStream != null
+                          ? RTCVideoView(
+                              service.localRenderer,
+                              mirror: true,
+                              objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+                            )
+                          : const Center(
+                              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                Icon(Icons.videocam_off_outlined, color: Colors.white70, size: 44),
+                                SizedBox(height: 10),
+                                Text('尚未启动摄像头', style: TextStyle(color: Colors.white70)),
+                              ]),
+                            ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(status, style: const TextStyle(fontSize: 13)),
+                  ],
+                ),
               ),
-            ),
-          ),
-          actions: [
-            TextButton.icon(
-              onPressed: () async {
-                try {
-                  await service.switchCamera();
-                } catch (error) {
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('切换摄像头失败：$error')),
-                    );
-                  }
-                }
-              },
-              icon: const Icon(Icons.cameraswitch_rounded),
-              label: const Text('切换摄像头'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('关闭预览'),
-            ),
-          ],
+              actions: [
+                TextButton(
+                  onPressed: () async {
+                    try {
+                      await service.stopPreview();
+                      await service.startPreview(deviceId: selectedDeviceId);
+                      setDialogState(() => status = '摄像头已启动，正在显示实时画面。');
+                    } catch (error) {
+                      setDialogState(() => status = '启动失败：$error');
+                    }
+                  },
+                  child: Text(service.localStream == null ? '启动预览' : '切换设备并预览'),
+                ),
+                FilledButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('关闭')),
+              ],
+            );
+          },
         ),
       );
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('无法启动摄像头：$error')),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('摄像头检测失败：$error')));
       }
     } finally {
       await service.close();
