@@ -16,8 +16,15 @@
 %% ============================================================
 
 init(Req0, _State) ->
-    {cowboy_websocket, Req0, #{authenticated => false},
-     #{idle_timeout => 60000, max_frame_size => 1024 * 1024}}.
+    case http_cors:allowed(Req0) of
+        true ->
+            {cowboy_websocket, Req0, #{authenticated => false},
+             #{idle_timeout => 60000, max_frame_size => 1024 * 1024}};
+        false ->
+            Req = cowboy_req:reply(403, #{<<"content-type">> => <<"text/plain">>},
+                                   <<"Forbidden">>, Req0),
+            {ok, Req, undefined}
+    end.
 
 websocket_init(State) ->
     {ok, State}.
