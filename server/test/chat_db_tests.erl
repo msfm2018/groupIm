@@ -22,6 +22,7 @@ chat_db_test_() ->
              ?_test(cursor_pagination_is_stable_case()),
              ?_test(message_timeline_backfill_case()),
              ?_test(attachment_index_backfill_case()),
+             ?_test(group_delivery_timeline_backfill_case()),
              {timeout, 120, ?_test(history_page_performance_smoke_case())},
              ?_test(secondary_indexes_exist_case())
          ]
@@ -495,8 +496,43 @@ history_page_performance_smoke_case() ->
         "[BENCH] history_page rows=~p page_size=100 newest_ms=~.3f older_ms=~.3f",
         [Count, NewestMicros / 1000, OlderMicros / 1000]).
 
+group_delivery_timeline_backfill_case() ->
+    {ok, <<"timelineuser">>, _} =
+        chat_db:register(<<"timelineuser">>, <<"secret123">>, <<"Timeline User">>),
+    MessageId = <<16#AB:128>>,
+    Timestamp = 1700000003000,
+    DeliveryKey = {<<"timelineuser">>, <<"legacy_device">>, MessageId},
+    mnesia:dirty_write({
+        messages, MessageId, <<"timelineuser">>, <<"__group__">>,
+        <<"legacy public delivery">>, Timestamp
+    }),
+    mnesia:dirty_write({
+        group_message_deliveries, DeliveryKey, <<"timelineuser">>,
+        <<"legacy_device">>, MessageId, <<"group">>, <<"__group__">>, Timestamp
+    }),
+    mnesia:dirty_delete(
+        group_delivery_timeline,
+        {<<"timelineuser">>, <<"legacy_device">>, Timestamp, MessageId}),
+    mnesia:dirty_delete(schema_migrations, group_delivery_timeline_v1),
+    ok = chat_db:start(),
+    ?assertEqual(
+        [{group_delivery_timeline,
+          {<<"timelineuser">>, <<"legacy_device">>, Timestamp, MessageId},
+          DeliveryKey}],
+        mnesia:dirty_read(
+            group_delivery_timeline,
+            {<<"timelineuser">>, <<"legacy_device">>, Timestamp, MessageId})),
+    ?assertMatch({ok, [_]}, chat_db:pending_group_deliveries(
+        <<"timelineuser">>, <<"legacy_device">>, 10, undefined, undefined)),
+    ?assertEqual(ok, chat_db:ack_group_delivery(
+        <<"timelineuser">>, <<"legacy_device">>, MessageId)),
+    ?assertEqual([], mnesia:dirty_read(
+        group_delivery_timeline,
+        {<<"timelineuser">>, <<"legacy_device">>, Timestamp, MessageId})).
+
 secondary_indexes_exist_case() ->
     ?assertEqual(ordered_set, mnesia:table_info(message_timeline, type)),
+    ?assertEqual(ordered_set, mnesia:table_info(group_delivery_timeline, type)),
     MessageIndexes = mnesia:table_info(messages, index),
     FriendIndexes = mnesia:table_info(friends, index),
     GroupMemberIndexes = mnesia:table_info(group_members, index),
