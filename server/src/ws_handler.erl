@@ -464,12 +464,29 @@ handle_msg(
         <<"users">> => Users
     }, State);
 
-%% 兼容旧客户端仍发 friend_list
+%% 返回当前用户的完整好友通讯录（包括离线好友）。
+%% 在线状态由 chat_registry 实时补充；非好友不会出现在此列表。
 handle_msg(
     #{<<"type">> := <<"friend_list">>},
     State
 ) ->
-    handle_msg(#{<<"type">> => <<"online_list">>}, State);
+    MyId = maps:get(user_id, State),
+    Online = maps:from_list(chat_registry:online_users()),
+    Friends = [
+        begin
+            FriendId = maps:get(user_id, Friend),
+            #{
+                <<"user_id">> => FriendId,
+                <<"nickname">> => maps:get(nickname, Friend, FriendId),
+                <<"online">> => maps:is_key(FriendId, Online)
+            }
+        end
+        || Friend <- chat_db:get_friends(MyId)
+    ],
+    send_json(#{
+        <<"type">> => <<"friend_list">>,
+        <<"friends">> => Friends
+    }, State);
 
 %% ============================================================
 %% 未知消息
