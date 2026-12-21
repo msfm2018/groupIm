@@ -1015,8 +1015,9 @@ is_group_member(_, _) -> false.
 delete_group_deliveries(UserId, GroupId) ->
     Rows = mnesia:index_read(group_message_deliveries, UserId, 3),
     lists:foreach(
-        fun(Row = {group_message_deliveries, _Key, UserId, _Device, _MessageId,
-                   <<"private_group">>, GroupId, _Created}) ->
+        fun(Row = {group_message_deliveries, _Key, RowUserId, _Device, _MessageId,
+                   <<"private_group">>, RowGroupId, _Created})
+                when RowUserId =:= UserId, RowGroupId =:= GroupId ->
                 delete_group_delivery(Row);
            (_) -> ok
         end, Rows),
