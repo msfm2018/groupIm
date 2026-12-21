@@ -62,6 +62,7 @@ handle_login(Req0, State) ->
                                 }, State);
 
                             {error, Reason} ->
+                                ok = login_rate_limiter:record_failure(IP, Username),
                                 reply(Req1, 401, #{
                                     <<"code">> => 1,
                                     <<"msg">> => Reason
