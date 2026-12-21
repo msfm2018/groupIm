@@ -340,6 +340,33 @@ class ChatController {
       ..addAll(unique);
   }
 
+  void _attachServerMessageId(Map<String, dynamic> data) {
+    final messageId = data['message_id']?.toString() ?? '';
+    final to = data['to']?.toString() ?? '';
+    final serverTimestamp = data['timestamp'];
+    if (messageId.isEmpty || to.isEmpty || serverTimestamp is! int) return;
+
+    // Match the newest optimistic local echo for this recipient. The server
+    // timestamp is assigned after the request reaches the server.
+    for (var i = messages.length - 1; i >= 0; i--) {
+      final item = messages[i];
+      if (item.from == username.value &&
+          item.to == to &&
+          item.messageId == null &&
+          (item.timestamp - serverTimestamp).abs() <= 120000) {
+        messages[i] = ChatMessage(
+          from: item.from,
+          to: item.to,
+          peerId: item.peerId,
+          message: item.message,
+          timestamp: serverTimestamp,
+          messageId: messageId,
+        );
+        return;
+      }
+    }
+  }
+
   void _onMessage(dynamic raw) {
     try {
       if (raw is! String) return;
@@ -591,10 +618,12 @@ class ChatController {
           break;
 
         case 'chat_sent':
+          _attachServerMessageId(data);
           status.value = '消息已发送';
           break;
 
         case 'chat_queued':
+          _attachServerMessageId(data);
           status.value = '对方当前离线，消息已保存';
           break;
 
