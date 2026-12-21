@@ -125,7 +125,7 @@ handle_msg(
     UserId = maps:get(user_id, State),
     try
         MessageId = base64:decode(EncodedId),
-        DeviceId = maps:get(device_id, State, <<"legacy">>),
+        DeviceId = maps:get(device_id, State, <<"legacy_device">>),
         case chat_db:ack_delivery(UserId, DeviceId, MessageId) of
             ok ->
                 send_json(#{<<"type">> => <<"message_acked">>,
@@ -662,7 +662,7 @@ websocket_info({deliver_pending, UserId},
                #{authenticated := true, user_id := UserId, token := Token} = State) ->
     case chat_db:authenticate(Token) of
         {ok, UserId} ->
-            DeviceId = maps:get(device_id, State, <<"legacy">>),
+            DeviceId = maps:get(device_id, State, <<"legacy_device">>),
             case chat_db:pending_deliveries(UserId, DeviceId, 500, undefined, undefined) of
                 {ok, Messages} -> pending_delivery_reply(Messages, UserId, DeviceId, State);
                 {error, _} -> {ok, State}
