@@ -322,9 +322,13 @@ handle_msg(#{<<"type">> := <<"group_kick">>,
              <<"group_id">> := GroupId, <<"user_id">> := TargetId}, State)
         when is_binary(GroupId), is_binary(TargetId) ->
     case chat_db:remove_group_member(maps:get(user_id, State), GroupId, TargetId) of
-        ok -> send_json(#{<<"type">> => <<"group_member_removed">>,
-                          <<"group_id">> => GroupId,
-                          <<"user_id">> => TargetId}, State);
+        ok ->
+            _ = chat_registry:send_to(TargetId, #{
+                <<"type">> => <<"group_removed">>, <<"group_id">> => GroupId
+            }),
+            send_json(#{<<"type">> => <<"group_member_removed">>,
+                        <<"group_id">> => GroupId,
+                        <<"user_id">> => TargetId}, State);
         {error, permission_denied} -> send_error(<<"无权移除此成员">>, State);
         {error, cannot_remove_owner} -> send_error(<<"不能移除群主">>, State);
         _ -> send_error(<<"成员移除失败">>, State)
@@ -335,9 +339,15 @@ handle_msg(#{<<"type">> := <<"group_transfer_owner">>,
         when is_binary(GroupId), is_binary(TargetId) ->
     case chat_db:transfer_group_ownership(
             maps:get(user_id, State), GroupId, TargetId) of
-        ok -> send_json(#{<<"type">> => <<"group_owner_transferred">>,
-                          <<"group_id">> => GroupId,
-                          <<"user_id">> => TargetId}, State);
+        ok ->
+            _ = chat_registry:send_to(TargetId, #{
+                <<"type">> => <<"group_owner_transferred">>,
+                <<"group_id">> => GroupId,
+                <<"user_id">> => TargetId
+            }),
+            send_json(#{<<"type">> => <<"group_owner_transferred">>,
+                        <<"group_id">> => GroupId,
+                        <<"user_id">> => TargetId}, State);
         {error, target_not_member} -> send_error(<<"新群主必须是现有群成员">>, State);
         _ -> send_error(<<"只有当前群主可以转让群主身份">>, State)
     end;
@@ -350,10 +360,15 @@ handle_msg(#{<<"type">> := <<"group_set_role">>,
     Role = case RoleBin of <<"admin">> -> admin; _ -> member end,
     case chat_db:set_group_role(maps:get(user_id, State),
                                 GroupId, TargetId, Role) of
-        ok -> send_json(#{<<"type">> => <<"group_role_updated">>,
-                          <<"group_id">> => GroupId,
-                          <<"user_id">> => TargetId,
-                          <<"role">> => RoleBin}, State);
+        ok ->
+            _ = chat_registry:send_to(TargetId, #{
+                <<"type">> => <<"group_role_changed">>,
+                <<"group_id">> => GroupId, <<"role">> => RoleBin
+            }),
+            send_json(#{<<"type">> => <<"group_role_updated">>,
+                        <<"group_id">> => GroupId,
+                        <<"user_id">> => TargetId,
+                        <<"role">> => RoleBin}, State);
         _ -> send_error(<<"只有群主可以调整成员角色">>, State)
     end;
 
