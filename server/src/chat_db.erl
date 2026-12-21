@@ -1193,8 +1193,9 @@ recover_stale_upload_reservations(TTLms)
     Cutoff = erlang:system_time(millisecond) - TTLms,
     case mnesia:transaction(fun() ->
         mnesia:foldl(
-            fun({upload_reservations, FileName, UserId, FileReserved, CreatedAt, active}, Acc)
-                    when CreatedAt =< Cutoff ->
+            fun({upload_reservations, FileName, UserId, FileReserved, CreatedAt, Status}, Acc)
+                    when CreatedAt =< Cutoff,
+                         (Status =:= active orelse Status =:= deleting) ->
                     mnesia:write({upload_reservations, FileName, UserId,
                                   FileReserved, CreatedAt, deleting}),
                     [{FileName, UserId} | Acc];
