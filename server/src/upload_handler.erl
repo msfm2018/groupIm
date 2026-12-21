@@ -306,6 +306,8 @@ stream_part(Req0, Io, Size0, UserId, FileName) ->
                                                        UserId, FileName);
                                 {error, quota_exceeded} ->
                                     {quota_exceeded, Req1};
+                                {error, global_quota_exceeded} ->
+                                    {global_quota_exceeded, Req1};
                                 {error, Reason} ->
                                     erlang:error({upload_reservation_failed, Reason})
                             end
