@@ -229,16 +229,25 @@ class WebRtcCallService {
     await initialize();
     _videoEnabled = video;
 
-    _localStream ??= await navigator.mediaDevices.getUserMedia({
-      'audio': true,
-      'video': video
-          ? {
-              'facingMode': 'user',
-              'width': {'ideal': 1280},
-              'height': {'ideal': 720},
-            }
-          : false,
-    });
+    // A call must always acquire its own complete media set. In particular,
+    // never reuse a camera-preview stream (which is intentionally video-only)
+    // as a call stream, otherwise the microphone sender is missing.
+    if (_localStream == null) {
+      _localStream = await navigator.mediaDevices.getUserMedia({
+        'audio': true,
+        'video': video
+            ? {
+                'facingMode': 'user',
+                'width': {'ideal': 1280},
+                'height': {'ideal': 720},
+              }
+            : false,
+      });
+    }
+    debugPrint(
+      'WebRTC local media ready: audioTracks=${_localStream!.getAudioTracks().length}, '
+      'videoTracks=${_localStream!.getVideoTracks().length}',
+    );
     localRenderer.srcObject = _localStream;
 
     _peerConnection ??= await createPeerConnection(_peerConfiguration);
@@ -254,18 +263,47 @@ class WebRtcCallService {
       });
     };
 
-    pc.onTrack = (event) {
+    pc.onTrack = (event) async {
+      // Some native WebRTC backends report streamless tracks. Do not silently
+      // drop them: create a remote MediaStream and attach audio/video tracks.
       if (event.streams.isNotEmpty) {
         _remoteStream = event.streams.first;
-        remoteRenderer.srcObject = _remoteStream;
-        onChanged?.call();
+      } else {
+        final remote = _remoteStream ?? await createLocalMediaStream(
+          'groupim-remote',
+        );
+        final alreadyAdded = remote.getTracks().any(
+          (track) => track.id == event.track.id,
+        );
+        if (!alreadyAdded) {
+          await remote.addTrack(event.track);
+        }
+        _remoteStream = remote;
       }
+      if (_renderersInitialized) {
+        remoteRenderer.srcObject = _remoteStream;
+      }
+      debugPrint(
+        'WebRTC remote track: kind=${event.track.kind}, '
+        'enabled=${event.track.enabled}, '
+        'remoteTracks=${_remoteStream?.getTracks().length ?? 0}',
+      );
+      onChanged?.call();
     };
 
     pc.onConnectionState = (state) {
       _connectionState = state.toString().split('.').last;
-      debugPrint('WebRTC connection state: $_connectionState');
+      debugPrint('WebRTC peer connection state: $_connectionState');
       onChanged?.call();
+    };
+    pc.onIceConnectionState = (state) {
+      debugPrint('WebRTC ICE connection state: $state');
+    };
+    pc.onIceGatheringState = (state) {
+      debugPrint('WebRTC ICE gathering state: $state');
+    };
+    pc.onSignalingState = (state) {
+      debugPrint('WebRTC signaling state: $state');
     };
 
     final senders = await pc.getSenders();
@@ -273,6 +311,8 @@ class WebRtcCallService {
       final alreadyAdded = senders.any((sender) => sender.track?.id == track.id);
       if (!alreadyAdded) {
         await pc.addTrack(track, _localStream!);
+        debugPrint('WebRTC local track added: kind=${track.kind}, '
+            'enabled=${track.enabled}');
       }
     }
     onChanged?.call();
