@@ -10,6 +10,7 @@
 ]).
 
 -define(GROUP_ID, <<"__group__">>).
+-define(MAX_CHAT_MESSAGE_BYTES, 65536).
 
 %% ============================================================
 %% WebSocket 握手：Token 通过首帧认证，不放入 URL
@@ -166,7 +167,8 @@ handle_msg(
         <<"message">> := Content
     } = Data,
     State
-) when is_binary(Content), byte_size(Content) > 0 ->
+) when is_binary(Content), byte_size(Content) > 0,
+       byte_size(Content) =< ?MAX_CHAT_MESSAGE_BYTES ->
 
     case maps:get(<<"to">>, Data, null) of
         null ->
@@ -183,6 +185,12 @@ handle_msg(
         _ ->
             send_error(<<"接收对象格式错误">>, State)
     end;
+
+handle_msg(
+    #{<<"type">> := <<"chat">>, <<"message">> := Content},
+    State
+) when is_binary(Content), byte_size(Content) > ?MAX_CHAT_MESSAGE_BYTES ->
+    send_error(<<"消息内容不能超过 64 KiB">>, State);
 
 %% ============================================================
 %% 查询聊天记录
