@@ -17,6 +17,7 @@ chat_db_test_() ->
              {timeout, 120, ?_test(pending_delivery_cursor_pagination_case())},
              ?_test(friend_request_lifecycle_case()),
              ?_test(upload_content_validation_case()),
+             ?_test(upload_quota_reservation_and_cleanup_case()),
              ?_test(private_group_authorization_case()),
              ?_test(durable_group_delivery_device_ack_case()),
              ?_test(public_group_single_copy_selective_ack_case()),
@@ -236,6 +237,73 @@ upload_content_validation_case() ->
     ok = file:write_file(Path, <<>>),
     ?assertNot(upload_handler:valid_content(Path, <<".txt">>)),
     ok = file:delete(Path).
+
+upload_quota_reservation_and_cleanup_case() ->
+    PreviousQuota = application:get_env(imdemo, upload_user_quota_bytes),
+    PreviousConcurrent = application:get_env(imdemo, upload_user_max_concurrent),
+    ok = application:set_env(imdemo, upload_user_quota_bytes, 100),
+    ok = application:set_env(imdemo, upload_user_max_concurrent, 2),
+    try
+        {ok, <<"quotaowner">>, _} =
+            chat_db:register(<<"quotaowner">>, <<"secret123">>, <<"Quota Owner">>),
+        {ok, <<"quotapeer">>, _} =
+            chat_db:register(<<"quotapeer">>, <<"secret123">>, <<"Quota Peer">>),
+        ?assertEqual(ok, chat_db:add_friend(<<"quotaowner">>, <<"quotapeer">>)),
+        File1 = <<"11111111111111111111111111111111.jpg">>,
+        File2 = <<"22222222222222222222222222222222.jpg">>,
+        File3 = <<"33333333333333333333333333333333.jpg">>,
+        File4 = <<"44444444444444444444444444444444.jpg">>,
+        File5 = <<"55555555555555555555555555555555.jpg">>,
+        ?assertEqual(ok, chat_db:begin_upload(<<"quotaowner">>, File1)),
+        ?assertEqual(ok, chat_db:reserve_upload_bytes(<<"quotaowner">>, File1, 60)),
+        ?assertEqual(ok, chat_db:begin_upload(<<"quotaowner">>, File2)),
+        ?assertEqual({error, too_many_uploads},
+                     chat_db:begin_upload(<<"quotaowner">>, File3)),
+        ?assertEqual(ok, chat_db:reserve_upload_bytes(<<"quotaowner">>, File2, 40)),
+        ?assertEqual({error, quota_exceeded},
+                     chat_db:reserve_upload_bytes(<<"quotaowner">>, File1, 1)),
+        ?assertEqual(ok, chat_db:commit_upload(<<"quotaowner">>, File1, 60)),
+        ?assertEqual(ok, chat_db:commit_upload(<<"quotaowner">>, File2, 40)),
+        ?assertEqual(
+            [{upload_usage, <<"quotaowner">>, 100, 0, 0}],
+            mnesia:dirty_read(upload_usage, <<"quotaowner">>)),
+        ?assertEqual(ok, chat_db:begin_upload(<<"quotaowner">>, File3)),
+        ?assertEqual({error, quota_exceeded},
+                     chat_db:reserve_upload_bytes(<<"quotaowner">>, File3, 1)),
+        ?assertEqual(ok, chat_db:release_upload(<<"quotaowner">>, File3)),
+        {ok, _Timestamp, _MessageId} = chat_db:save_direct_message(
+            <<"quotaowner">>, <<"quotapeer">>,
+            <<"[img]/files/", File1/binary>>),
+        ?assertEqual(
+            {error, attachment_not_owned_or_deleting},
+            chat_db:save_direct_message(
+                <<"quotapeer">>, <<"quotaowner">>,
+                <<"[img]/files/", File1/binary>>)),
+        {ok, [{File2, <<"quotaowner">>, 40}]} =
+            chat_db:claim_expired_uploads(0),
+        ?assertEqual(ok, chat_db:finish_upload_cleanup(File2)),
+        ?assertEqual(
+            [{upload_usage, <<"quotaowner">>, 60, 0, 0}],
+            mnesia:dirty_read(upload_usage, <<"quotaowner">>)),
+        ?assertEqual(ok, chat_db:begin_upload(<<"quotaowner">>, File4)),
+        ?assertEqual(ok, chat_db:reserve_upload_bytes(<<"quotaowner">>, File4, 40)),
+        ?assertEqual({error, quota_exceeded},
+                     chat_db:reserve_upload_bytes(<<"quotaowner">>, File4, 1)),
+        ?assertEqual(ok, chat_db:release_upload(<<"quotaowner">>, File4)),
+        ?assertEqual(ok, chat_db:begin_upload(<<"quotaowner">>, File5)),
+        ?assertEqual(ok, chat_db:reserve_upload_bytes(<<"quotaowner">>, File5, 10)),
+        {ok, [{File5, <<"quotaowner">>}]} =
+            chat_db:recover_stale_upload_reservations(0),
+        ?assertEqual(ok, chat_db:release_upload(<<"quotaowner">>, File5))
+    after
+        restore_test_env(upload_user_quota_bytes, PreviousQuota),
+        restore_test_env(upload_user_max_concurrent, PreviousConcurrent)
+    end.
+
+restore_test_env(Key, {ok, Value}) ->
+    application:set_env(imdemo, Key, Value);
+restore_test_env(Key, undefined) ->
+    application:unset_env(imdemo, Key).
 
 private_group_authorization_case() ->
     {ok, <<"owner1">>, _} =
