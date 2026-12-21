@@ -15,6 +15,7 @@ setup() ->
         _ ->
             false
     end,
+    TableOwned = ets:info(imdemo_online_users) =:= undefined,
     chat_registry:ensure_started(),
     RegistryOwned = case whereis(call_registry) of
         undefined ->
@@ -24,18 +25,20 @@ setup() ->
         _ ->
             false
     end,
-    #{pg_owned => PgOwned, registry_owned => RegistryOwned}.
+    #{pg_owned => PgOwned, registry_owned => RegistryOwned,
+      table_owned => TableOwned}.
 
-cleanup(#{registry_owned := true, pg_owned := PgOwned}) ->
-    _ = catch gen_server:stop(call_registry),
-    case PgOwned of
+cleanup(Context) ->
+    case maps:get(registry_owned, Context) of
+        true -> _ = catch gen_server:stop(call_registry);
+        false -> ok
+    end,
+    case maps:get(pg_owned, Context) of
         true -> _ = catch gen_server:stop(pg);
         false -> ok
     end,
-    ok;
-cleanup(#{registry_owned := false, pg_owned := PgOwned}) ->
-    case PgOwned of
-        true -> _ = catch gen_server:stop(pg);
+    case maps:get(table_owned, Context) of
+        true -> _ = catch ets:delete(imdemo_online_users);
         false -> ok
     end,
     ok.
