@@ -19,7 +19,9 @@ init(Req0, State) ->
         <<"HEAD">> ->
             handle_get(Req0, State);
         _ ->
-            Req = cowboy_req:reply(405, #{<<"allow">> => <<"GET, HEAD, OPTIONS">>}, Req0),
+            Headers = maps:merge(http_cors:headers(Req0, <<"GET, HEAD, OPTIONS">>),
+                #{<<"allow">> => <<"GET, HEAD, OPTIONS">>}),
+            Req = cowboy_req:reply(405, Headers, Req0),
             {ok, Req, State}
     end.
 
@@ -78,7 +80,9 @@ serve(Req0, Path, Size, Mime, State) ->
             {ok, Req, State};
         unsatisfiable ->
             Range = iolist_to_binary(io_lib:format("bytes */~B", [Size])),
-            Req = cowboy_req:reply(416, #{<<"content-range">> => Range}, Req0),
+            Headers = maps:merge(http_cors:headers(Req0, <<"GET, HEAD, OPTIONS">>),
+                #{<<"content-range">> => Range}),
+            Req = cowboy_req:reply(416, Headers, Req0),
             {ok, Req, State}
     end.
 
@@ -121,6 +125,7 @@ parse_range(_, _Size) ->
     full.
 
 not_found(Req0, State) ->
-    Req = cowboy_req:reply(404, #{<<"content-type">> => <<"text/plain">>},
-                           <<"Not Found">>, Req0),
+    Headers = maps:merge(http_cors:headers(Req0, <<"GET, HEAD, OPTIONS">>),
+        #{<<"content-type">> => <<"text/plain">>}),
+    Req = cowboy_req:reply(404, Headers, <<"Not Found">>, Req0),
     {ok, Req, State}.
