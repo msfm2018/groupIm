@@ -1,11 +1,13 @@
 -module(upload_handler).
 -behaviour(cowboy_handler).
 
+-include_lib("kernel/include/file.hrl").
+
 %% POST /upload   Authorization: Bearer <token>，multipart/form-data，字段名 file
 %% 成功返回 {"code":0,"url":"/files/xxxx.jpg","kind":"image"|"video","size":123}
 
 -export([init/2, upload_dir/0, ext_info/1, valid_content/2,
-         recover_interrupted_uploads/0, cleanup_stale_uploads/1, cleanup_orphan_uploads/1]).
+         recover_interrupted_uploads/0, backfill_legacy_attachment_quota/0,\n         cleanup_stale_uploads/1, cleanup_orphan_uploads/1]).
 
 -define(MAX_SIZE, 104857600).   %% 100 MB
 
@@ -41,6 +43,25 @@ release_recovered_upload(UserId, FileName, Rest) ->
     case chat_db:release_upload(UserId, FileName) of
         ok -> delete_recovered_uploads(Rest);
         {error, Reason} -> {error, {upload_reservation_release_failed, FileName, Reason}}
+    end.
+
+backfill_legacy_attachment_quota() ->
+    case chat_db:legacy_attachment_names() of
+        {ok, FileNames} ->
+            Items = lists:filtermap(
+                fun(FileName) ->
+                    Path = filename:join(upload_dir(), binary_to_list(FileName)),
+                    case file:read_file_info(Path) of
+                        {ok, Info} ->
+                            {true, {FileName, Info#file_info.size}};
+                        {error, _Reason} ->
+                            false
+                    end
+                end,
+                FileNames),
+            chat_db:backfill_legacy_uploads(Items);
+        {error, Reason} ->
+            {error, {legacy_attachment_scan_failed, Reason}}
     end.
 
 cleanup_stale_uploads(TTLms) ->
