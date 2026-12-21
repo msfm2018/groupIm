@@ -298,7 +298,8 @@ class ChatController {
   }
 
   String _newCallId() {
-    final bytes = List<int>.generate(24, (_) => Random.secure().nextInt(256));
+    final random = Random.secure();
+    final bytes = List<int>.generate(24, (_) => random.nextInt(256));
     return base64UrlEncode(bytes).replaceAll('=', '');
   }
 
