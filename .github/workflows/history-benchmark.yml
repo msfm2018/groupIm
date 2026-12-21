@@ -1,6 +1,9 @@
 name: History scale benchmark
 
 on:
+  push:
+    branches:
+      - "upgrade/v2.0-modern"
   workflow_dispatch:
     inputs:
       rows:
@@ -24,6 +27,7 @@ permissions:
 
 jobs:
   history-benchmark:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-scale-bench]')
     name: Isolated Mnesia history and write benchmark
     runs-on: ubuntu-latest
     timeout-minutes: 360
@@ -40,9 +44,9 @@ jobs:
         run: rebar3 compile
       - name: Run isolated benchmark
         env:
-          BENCH_ROWS: ${{ inputs.rows }}
-          BENCH_WORKERS: ${{ inputs.workers }}
-          BENCH_PAGE_SIZE: ${{ inputs.page_size }}
+          BENCH_ROWS: ${{ inputs.rows || (contains(github.event.head_commit.message, '[run-scale-bench:smoke]') && '10000' || '1000000') }}
+          BENCH_WORKERS: ${{ inputs.workers || '8' }}
+          BENCH_PAGE_SIZE: ${{ inputs.page_size || '100' }}
         run: |
           set -o pipefail
           erl -noshell -pa _build/default/lib/imdemo/ebin \
