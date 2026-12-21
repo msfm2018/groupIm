@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'core/app_config.dart';
+import 'models/chat_message.dart';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
@@ -30,96 +33,6 @@ void main() async{
   }
   MediaKit.ensureInitialized();
   runApp(const MyApp());
-}
-
-// Configure endpoints per build; production deployments must use HTTPS/WSS.
-// Android emulator: use http://10.0.2.2:8080 and ws://10.0.2.2:8080/ws.
-// Physical devices: pass the server LAN/domain address via --dart-define.
-const String httpBase = String.fromEnvironment(
-  'GROUPIM_HTTP_BASE',
-  defaultValue: 'http://127.0.0.1:8080',
-);
-const String wsBase = String.fromEnvironment(
-  'GROUPIM_WS_BASE',
-  defaultValue: 'ws://127.0.0.1:8080/ws',
-);
-
-/// 公共群聊的特殊 ID（与后端 __group__ 对应）
-const String groupPeerId = '__group__';
-
-/// 消息类型。图片/视频消息在服务端仍是普通文本，
-/// 内容形如 `[img]/files/xxx.jpg`、`[video]/files/xxx.mp4`。
-enum MsgKind { text, image, video, file, voice }
-
-const String imgPrefix = '[img]';
-const String videoPrefix = '[video]';
-const String filePrefix = '[file]'; // [file]/files/x.pdf|原文件名|字节数
-const String voicePrefix = '[voice]'; // [voice]/files/x.m4a|秒数
-
-String fmtSize(int bytes) {
-  if (bytes < 1024) return '${bytes}B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)}KB';
-  return '${(bytes / 1024 / 1024).toStringAsFixed(1)}MB';
-}
-
-const int maxUploadBytes = 100 * 1024 * 1024; // 与服务端限制一致
-
-class ChatMessage {
-  final String from;
-  final String to;
-  final String peerId;
-  final String message;
-  final int timestamp;
-
-  ChatMessage({
-    required this.from,
-    required this.to,
-    required this.peerId,
-    required this.message,
-    required this.timestamp,
-  });
-
-  bool isMine(String myId) => from == myId;
-
-  MsgKind get kind {
-    if (message.startsWith(imgPrefix)) return MsgKind.image;
-    if (message.startsWith(videoPrefix)) return MsgKind.video;
-    if (message.startsWith(filePrefix)) return MsgKind.file;
-    if (message.startsWith(voicePrefix)) return MsgKind.voice;
-    return MsgKind.text;
-  }
-
-  String get _prefix {
-    switch (kind) {
-      case MsgKind.image:
-        return imgPrefix;
-      case MsgKind.video:
-        return videoPrefix;
-      case MsgKind.file:
-        return filePrefix;
-      case MsgKind.voice:
-        return voicePrefix;
-      case MsgKind.text:
-        return '';
-    }
-  }
-
-  /// 去掉前缀后的内容，用 | 分隔：url|附加信息...
-  List<String> get _parts =>
-      message.substring(_prefix.length).trim().split('|');
-
-  /// 媒体完整 URL（服务端返回相对路径，这里拼上服务器地址）
-  String get mediaUrl {
-    final path = _parts.first;
-    return path.startsWith('http') ? path : '$httpBase$path';
-  }
-
-  int get voiceSeconds => _parts.length > 1 ? int.tryParse(_parts[1]) ?? 0 : 0;
-
-  String get fileName =>
-      _parts.length > 2 ? _parts.sublist(1, _parts.length - 1).join('|') : '文件';
-
-  int get fileSize => _parts.length > 2 ? int.tryParse(_parts.last) ?? 0 : 0;
 }
 
 class ChatController {
