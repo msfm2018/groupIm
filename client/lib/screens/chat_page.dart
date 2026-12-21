@@ -414,8 +414,29 @@ Widget chatView() {
         key: ValueKey(friendId),
         reverse: true,
         padding: EdgeInsets.all(_isWide ? 16 : 12),
-        itemCount: visibleMessages.length,
+        itemCount: visibleMessages.length + (chat.historyHasMore.value ? 1 : 0),
         itemBuilder: (context, index) {
+          if (index == visibleMessages.length) {
+            return Obx(() {
+              if (!chat.historyHasMore.value) return const SizedBox.shrink();
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: chat.historyLoading.value
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : TextButton.icon(
+                          onPressed: chat.loadOlderHistory,
+                          icon: const Icon(Icons.history, size: 18),
+                          label: const Text('加载更早消息'),
+                        ),
+                ),
+              );
+            });
+          }
           final item = visibleMessages[visibleMessages.length - 1 - index];
           final mine = item.isMine(chat.username.value);
 
