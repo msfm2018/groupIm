@@ -166,7 +166,13 @@ handle_msg(
 
             case FriendId of
                 Friend when is_binary(Friend), byte_size(Friend) > 0 ->
-                    send_history(Friend, <<"direct">>, State);
+                    MyId = maps:get(user_id, State),
+                    case chat_db:are_friends(MyId, Friend) of
+                        true ->
+                            send_history(Friend, <<"direct">>, State);
+                        false ->
+                            send_error(<<"无权查看该会话记录">>, State)
+                    end;
 
                 _ ->
                     send_error(<<"聊天对象不能为空">>, State)
@@ -183,6 +189,11 @@ handle_msg(
 ) ->
     MyId = maps:get(user_id, State),
 
+    %% Only expose online users who are already authorized contacts.
+    FriendIds = [
+        maps:get(user_id, Friend)
+        || Friend <- chat_db:get_friends(MyId)
+    ],
     Users = [
         #{
             <<"user_id">> => Uid,
@@ -190,7 +201,8 @@ handle_msg(
             <<"online">> => true
         }
         || {Uid, Nick} <- chat_registry:online_users(),
-           Uid =/= MyId
+           Uid =/= MyId,
+           lists:member(Uid, FriendIds)
     ],
 
     send_json(#{
@@ -259,12 +271,11 @@ send_direct_message(ToId, Content, State) ->
             send_error(<<"不能给自己发送私人消息">>, State);
 
         false ->
-            case chat_db:get_user(ToId) of
-                {ok, _User} ->
+            case chat_db:are_friends(UserId, ToId) of
+                true ->
                     save_and_send_direct(ToId, Content, State);
-
-                _ ->
-                    send_error(<<"用户不存在">>, State)
+                false ->
+                    send_error(<<"只能向已建立好友关系的用户发送私聊消息">>, State)
             end
     end.
 
