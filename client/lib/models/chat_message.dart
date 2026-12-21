@@ -22,6 +22,7 @@ class ChatMessage {
   final String peerId;
   final String message;
   final int timestamp;
+  final String? messageId;
 
   ChatMessage({
     required this.from,
@@ -29,6 +30,7 @@ class ChatMessage {
     required this.peerId,
     required this.message,
     required this.timestamp,
+    this.messageId,
   });
 
   bool isMine(String myId) => from == myId;
