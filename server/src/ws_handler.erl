@@ -84,6 +84,7 @@ authenticate_connection(Token, State) ->
                         <<"user_id">> => UserId,
                         <<"nickname">> => Nickname
                     },
+                    self() ! {deliver_pending, UserId},
                     {reply, {text, jsx:encode(Welcome)}, AuthState};
                 _ -> send_error(<<"用户不存在">>, State)
             end;
@@ -106,6 +107,23 @@ handle_msg(
 %% ============================================================
 %% 公共群聊和私人单聊
 %% ============================================================
+
+handle_msg(
+    #{<<"type">> := <<"message_ack">>, <<"message_id">> := EncodedId},
+    State
+) when is_binary(EncodedId) ->
+    UserId = maps:get(user_id, State),
+    try
+        MessageId = base64:decode(EncodedId),
+        case chat_db:ack_delivery(UserId, MessageId) of
+            ok ->
+                send_json(#{<<"type">> => <<"message_acked">>,
+                            <<"message_id">> => EncodedId}, State);
+            _ -> send_error(<<"消息确认失败">>, State)
+        end
+    catch
+        _:_ -> send_error(<<"消息 ID 格式无效">>, State)
+    end;
 
 handle_msg(
     #{
@@ -528,12 +546,13 @@ send_direct_message(ToId, Content, State) ->
 save_and_send_direct(ToId, Content, State) ->
     UserId = maps:get(user_id, State),
 
-    case chat_db:save_message(UserId, ToId, Content) of
-        {ok, Timestamp} ->
+    case chat_db:save_direct_message(UserId, ToId, Content) of
+        {ok, Timestamp, MessageId} ->
 
             Payload = #{
                 <<"type">> => <<"chat">>,
                 <<"room">> => <<"direct">>,
+                <<"message_id">> => MessageId,
                 <<"from">> => UserId,
                 <<"to">> => ToId,
                 <<"message">> => Content,
@@ -547,13 +566,14 @@ save_and_send_direct(ToId, Content, State) ->
                     send_json(#{
                         <<"type">> => <<"chat_sent">>,
                         <<"to">> => ToId,
+                        <<"message_id">> => MessageId,
                         <<"timestamp">> => Timestamp
                     }, State);
-
                 false ->
                     send_json(#{
                         <<"type">> => <<"chat_queued">>,
                         <<"to">> => ToId,
+                        <<"message_id">> => MessageId,
                         <<"timestamp">> => Timestamp
                     }, State)
             end;
@@ -627,6 +647,48 @@ send_error(Message, State) ->
 %% 接收其他 WebSocket 进程发来的消息
 %% ============================================================
 
+websocket_info({deliver_pending, UserId},
+               #{authenticated := true, user_id := UserId, token := Token} = State) ->
+    case chat_db:authenticate(Token) of
+        {ok, UserId} ->
+            case chat_db:pending_deliveries(UserId, 500) of
+                {ok, [Message | Rest]} ->
+                    self() ! {deliver_pending_batch, Rest, UserId},
+                    Payload = #{
+                        <<"type">> => <<"chat">>,
+                        <<"room">> => <<"direct">>,
+                        <<"message_id">> => maps:get(message_id, Message),
+                        <<"from">> => maps:get(from_id, Message),
+                        <<"to">> => maps:get(to_id, Message),
+                        <<"message">> => maps:get(message, Message),
+                        <<"timestamp">> => maps:get(timestamp, Message)
+                    },
+                    {reply, {text, jsx:encode(Payload)}, State};
+                {ok, []} -> {ok, State};
+                {error, _} -> {ok, State}
+            end;
+        _ -> {stop, State}
+    end;
+websocket_info({deliver_pending_batch, [Message | Rest], UserId},
+               #{authenticated := true, user_id := UserId, token := Token} = State) ->
+    case chat_db:authenticate(Token) of
+        {ok, UserId} ->
+            case Rest of
+                [] -> ok;
+                _ -> self() ! {deliver_pending_batch, Rest, UserId}
+            end,
+            Payload = #{
+                <<"type">> => <<"chat">>,
+                <<"room">> => <<"direct">>,
+                <<"message_id">> => maps:get(message_id, Message),
+                <<"from">> => maps:get(from_id, Message),
+                <<"to">> => maps:get(to_id, Message),
+                <<"message">> => maps:get(message, Message),
+                <<"timestamp">> => maps:get(timestamp, Message)
+            },
+            {reply, {text, jsx:encode(Payload)}, State};
+        _ -> {stop, State}
+    end;
 websocket_info({ws_send, Data}, #{authenticated := true, token := Token} = State) ->
     case chat_db:authenticate(Token) of
         {ok, _UserId} -> {reply, {text, jsx:encode(Data)}, State};
