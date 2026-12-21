@@ -116,7 +116,7 @@ class WebRtcCallService {
   Future<void> stopPreview() async {
     final local = _localStream;
     _localStream = null;
-    localRenderer.srcObject = null;
+    if (_renderersInitialized) localRenderer.srcObject = null;
     if (local != null) {
       for (final track in local.getTracks()) {
         await track.stop();
