@@ -45,6 +45,7 @@ void main() {
       return http.Response(
         jsonEncode({'code': 1, 'msg': '用户名已存在'}),
         409,
+        headers: {'content-type': 'application/json; charset=utf-8'},
       );
     });
     final service = AuthService(client: client);
