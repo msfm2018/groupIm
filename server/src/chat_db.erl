@@ -105,19 +105,71 @@ ensure_user(UserId, Password, Nickname) ->
     end),
     ok.
 
+%% PBKDF2-HMAC-SHA256 with a per-password random salt.
+%% Legacy 32-byte SHA-256 hashes are verified once and upgraded on login.
 password_hash(Password) ->
-    crypto:hash(sha256, Password).
+    Salt = crypto:strong_rand_bytes(16),
+    Iterations = 210000,
+    Derived = crypto:pbkdf2_hmac(sha256, Password, Salt, Iterations, 32),
+    <<"pbkdf2_sha256$",
+      (integer_to_binary(Iterations))/binary, "$",
+      (base64:encode(Salt))/binary, "$",
+      (base64:encode(Derived))/binary>>.
+
+verify_password(Password, <<"pbkdf2_sha256$", Rest/binary>>) ->
+    try
+        [IterationsBin, Salt64, Expected64] = binary:split(Rest, <<"$">>, [global]),
+        Iterations = binary_to_integer(IterationsBin),
+        Salt = base64:decode(Salt64),
+        Expected = base64:decode(Expected64),
+        Iterations > 0 andalso Iterations =< 1000000 andalso
+            secure_equal(
+                crypto:pbkdf2_hmac(sha256, Password, Salt, Iterations, 32),
+                Expected
+            )
+    catch
+        _:_ -> false
+    end;
+verify_password(Password, LegacyHash)
+        when is_binary(LegacyHash), byte_size(LegacyHash) =:= 32 ->
+    secure_equal(crypto:hash(sha256, Password), LegacyHash);
+verify_password(_, _) ->
+    false.
+
+is_legacy_password_hash(Hash) ->
+    is_binary(Hash) andalso byte_size(Hash) =:= 32.
+
+secure_equal(A, B) when byte_size(A) =:= byte_size(B) ->
+    secure_equal(A, B, 0) =:= 0;
+secure_equal(_, _) ->
+    false.
+
+secure_equal(<<>>, <<>>, Acc) ->
+    Acc;
+secure_equal(<<A, ARest/binary>>, <<B, BRest/binary>>, Acc) ->
+    secure_equal(ARest, BRest, Acc bor (A bxor B)).
 
 login(Username, Password)
         when is_binary(Username), is_binary(Password) ->
     Token = base64:encode(crypto:strong_rand_bytes(32)),
     Now = erlang:system_time(millisecond),
-    Hash = password_hash(Password),
     case mnesia:transaction(fun() ->
-        case mnesia:read(users, Username, read) of
-            [{users, UserId, _Name, Hash, Nickname}] ->
-                mnesia:write({tokens, Token, UserId, Now}),
-                {ok, UserId, Nickname, Token};
+        case mnesia:read(users, Username, write) of
+            [{users, UserId, _Name, StoredHash, Nickname}] ->
+                case verify_password(Password, StoredHash) of
+                    true ->
+                        case is_legacy_password_hash(StoredHash) of
+                            true ->
+                                mnesia:write({users, UserId, Username,
+                                              password_hash(Password), Nickname});
+                            false ->
+                                ok
+                        end,
+                        mnesia:write({tokens, Token, UserId, Now}),
+                        {ok, UserId, Nickname, Token};
+                    false ->
+                        {error, <<"账号或密码错误">>}
+                end;
             _ ->
                 {error, <<"账号或密码错误">>}
         end
