@@ -32,6 +32,8 @@ rebar3 eunit
 
 也可在已执行 `rebar3 compile` 的服务器目录中运行：
 
+在升级分支上可用空提交显式触发 GitHub Actions：提交信息包含 `[run-scale-bench:smoke]` 时运行 10,000 条冒烟基准；包含 `[run-scale-bench]` 时运行默认 1,000,000 条规模基准。普通提交不会执行该压力任务。
+
 ```bash
 erl -noshell -pa _build/default/lib/imdemo/ebin \
   -eval 'history_bench:run(1000000, 8, 100), halt().'
