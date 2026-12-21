@@ -20,6 +20,14 @@ init([]) ->
             modules => [pg]
         },
         #{
+            id => call_registry,
+            start => {call_registry, start_link, []},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [call_registry]
+        },
+        #{
             id => login_auth_gate,
             start => {login_auth_gate, start_link, []},
             restart => permanent,
