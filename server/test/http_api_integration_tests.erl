@@ -52,6 +52,11 @@ restore_env(App, Key, {ok, Value}) -> application:set_env(App, Key, Value);
 restore_env(App, Key, undefined) -> application:unset_env(App, Key).
 
 http_register_login_logout(#{port := Port}) ->
+    OversizedBody = binary:copy(<<"x">>, 16385),
+    {ok, {{_, 413, _}, _, _}} =
+        httpc:request(post,
+            {url(Port, "/login"), [], "application/json", OversizedBody},
+            [{timeout, 5000}], [{body_format, binary}]),
     {ok, {{_, 204, _}, AllowedHeaders, _}} =
         httpc:request(options,
             {url(Port, "/register"), [{"origin", "https://client.example"}]},
