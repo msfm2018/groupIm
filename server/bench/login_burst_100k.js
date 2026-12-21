@@ -49,6 +49,7 @@ export default function () {
     {
       headers: { "Content-Type": "application/json" },
       timeout: "2m",
+      noConnectionReuse: true,
       tags: { endpoint: "login", scenario: "burst_100k" },
     }
   );
