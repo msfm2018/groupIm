@@ -131,8 +131,15 @@ save_file(Filename, Req1, State) ->
             Name = <<(random_hex())/binary, Ext/binary>>,
             Path = filename:join(upload_dir(), binary_to_list(Name)),
             {ok, Io} = file:open(Path, [write, binary, raw]),
-            Result = stream_part(Req1, Io, 0),
-            ok = file:close(Io),
+            Result = try
+                stream_part(Req1, Io, 0)
+            catch
+                Class:Reason:Stack ->
+                    _ = file:delete(Path),
+                    erlang:raise(Class, Reason, Stack)
+            after
+                _ = file:close(Io)
+            end,
             case Result of
                 {ok, Size, Req2} ->
                     case Size > 0 andalso valid_content(Path, Ext) of
