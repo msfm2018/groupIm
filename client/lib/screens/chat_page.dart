@@ -1050,7 +1050,7 @@ Widget voiceHoldButton() {
             children: [
               const Expanded(
                 child: Text(
-                  '好友与在线用户',
+                  '好友',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
               ),
@@ -1211,19 +1211,20 @@ Widget voiceHoldButton() {
                   }),
                   const Divider(height: 1),
                 ],
-                if (chat.onlineUsers.isEmpty)
+                if (chat.friends.isEmpty)
                   const Padding(
-                    padding: EdgeInsets.all(16),
+                    padding: EdgeInsets.all(20),
                     child: Text(
-                      '暂无其他在线用户\n等其他人登录后即可私聊',
+                      '暂无好友\n通过右上角添加好友，好友通过申请后会显示在这里',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.grey),
+                      style: TextStyle(color: Colors.grey, height: 1.6),
                     ),
                   )
                 else
-                  ...chat.onlineUsers.map((user) {
-                    final id = user['user_id'].toString();
-                    final name = (user['nickname'] ?? id).toString();
+                  ...chat.friends.map((friend) {
+                    final id = friend['user_id'].toString();
+                    final name = (friend['nickname'] ?? id).toString();
+                    final isOnline = friend['online'] == true;
                     final selected = selectedId == id;
                     final count = unreadMap[id] ?? 0;
 
@@ -1231,11 +1232,23 @@ Widget voiceHoldButton() {
                       context: context,
                       selected: selected,
                       title: name,
-                      subtitleWidget: const Row(
+                      subtitleWidget: Row(
                         children: [
-                          Icon(Icons.circle, size: 8, color: Colors.green),
-                          SizedBox(width: 5),
-                          Text('在线', style: TextStyle(fontSize: 12)),
+                          Icon(
+                            Icons.circle,
+                            size: 8,
+                            color: isOnline
+                                ? const Color(0xFF07C160)
+                                : const Color(0xFFB8BEC8),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            isOnline ? '在线' : '离线',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF8993A3),
+                            ),
+                          ),
                         ],
                       ),
                       leading: CircleAvatar(
