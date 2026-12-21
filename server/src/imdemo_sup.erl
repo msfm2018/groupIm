@@ -23,7 +23,7 @@ init([]) ->
             id => http_listener,
             start => {imdemo_listener, start_link, []},
             restart => permanent,
-            shutdown => infinity,
+            shutdown => 5000,
             type => supervisor,
             modules => [ranch_listener_sup]
         }
