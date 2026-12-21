@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hw/main.dart';
+import 'package:groupim_client/main.dart';
 
 void main() {
   testWidgets('shows the login screen', (tester) async {
