@@ -358,7 +358,8 @@ legacy_attachment_quota_backfill_case() ->
         UserId = <<"legacyowner">>,
         PeerId = <<"legacypeer">>,
         OutsiderId = <<"legacyoutsider">>,
-        FileName = <<"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.jpg">>,
+        FileName = list_to_binary(io_lib:format(
+            "~32.16.0b.jpg", [erlang:unique_integer([positive])])),
         MessageId = <<888:128>>,
         Content = <<"[img]/files/", FileName/binary>>,
         {ok, UserId, _} =
