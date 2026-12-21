@@ -339,10 +339,15 @@ class ChatController {
 
   void _removeOnlineUser(String userId) {
     onlineUsers.removeWhere((u) => u['user_id'] == userId);
-    for (final friend in friends) {
-      if (friend['user_id'] == userId) friend['online'] = false;
-    }
-    friends.refresh();
+    final updatedFriends = friends.map((friend) {
+      return {
+        ...friend,
+        if (friend['user_id'] == userId) 'online': false,
+      };
+    }).toList();
+    friends
+      ..clear()
+      ..addAll(updatedFriends);
   }
 
   void _incUnread(String fromId) {
@@ -416,7 +421,6 @@ class ChatController {
           requestGroupInvites();
           break;
 
-        case 'online_list':
         case 'friend_list':
           friends
             ..clear()
@@ -439,12 +443,17 @@ class ChatController {
             ..clear()
             ..addAll((data['users'] as List? ?? [])
                 .map((item) => Map<String, dynamic>.from(item as Map)));
-          for (final friend in friends) {
-            friend['online'] = onlineUsers.any(
-              (online) => online['user_id'] == friend['user_id'],
-            );
-          }
-          friends.refresh();
+          final updatedFriends = friends.map((friend) {
+            return {
+              ...friend,
+              'online': onlineUsers.any(
+                (online) => online['user_id'] == friend['user_id'],
+              ),
+            };
+          }).toList();
+          friends
+            ..clear()
+            ..addAll(updatedFriends);
           break;
 
         case 'friend_requests':
