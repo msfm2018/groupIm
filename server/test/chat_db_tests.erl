@@ -8,11 +8,11 @@ chat_db_test_() ->
      fun cleanup/1,
      fun(_Dir) ->
          [
-             ?_test(demo_accounts_are_not_seeded_by_default_test()),
-             ?_test(register_login_and_revoke_test()),
-             ?_test(expired_token_is_removed_test()),
-             ?_test(legacy_password_is_rehashed_on_login_test()),
-             ?_test(friend_relationship_and_history_test())
+             ?_test(demo_accounts_are_not_seeded_by_default_case()),
+             ?_test(register_login_and_revoke_case()),
+             ?_test(expired_token_is_removed_case()),
+             ?_test(legacy_password_is_rehashed_on_login_case()),
+             ?_test(friend_relationship_and_history_case())
          ]
      end}.
 
@@ -33,10 +33,10 @@ cleanup(Dir) ->
     _ = file:del_dir_r(Dir),
     ok.
 
-demo_accounts_are_not_seeded_by_default_test() ->
+demo_accounts_are_not_seeded_by_default_case() ->
     ?assertEqual({error, not_found}, chat_db:get_user(<<"admin">>)).
 
-register_login_and_revoke_test() ->
+register_login_and_revoke_case() ->
     {ok, <<"tester">>, <<"Tester">>} =
         chat_db:register(<<"tester">>, <<"secret123">>, <<"Tester">>),
     {ok, <<"tester">>, <<"Tester">>, Token} =
@@ -45,14 +45,14 @@ register_login_and_revoke_test() ->
     ?assertEqual(ok, chat_db:revoke_token(Token)),
     ?assertEqual({error, invalid_token}, chat_db:authenticate(Token)).
 
-expired_token_is_removed_test() ->
+expired_token_is_removed_case() ->
     Token = <<"expired-token">>,
     CreatedAt = erlang:system_time(millisecond) - 604800001,
     mnesia:dirty_write({tokens, Token, <<"expired-user">>, CreatedAt}),
     ?assertEqual({error, expired_token}, chat_db:authenticate(Token)),
     ?assertEqual([], mnesia:dirty_read(tokens, Token)).
 
-legacy_password_is_rehashed_on_login_test() ->
+legacy_password_is_rehashed_on_login_case() ->
     Username = <<"legacyuser">>,
     Password = <<"legacy-pass">>,
     LegacyHash = crypto:hash(sha256, Password),
@@ -65,7 +65,7 @@ legacy_password_is_rehashed_on_login_test() ->
         mnesia:dirty_read(users, Username),
     ?assertMatch(<<"pbkdf2_sha256$", _/binary>>, NewHash).
 
-friend_relationship_and_history_test() ->
+friend_relationship_and_history_case() ->
     {ok, <<"alice2">>, _} =
         chat_db:register(<<"alice2">>, <<"secret123">>, <<"Alice 2">>),
     {ok, <<"bob2">>, _} =
