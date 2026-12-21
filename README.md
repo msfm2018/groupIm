@@ -1,11 +1,52 @@
-## 为了验证   
-### flutter包  rxflare 和 rxws 的使用 
-#### AI一天成果 
+# groupIm
 
+一个基于 Flutter + Erlang/OTP + Cowboy + Mnesia 的局域网即时通讯项目。客户端使用 RxFlare 管理响应式状态、RxWS 承载 WebSocket 通信，支持文字、图片、视频、文件和语音消息。
 
-# 
+## 项目结构
 
-<p align="center">
-  <img src="https://github.com/msfm2018/groupIm/blob/v1/index.png?raw=true" height="500">
-  <img src="https://github.com/msfm2018/groupIm/blob/v1/index.jpg?raw=true" height="500">
-</p>
+- `client/`：Flutter 客户端。
+- `server/`：Erlang/OTP + Cowboy 服务端。
+- `docs/V2.0_UPGRADE_PLAN.md`：v2.0 全面升级任务、风险和验收进度。
+
+## 本地运行
+
+### 1. 启动服务端
+
+安装 Erlang/OTP 及 rebar3 后：
+
+```bash
+cd server
+rebar3 compile
+rebar3 shell
+```
+
+服务端默认监听 HTTP 8080，WebSocket 路径为 `/ws`。
+
+### 2. 启动 Flutter 客户端
+
+```bash
+cd client
+flutter pub get
+flutter run \
+  --dart-define=GROUPIM_HTTP_BASE=http://127.0.0.1:8080 \
+  --dart-define=GROUPIM_WS_BASE=ws://127.0.0.1:8080/ws
+```
+
+在 Android 模拟器中，通常将主机地址改为 `10.0.2.2`；在局域网真机上，改为服务端电脑的局域网 IP。
+
+## 通信与认证
+
+- HTTP：`POST /register`、`POST /login`、`POST /logout`、`POST /upload`。
+- WebSocket：`ws://<host>:8080/ws`。握手 URL 不携带 Token；连接后第一帧必须发送 `{"type":"auth","token":"..."}`，认证成功后才能发送业务消息。
+- 上传、注销和文件下载均使用 `Authorization: Bearer <token>` 请求头。
+- 登录 Token 默认有效期为 7 天；注销会撤销当前 Token。
+- 私聊仅允许已建立双向好友关系的双方访问；好友申请支持发送、查看、接受和拒绝。
+- 当前 `公共群聊` 是所有已认证用户可见的公共聊天室，不是带成员/角色管理的私有群组。
+
+## 重要安全说明
+
+本项目按部署要求保留 HTTP + `ws://`，不强制切换 HTTPS/WSS。**HTTP 和 WebSocket 内容均为明文传输**；应用层 Token 认证、权限检查和文件授权不能替代传输加密。只建议在可信的局域网/私有网络中使用，不要在不可信公共网络中传输敏感信息。
+
+## 测试
+
+GitHub Actions 会执行 Flutter analyze/widget tests，以及 Erlang 编译和 EUnit。升级计划中的未完成项目和最新验证状态请查看 [v2.0 升级计划](docs/V2.0_UPGRADE_PLAN.md)。
