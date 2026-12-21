@@ -107,6 +107,7 @@ http_register_login_logout(#{port := Port}) ->
     LogoutData = jsx:decode(LogoutResponse, [return_maps]),
     ?assertEqual(0, maps:get(<<"code">>, LogoutData)),
     ?assertEqual({error, invalid_token}, chat_db:authenticate(Token)),
+    assert_websocket_invalid_token(Port, Token),
 
     {ok, {{_, 401, _}, _, _}} =
         httpc:request(post,
@@ -135,6 +136,52 @@ assert_websocket_origin_rejected(Port) ->
     {ok, Response} = gen_tcp:recv(Socket, 0, 5000),
     ok = gen_tcp:close(Socket),
     ?assertMatch({match, _}, re:run(Response, <<"^HTTP/1\\.1 403">>)).
+
+assert_websocket_invalid_token(Port, Token) ->
+    {ok, Socket} = gen_tcp:connect(
+        {127, 0, 0, 1}, Port, [binary, {active, false}], 5000),
+    Request = [
+        "GET /ws HTTP/1.1\r\n",
+        "Host: 127.0.0.1:", integer_to_list(Port), "\r\n",
+        "Upgrade: websocket\r\n",
+        "Connection: Upgrade\r\n",
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n",
+        "Sec-WebSocket-Version: 13\r\n",
+        "Origin: https://client.example\r\n",
+        "\r\n"
+    ],
+    ok = gen_tcp:send(Socket, Request),
+    {ok, Handshake} = recv_until(Socket, <<>>),
+    ?assertMatch({match, _},
+        re:run(Handshake, <<"^HTTP/1\\.1 101">>)),
+    Payload = jsx:encode(#{
+        <<"type">> => <<"auth">>,
+        <<"token">> => Token,
+        <<"device_id">> => <<"integration-device">>
+    }),
+    Mask = <<16#12, 16#34, 16#56, 16#78>>,
+    Masked = mask_payload(Payload, Mask, 0, []),
+    Frame = <<16#81, (16#80 bor byte_size(Payload)), Mask/binary,
+              (iolist_to_binary(Masked))/binary>>,
+    ok = gen_tcp:send(Socket, Frame),
+    {ok, AuthResponse} = gen_tcp:recv(Socket, 0, 5000),
+    ok = gen_tcp:close(Socket),
+    ?assertMatch({_, _}, binary:match(AuthResponse, <<"Token">>)).
+
+recv_until(Socket, Acc) ->
+    case binary:match(Acc, <<"\r\n\r\n">>) of
+        {_, _} -> {ok, Acc};
+        nomatch ->
+            case gen_tcp:recv(Socket, 0, 5000) of
+                {ok, Chunk} -> recv_until(Socket, <<Acc/binary, Chunk/binary>>);
+                Error -> Error
+            end
+    end.
+
+mask_payload(<<>>, _Mask, _Index, Acc) -> lists:reverse(Acc);
+mask_payload(<<Byte, Rest/binary>>, Mask, Index, Acc) ->
+    MaskByte = binary:at(Mask, Index rem 4),
+    mask_payload(Rest, Mask, Index + 1, [<<(Byte bxor MaskByte)>> | Acc]).
 
 url(Port, Path) ->
     "http://127.0.0.1:" ++ integer_to_list(Port) ++ Path.
