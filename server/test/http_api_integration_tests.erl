@@ -64,6 +64,12 @@ http_register_login_logout(#{port := Port}) ->
             [{timeout, 5000}], [{body_format, binary}]),
     ?assertEqual(undefined,
         proplists:get_value("access-control-allow-origin", DeniedHeaders)),
+    {ok, {{_, 403, _}, _, _}} =
+        httpc:request(post,
+            {url(Port, "/register"),
+             [{"origin", "https://attacker.example"}],
+             "application/json", <<"{}">>},
+            [{timeout, 5000}], [{body_format, binary}]),
     Suffix = integer_to_binary(erlang:unique_integer([positive])),
     Username = <<"httpuser", Suffix/binary>>,
     Password = <<"integration-secret-123">>,
