@@ -589,6 +589,8 @@ class ChatController {
               'type': 'message_ack',
               'room': room,
               'message_id': messageId,
+              if (data['delivery_seq'] is int)
+                'delivery_seq': data['delivery_seq'],
             });
           }
 
