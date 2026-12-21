@@ -125,7 +125,7 @@ handle_call({reject, UserId, SessionPid, CallId}, _From, State) ->
                         <<"from_user_id">> => UserId
                     }),
                     _ = chat_registry:send_to_except(UserId, SessionPid, #{
-                        <<"type">> => <<"call_taken">>,
+                        <<"type">> => <<"call_rejected_elsewhere">>,
                         <<"call_id">> => CallId
                     }),
                     {reply, {ok, maps:get(caller, Call)},
