@@ -47,7 +47,7 @@ handle_register(Req0, State) ->
                     {ok, UserId, SavedNickname} ->
                         reply(Req1, 201, #{
                             <<"code">> => 0,
-                            <<"msg">> => <<"注册成功，请登录 succ"/utf8>>,
+                            <<"msg">> => <<"注册成功，请登录"/utf8>>,
                             <<"user_id">> => UserId,
                             <<"nickname">> => SavedNickname
                         }, State);
@@ -61,7 +61,7 @@ handle_register(Req0, State) ->
                 _:_ ->
                     reply(Req1, 400, #{
                         <<"code">> => 1,
-                        <<"msg">> => <<"注册参数错误 wrong"/utf8>>
+                        <<"msg">> => <<"注册参数错误"/utf8>>
                     }, State)
             end;
         {ok, _OversizedBody, Req1} ->
@@ -72,7 +72,7 @@ handle_register(Req0, State) ->
         {more, _PartialBody, Req1} ->
             reply(Req1, 413, #{
                 <<"code">> => 11,
-                <<"msg">> => <<"请求内容过大 big"/utf8>>
+                <<"msg">> => <<"请求内容过大"/utf8>>
             }, State)
     end.
 
