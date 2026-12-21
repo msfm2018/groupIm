@@ -213,11 +213,16 @@ recv_websocket_payload(Socket, FinOpcode, Length) ->
     %% Server-to-client frames must not be masked.
     case FinOpcode band 16#0F of
         Opcode when Opcode =:= 1; Opcode =:= 8 ->
-            case gen_tcp:recv(Socket, Length, 5000) of
-                {ok, Payload} when byte_size(Payload) =:= Length ->
-                    {ok, Opcode, Payload};
-                {ok, _} -> {error, incomplete_frame};
-                Error -> Error
+            case Length of
+                0 ->
+                    {ok, Opcode, <<>>};
+                _ ->
+                    case gen_tcp:recv(Socket, Length, 5000) of
+                        {ok, Payload} when byte_size(Payload) =:= Length ->
+                            {ok, Opcode, Payload};
+                        {ok, _} -> {error, incomplete_frame};
+                        Error -> Error
+                    end
             end;
         _ ->
             {error, unexpected_frame_opcode}
