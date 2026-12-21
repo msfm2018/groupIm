@@ -516,10 +516,7 @@ send_private_group_message(GroupId, Content, State) ->
                             lists:foreach(
                                 fun(M) ->
                                     MemberId = maps:get(user_id, M),
-                                    case MemberId =:= UserId of
-                                        true -> ok;
-                                        false -> chat_registry:send_to(MemberId, Payload)
-                                    end
+                                    chat_registry:send_to_except(MemberId, self(), Payload)
                                 end, Members),
                             send_json(#{<<"type">> => <<"chat_sent">>,
                                         <<"room">> => <<"private_group">>,
