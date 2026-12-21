@@ -6,6 +6,7 @@
     unregister/1,
     broadcast/1,
     send_to/2,
+    send_to_except/3,
     is_online/1,
     online_users/0
 ]).
@@ -112,6 +113,19 @@ send_to(UserId, Data)
     ),
 
     Pids =/= [].
+
+%% Send to every active session for a user except the originating WebSocket.
+send_to_except(UserId, ExceptPid, Data)
+        when is_binary(UserId), is_pid(ExceptPid), is_map(Data) ->
+    Pids = members({?USER_GROUP, UserId}),
+    lists:foreach(
+        fun(Pid) ->
+            case Pid =:= ExceptPid of
+                true -> ok;
+                false -> Pid ! {ws_send, Data}
+            end
+        end, Pids),
+    lists:any(fun(Pid) -> Pid =/= ExceptPid end, Pids).
 
 %% ============================================================
 %% 注销在线用户
