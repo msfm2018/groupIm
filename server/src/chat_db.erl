@@ -1098,7 +1098,7 @@ reserve_upload_bytes(UserId, FileName, Bytes)
     Quota = positive_upload_config(upload_user_quota_bytes, 1073741824),
     case mnesia:transaction(fun() ->
         case mnesia:read(upload_reservations, FileName, write) of
-            [{upload_reservations, FileName, UserId, _FileReserved, _CreatedAt}] ->
+            [{upload_reservations, FileName, UserId, FileReserved, _CreatedAt}] ->
                 {Used, Reserved, Active} = read_upload_usage(UserId, write),
                 case Used + Reserved + Bytes =< Quota of
                     true ->
