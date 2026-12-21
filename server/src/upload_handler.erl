@@ -4,7 +4,7 @@
 %% POST /upload   Authorization: Bearer <token>，multipart/form-data，字段名 file
 %% 成功返回 {"code":0,"url":"/files/xxxx.jpg","kind":"image"|"video","size":123}
 
--export([init/2, upload_dir/0, ext_info/1]).
+-export([init/2, upload_dir/0, ext_info/1, valid_content/2]).
 
 -define(MAX_SIZE, 104857600).   %% 100 MB
 
@@ -14,6 +14,7 @@
 upload_dir() ->
     Dir = filename:absname("uploads"),
     ok = filelib:ensure_dir(filename:join(Dir, "x")),
+    _ = file:change_mode(Dir, 8#700),
     Dir.
 
 %% 允许的扩展名 -> {类型, Content-Type}
@@ -121,13 +122,21 @@ save_file(Filename, Req1, State) ->
             ok = file:close(Io),
             case Result of
                 {ok, Size, Req2} ->
-                    io:format("[UPLOAD] ~s (~p bytes)~n", [Name, Size]),
-                    reply(Req2, 200, #{
-                        <<"code">> => 0,
-                        <<"url">> => <<"/files/", Name/binary>>,
-                        <<"kind">> => atom_to_binary(Kind, utf8),
-                        <<"size">> => Size
-                    }, State);
+                    case valid_content(Path, Ext) of
+                        true ->
+                            _ = file:change_mode(Path, 8#600),
+                            io:format("[UPLOAD] ~s (~p bytes)~n", [Name, Size]),
+                            reply(Req2, 200, #{
+                                <<"code">> => 0,
+                                <<"url">> => <<"/files/", Name/binary>>,
+                                <<"kind">> => atom_to_binary(Kind, utf8),
+                                <<"size">> => Size
+                            }, State);
+                        false ->
+                            file:delete(Path),
+                            reply(Req2, 415, #{<<"code">> => 1,
+                                               <<"msg">> => <<"文件内容与扩展名不匹配"/utf8>>}, State)
+                    end;
                 {too_large, Req2} ->
                     file:delete(Path),
                     reply(Req2, 413, #{<<"code">> => 1,
@@ -151,6 +160,53 @@ stream_part(Req0, Io, Size0) ->
                     end
             end
     end.
+
+%% Read only the header; never trust a client-supplied filename/MIME alone.
+valid_content(Path, Ext) ->
+    case file:open(Path, [read, binary, raw]) of
+        {ok, Io} ->
+            Header = case file:read(Io, 32) of
+                {ok, Bin} -> Bin;
+                eof -> <<>>;
+                {error, _} -> <<>>
+            end,
+            _ = file:close(Io),
+            content_matches(Ext, Header);
+        {error, _} ->
+            false
+    end.
+
+content_matches(<<".jpg">>, <<16#FF, 16#D8, 16#FF, _/binary>>) -> true;
+content_matches(<<".jpeg">>, <<16#FF, 16#D8, 16#FF, _/binary>>) -> true;
+content_matches(<<".png">>, <<16#89, "PNG", 13, 10, 26, 10, _/binary>>) -> true;
+content_matches(<<".gif">>, <<"GIF87a", _/binary>>) -> true;
+content_matches(<<".gif">>, <<"GIF89a", _/binary>>) -> true;
+content_matches(<<".webp">>, <<"RIFF", _Size:32/little, "WEBP", _/binary>>) -> true;
+content_matches(<<".bmp">>, <<"BM", _/binary>>) -> true;
+content_matches(<<".mp4">>, <<_::binary-size(4), "ftyp", _/binary>>) -> true;
+content_matches(<<".m4v">>, <<_::binary-size(4), "ftyp", _/binary>>) -> true;
+content_matches(<<".mov">>, <<_::binary-size(4), "ftyp", _/binary>>) -> true;
+content_matches(<<".m4a">>, <<_::binary-size(4), "ftyp", _/binary>>) -> true;
+content_matches(<<".mkv">>, <<16#1A, 16#45, 16#DF, 16#A3, _/binary>>) -> true;
+content_matches(<<".webm">>, <<16#1A, 16#45, 16#DF, 16#A3, _/binary>>) -> true;
+content_matches(<<".avi">>, <<"RIFF", _Size:32/little, "AVI ", _/binary>>) -> true;
+content_matches(<<".wav">>, <<"RIFF", _Size:32/little, "WAVE", _/binary>>) -> true;
+content_matches(<<".ogg">>, <<"OggS", _/binary>>) -> true;
+content_matches(<<".opus">>, <<"OggS", _/binary>>) -> true;
+content_matches(<<".mp3">>, <<"ID3", _/binary>>) -> true;
+content_matches(<<".mp3">>, <<16#FF, B, _/binary>>) when (B band 16#E0) =:= 16#E0 -> true;
+content_matches(<<".aac">>, <<16#FF, B, _/binary>>) when (B band 16#F6) =:= 16#F0 -> true;
+content_matches(<<".pdf">>, <<"%PDF-", _/binary>>) -> true;
+content_matches(Ext, <<"PK", 3, 4, _/binary>>)
+        when Ext =:= <<".zip">>; Ext =:= <<".docx">>;
+             Ext =:= <<".xlsx">>; Ext =:= <<".pptx">> -> true;
+content_matches(<<".rar">>, <<"Rar!", 16#1A, 7, _/binary>>) -> true;
+content_matches(<<".7z">>, <<"7z", 16#BC, 16#AF, 16#27, 16#1C, _/binary>>) -> true;
+content_matches(Ext, <<16#D0, 16#CF, 16#11, 16#E0, 16#A1, 16#B1, 16#1A, 16#E1, _/binary>>)
+        when Ext =:= <<".doc">>; Ext =:= <<".xls">>; Ext =:= <<".ppt">> -> true;
+content_matches(<<".txt">>, Header) -> binary:match(Header, <<0>>) =:= nomatch;
+content_matches(<<".csv">>, Header) -> binary:match(Header, <<0>>) =:= nomatch;
+content_matches(_, _) -> false.
 
 random_hex() ->
     Bin = crypto:strong_rand_bytes(16),
