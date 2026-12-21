@@ -379,13 +379,21 @@ legacy_attachment_quota_backfill_case() ->
             filename:join(UploadDir, binary_to_list(FileName)),
             <<16#FF, 16#D8, 16#FF, 0>>),
         ok = application:set_env(imdemo, upload_dir, UploadDir),
+        {GlobalUsedBefore, GlobalReservedBefore, GlobalActiveBefore} =
+            case mnesia:dirty_read(upload_usage, global) of
+                [{upload_usage, global, UsedBefore, ReservedBefore, ActiveBefore}] ->
+                    {UsedBefore, ReservedBefore, ActiveBefore};
+                [] ->
+                    {0, 0, 0}
+            end,
         ?assertEqual(ok, upload_handler:backfill_legacy_attachment_quota()),
         ?assertEqual(ok, upload_handler:backfill_legacy_attachment_quota()),
         ?assertMatch(
             [{uploaded_files, FileName, <<"__legacy__">>, 4, _, referenced}],
             mnesia:dirty_read(uploaded_files, FileName)),
         ?assertEqual(
-            [{upload_usage, global, 4, 0, 0}],
+            [{upload_usage, global, GlobalUsedBefore + 4,
+              GlobalReservedBefore, GlobalActiveBefore}],
             mnesia:dirty_read(upload_usage, global)),
         ?assertEqual([], mnesia:dirty_read(upload_usage, UserId)),
         ?assertMatch(
@@ -398,7 +406,8 @@ legacy_attachment_quota_backfill_case() ->
             [{uploaded_files, FileName, <<"__legacy__">>, 4, _, referenced}],
             mnesia:dirty_read(uploaded_files, FileName)),
         ?assertEqual(
-            [{upload_usage, global, 4, 0, 0}],
+            [{upload_usage, global, GlobalUsedBefore + 4,
+              GlobalReservedBefore, GlobalActiveBefore}],
             mnesia:dirty_read(upload_usage, global))
     after
         _ = file:del_dir_r(UploadDir),
