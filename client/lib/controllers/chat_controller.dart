@@ -60,19 +60,19 @@ class ChatController {
   final callStatus = ''.obs;
   String? _activeCallId;
   WebRtcCallService? _callService;
-  bool callMicrophoneEnabled = true;
-  bool callCameraEnabled = true;
+  final callMicrophoneEnabled = true.obs;
+  final callCameraEnabled = true.obs;
 
   WebRtcCallService? get activeCallService => _callService;
 
   Future<void> toggleCallMicrophone() async {
-    callMicrophoneEnabled = !callMicrophoneEnabled;
-    await _callService?.setMicrophoneEnabled(callMicrophoneEnabled);
+    callMicrophoneEnabled.value = !callMicrophoneEnabled.value;
+    await _callService?.setMicrophoneEnabled(callMicrophoneEnabled.value);
   }
 
   Future<void> toggleCallCamera() async {
-    callCameraEnabled = !callCameraEnabled;
-    await _callService?.setCameraEnabled(callCameraEnabled);
+    callCameraEnabled.value = !callCameraEnabled.value;
+    await _callService?.setCameraEnabled(callCameraEnabled.value);
   }
 
   Future<void> switchCallCamera() async {
