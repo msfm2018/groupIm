@@ -203,7 +203,7 @@ http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
         httpc:request(get,
             {FileUrl, AuthHeaders ++ [{"range", "bytes=99-100"}]},
             [{timeout, 5000}], [{body_format, binary}]),
-    OtherAuthHeaders = [{"authorization", "Bearer " ++ binary_to_list(OtherToken)}],
+    OtherAuthHeaders = [{"authorization", "Bearer " ++ binary_to_list(RecipientToken)}],
     {ok, {{_, 200, _}, _, OtherDownloadBytes}} =
         httpc:request(get, {FileUrl, OtherAuthHeaders},
             [{timeout, 5000}], [{body_format, binary}]),
