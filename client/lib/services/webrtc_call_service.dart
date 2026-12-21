@@ -1,0 +1,252 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+
+/// Owns the media plane for a one-to-one call. Signaling is supplied by the
+/// authenticated groupIm WebSocket; audio/video packets never pass through
+/// the Erlang server.
+class WebRtcCallService {
+  WebRtcCallService({
+    this.onChanged,
+    this.onSignal,
+    this.onError,
+  });
+
+  final VoidCallback? onChanged;
+  final void Function(String type, Map<String, dynamic> payload)? onSignal;
+  final void Function(Object error)? onError;
+
+  final RTCVideoRenderer localRenderer = RTCVideoRenderer();
+  final RTCVideoRenderer remoteRenderer = RTCVideoRenderer();
+
+  RTCPeerConnection? _peerConnection;
+  MediaStream? _localStream;
+  MediaStream? _remoteStream;
+  bool _renderersInitialized = false;
+  bool _videoEnabled = false;
+  bool _closed = false;
+
+  bool get hasLocalVideo => _videoEnabled && _localStream != null;
+  bool get isReady => _peerConnection != null;
+  MediaStream? get localStream => _localStream;
+  MediaStream? get remoteStream => _remoteStream;
+
+  static const Map<String, dynamic> _peerConfiguration = {
+    'iceServers': [
+      {'urls': 'stun:stun.l.google.com:19302'},
+    ],
+    'sdpSemantics': 'unified-plan',
+  };
+
+  Future<void> initialize() async {
+    if (_renderersInitialized) return;
+    await localRenderer.initialize();
+    await remoteRenderer.initialize();
+    _renderersInitialized = true;
+  }
+
+  Future<void> startOutgoing({
+    required bool video,
+  }) async {
+    await _prepare(video: video);
+    final pc = _peerConnection!;
+    final offer = await pc.createOffer({
+      'offerToReceiveAudio': 1,
+      'offerToReceiveVideo': video ? 1 : 0,
+    });
+    await pc.setLocalDescription(offer);
+    _sendSignal('offer', {
+      'sdp': offer.sdp,
+      'type': offer.type,
+    });
+  }
+
+  /// Call after the user accepts an incoming call and before the remote offer
+  /// is processed. This ensures microphone/camera permission is requested
+  /// only after an explicit user action.
+  Future<void> acceptIncoming({
+    required bool video,
+  }) async {
+    await _prepare(video: video);
+  }
+
+  Future<void> handleSignal(
+    String type,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      switch (type) {
+        case 'offer':
+          final sdp = payload['sdp']?.toString();
+          final descriptionType = payload['type']?.toString() ?? 'offer';
+          if (sdp == null || sdp.isEmpty) {
+            throw const FormatException('来电 SDP 为空');
+          }
+          if (_peerConnection == null) {
+            await _prepare(video: _videoEnabled);
+          }
+          await _peerConnection!.setRemoteDescription(
+            RTCSessionDescription(sdp, descriptionType),
+          );
+          final answer = await _peerConnection!.createAnswer({
+            'offerToReceiveAudio': 1,
+            'offerToReceiveVideo': _videoEnabled ? 1 : 0,
+          });
+          await _peerConnection!.setLocalDescription(answer);
+          _sendSignal('answer', {
+            'sdp': answer.sdp,
+            'type': answer.type,
+          });
+          break;
+
+        case 'answer':
+          final sdp = payload['sdp']?.toString();
+          final descriptionType = payload['type']?.toString() ?? 'answer';
+          if (sdp == null || sdp.isEmpty || _peerConnection == null) {
+            throw const FormatException('通话应答无效');
+          }
+          await _peerConnection!.setRemoteDescription(
+            RTCSessionDescription(sdp, descriptionType),
+          );
+          break;
+
+        case 'ice':
+          final candidate = payload['candidate']?.toString();
+          if (candidate == null || candidate.isEmpty ||
+              _peerConnection == null) {
+            return;
+          }
+          final mid = payload['sdp_mid']?.toString();
+          final line = payload['sdp_mline_index'];
+          await _peerConnection!.addCandidate(
+            RTCIceCandidate(
+              candidate,
+              mid,
+              line is int ? line : null,
+            ),
+          );
+          break;
+
+        default:
+          throw FormatException('未知通话信令类型：$type');
+      }
+    } catch (error) {
+      onError?.call(error);
+      rethrow;
+    }
+  }
+
+  Future<void> _prepare({required bool video}) async {
+    if (_closed) throw StateError('通话服务已关闭');
+    await initialize();
+    _videoEnabled = video;
+
+    _localStream ??= await navigator.mediaDevices.getUserMedia({
+      'audio': true,
+      'video': video
+          ? {
+              'facingMode': 'user',
+              'width': {'ideal': 1280},
+              'height': {'ideal': 720},
+            }
+          : false,
+    });
+    localRenderer.srcObject = _localStream;
+
+    _peerConnection ??= await createPeerConnection(_peerConfiguration);
+    final pc = _peerConnection!;
+
+    pc.onIceCandidate = (candidate) {
+      final value = candidate.candidate;
+      if (value == null || value.isEmpty) return;
+      _sendSignal('ice', {
+        'candidate': value,
+        'sdp_mid': candidate.sdpMid,
+        'sdp_mline_index': candidate.sdpMLineIndex,
+      });
+    };
+
+    pc.onTrack = (event) {
+      if (event.streams.isNotEmpty) {
+        _remoteStream = event.streams.first;
+        remoteRenderer.srcObject = _remoteStream;
+        onChanged?.call();
+      }
+    };
+
+    pc.onConnectionState = (state) {
+      debugPrint('WebRTC connection state: $state');
+      onChanged?.call();
+    };
+
+    final senders = await pc.getSenders();
+    for (final track in _localStream!.getTracks()) {
+      final alreadyAdded = senders.any((sender) => sender.track?.id == track.id);
+      if (!alreadyAdded) {
+        await pc.addTrack(track, _localStream!);
+      }
+    }
+    onChanged?.call();
+  }
+
+  void _sendSignal(String type, Map<String, dynamic> payload) {
+    onSignal?.call(type, payload);
+  }
+
+  Future<void> setMicrophoneEnabled(bool enabled) async {
+    for (final track in _localStream?.getAudioTracks() ?? <MediaStreamTrack>[]) {
+      track.enabled = enabled;
+    }
+  }
+
+  Future<void> setCameraEnabled(bool enabled) async {
+    for (final track in _localStream?.getVideoTracks() ?? <MediaStreamTrack>[]) {
+      track.enabled = enabled;
+    }
+  }
+
+  Future<void> switchCamera() async {
+    final tracks = _localStream?.getVideoTracks() ?? <MediaStreamTrack>[];
+    if (tracks.isNotEmpty) {
+      await Helper.switchCamera(tracks.first);
+    }
+  }
+
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    final pc = _peerConnection;
+    _peerConnection = null;
+    if (pc != null) {
+      pc.onIceCandidate = null;
+      pc.onTrack = null;
+      pc.onConnectionState = null;
+      await pc.close();
+    }
+
+    final local = _localStream;
+    _localStream = null;
+    if (local != null) {
+      for (final track in local.getTracks()) {
+        await track.stop();
+      }
+      await local.dispose();
+    }
+
+    final remote = _remoteStream;
+    _remoteStream = null;
+    if (remote != null && !identical(remote, local)) {
+      await remote.dispose();
+    }
+
+    if (_renderersInitialized) {
+      localRenderer.srcObject = null;
+      remoteRenderer.srcObject = null;
+      await localRenderer.dispose();
+      await remoteRenderer.dispose();
+      _renderersInitialized = false;
+    }
+    onChanged?.call();
+  }
+}
