@@ -1207,6 +1207,22 @@ register_device(UserId, DeviceId)
                 mnesia:delete({message_deliveries_v2,
                                {UserId, <<"legacy_device">>, MessageId}})
             end, LegacyDeviceRows),
+        LegacyGroupRows = [
+            Row || Row = {group_message_deliveries, _Key, UserId, LegacyDevice,
+                          _MessageId, _Room, _Conversation, _CreatedAt}
+                       <- mnesia:index_read(group_message_deliveries, UserId, 3),
+                   LegacyDevice =:= <<"legacy_device">>,
+                   LegacyDevice =/= DeviceId
+        ],
+        lists:foreach(
+            fun({group_message_deliveries, {_User, _LegacyDevice, MessageId},
+                 UserId, _LegacyDevice, MessageId, Room, ConversationId, CreatedAt}) ->
+                mnesia:write({group_message_deliveries,
+                              {UserId, DeviceId, MessageId},
+                              UserId, DeviceId, MessageId, Room, ConversationId, CreatedAt}),
+                mnesia:delete({group_message_deliveries,
+                               {UserId, <<"legacy_device">>, MessageId}})
+            end, LegacyGroupRows),
         ok
     end) of
         {atomic, ok} -> ok;
