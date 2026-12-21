@@ -23,6 +23,9 @@ bounded_fifo_admission_test() ->
             case Result of ok -> login_auth_gate:release(); _ -> ok end
         end),
         wait_for_queue(Gate, 100),
+        ?assertEqual(#{active => 1, queued => 1, queue_slots => 1,
+                       max_active => 1, max_queue => 1},
+                     login_auth_gate:stats()),
         ?assertEqual(overloaded, login_auth_gate:acquire()),
         First ! release_first,
         receive {second_result, ok} -> ok after 1000 -> ?assert(false) end,
