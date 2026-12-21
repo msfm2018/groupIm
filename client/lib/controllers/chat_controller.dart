@@ -346,6 +346,8 @@ class ChatController {
     try {
       final service = _createCallService(id);
       await service.acceptIncoming(video: callMedia.value == 'video');
+      await service.setMicrophoneEnabled(callMicrophoneEnabled.value);
+      await service.setCameraEnabled(callCameraEnabled.value);
       callState.value = 'connecting';
       callStatus.value = '正在连接…';
       _ws?.sendJson({'type': 'call_accept', 'call_id': id});
@@ -428,6 +430,10 @@ class ChatController {
     try {
       final service = _createCallService(id);
       await service.startOutgoing(video: callMedia.value == 'video');
+      // Controls can be toggled while the caller is still ringing, before
+      // getUserMedia has created the tracks. Apply their chosen state now.
+      await service.setMicrophoneEnabled(callMicrophoneEnabled.value);
+      await service.setCameraEnabled(callCameraEnabled.value);
       callState.value = 'connecting';
       callStatus.value = '正在建立点对点媒体连接…';
     } catch (error) {
