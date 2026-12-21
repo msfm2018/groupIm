@@ -168,8 +168,13 @@ handle_msg(
 ) when is_binary(FriendId), byte_size(FriendId) > 0 ->
     MyId = maps:get(user_id, State),
     case chat_db:request_friend(MyId, FriendId) of
-        ok -> send_json(#{<<"type">> => <<"friend_request_sent">>,
-                          <<"friend_id">> => FriendId}, State);
+        ok ->
+            _ = chat_registry:send_to(FriendId, #{
+                <<"type">> => <<"friend_request_received">>,
+                <<"user_id">> => MyId
+            }),
+            send_json(#{<<"type">> => <<"friend_request_sent">>,
+                        <<"friend_id">> => FriendId}, State);
         {error, already_friends} -> send_error(<<"你们已经是好友">>, State);
         {error, request_exists} -> send_error(<<"好友申请已发送">>, State);
         {error, friend_not_found} -> send_error(<<"用户不存在">>, State);
