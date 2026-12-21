@@ -85,6 +85,7 @@ create_tables() ->
     lists:foreach(fun create_table/1, Tables),
     case mnesia:wait_for_tables([users, tokens, friends, friend_requests, groups, group_members, group_invites, messages], 30000) of
         ok ->
+            ensure_indexes(),
             maybe_seed(),
             ok;
         {timeout, BadTables} ->
@@ -92,6 +93,42 @@ create_tables() ->
         {error, Reason} ->
             {error, {mnesia_tables_failed, Reason}}
     end.
+
+%% Add secondary indexes idempotently; Mnesia record positions include
+%% the record tag at tuple element 1, so the first attribute is position 2.
+ensure_indexes() ->
+    lists:foreach(
+        fun({Table, Attribute}) -> ensure_table_index(Table, Attribute) end,
+        [
+            {friends, user_id},
+            {friend_requests, to_id},
+            {group_members, user_id},
+            {group_invites, to_id},
+            {messages, from_id},
+            {messages, to_id}
+        ]
+    ).
+
+ensure_table_index(Table, Attribute) ->
+    Attributes = mnesia:table_info(Table, attributes),
+    Position = attribute_position(Attribute, Attributes, 2),
+    case lists:member(Position, mnesia:table_info(Table, index)) of
+        true -> ok;
+        false ->
+            case mnesia:add_table_index(Table, Position) of
+                {atomic, ok} -> ok;
+                {aborted, {already_exists, Table, Position}} -> ok;
+                {aborted, Reason} ->
+                    erlang:error({add_table_index_failed, Table, Attribute, Reason})
+            end
+    end.
+
+attribute_position(Attribute, [Attribute | _], Position) ->
+    Position;
+attribute_position(Attribute, [_ | Rest], Position) ->
+    attribute_position(Attribute, Rest, Position + 1);
+attribute_position(Attribute, [], _Position) ->
+    erlang:error({unknown_table_attribute, Attribute}).
 
 create_table({Table, Attributes}) ->
     case mnesia:create_table(Table, [
