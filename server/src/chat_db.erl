@@ -113,6 +113,7 @@ create_tables() ->
          schema_migrations, message_timeline, group_delivery_timeline,
          public_group_messages, public_group_devices, public_group_ack_gaps], 30000) of
         ok ->
+            migrate_public_group_device_schema(),
             ensure_indexes(),
             backfill_message_timeline(),
             backfill_message_attachments(),
@@ -149,6 +150,41 @@ create_public_group_tables() ->
         [id, user_id, device_id, acked_seq]}),
     create_ordered_table(public_group_ack_gaps,
         [key, user_id, device_id, seq]).
+
+migrate_public_group_device_schema() ->
+    case mnesia:table_info(public_group_devices, attributes) of
+        [id, user_id, device_id, acked_seq, acked_gaps] ->
+            {atomic, LegacyRows} = mnesia:transaction(fun() ->
+                mnesia:foldl(fun(Row, Acc) -> [Row | Acc] end,
+                             [], public_group_devices)
+            end),
+            lists:foreach(
+                fun({public_group_devices, {UserId, DeviceId}, UserId,
+                     DeviceId, _AckedSeq, Gaps}) ->
+                    lists:foreach(
+                        fun(Seq) ->
+                            mnesia:dirty_write({
+                                public_group_ack_gaps,
+                                {UserId, DeviceId, Seq}, UserId, DeviceId, Seq
+                            })
+                        end, Gaps)
+                end, LegacyRows),
+            case mnesia:transform_table(
+                    public_group_devices,
+                    fun({public_group_devices, Key, UserId, DeviceId,
+                         AckedSeq, _Gaps}) ->
+                        {public_group_devices, Key, UserId, DeviceId, AckedSeq}
+                    end,
+                    [id, user_id, device_id, acked_seq]) of
+                {atomic, ok} -> ok;
+                {aborted, Reason} ->
+                    erlang:error({public_group_device_migration_failed, Reason})
+            end;
+        [id, user_id, device_id, acked_seq] ->
+            ok;
+        Other ->
+            erlang:error({unexpected_public_group_devices_schema, Other})
+    end.
 
 create_ordered_table(Name, Attributes) ->
     case mnesia:create_table(Name, [
