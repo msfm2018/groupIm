@@ -5,10 +5,10 @@ Endpoint: `ws://<host>:8080/ws`
 The WebSocket handshake URL must not contain credentials. Immediately after the socket opens, the client must send the first text frame:
 
 ```json
-{"type":"auth","token":"<login-token>"}
+{"type":"auth","token":"<login-token>","device_id":"<stable-device-id>"}
 ```
 
-Only after a `welcome` response may the client send business messages. The server validates the token on each inbound business frame and before server-pushed messages. Tokens expire after seven days and can be revoked by logout.
+The client should persist a stable `device_id` (8–128 bytes) and send it in this frame. Older clients may omit it and are assigned the compatibility ID `legacy_device`. Only after a `welcome` response may the client send business messages. The server validates the token on each inbound business frame and before server-pushed messages. Tokens expire after seven days and can be revoked by logout.
 
 ## Common messages
 
@@ -24,9 +24,9 @@ Only after a `welcome` response may the client send business messages. The serve
 
 ### Durable direct-message delivery
 
-Each new direct message and its recipient's pending-delivery row are committed in the same Mnesia transaction. The server pushes the message immediately when the recipient is online; otherwise it returns `chat_queued`. Pending direct messages are replayed after the recipient authenticates on a WebSocket connection. The client deduplicates messages by stable `message_id` and sends `message_ack`; the server removes the pending row only for that authenticated recipient. If an ACK is lost, the message may be delivered again, so this is **at-least-once**, not exactly-once, delivery.
+Each new direct message and one pending-delivery row per registered recipient device are committed in the same Mnesia transaction. The server pushes the message immediately when the recipient is online; otherwise it returns `chat_queued`. Pending direct messages are replayed only to the authenticated device whose `device_id` owns the pending row. The client deduplicates messages by stable `message_id` and sends `message_ack`; the server removes only that device's pending row. An ACK from device A does not clear device B's pending copy. If an ACK is lost, the message may be delivered again, so this is **at-least-once**, not exactly-once, delivery.
 
-Delivery acknowledgement is currently account-level, not per-device: the first authenticated device to ACK clears the account's pending row. Messages remain in conversation history, so other devices can still retrieve them through history, but independent per-device read/delivery cursors are not implemented. Offline queueing for public/private groups and local offline outgoing-send queues are also not implemented.
+If no device has registered yet, the message is queued to the compatibility device `legacy_device`. Existing account-level pending rows are moved to the first device that registers after the upgrade. Independent per-device read receipts are not implemented. Offline queueing for public/private groups and local offline outgoing-send queues are also not implemented.
 
 ### History pagination
 
