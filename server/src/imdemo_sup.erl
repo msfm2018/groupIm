@@ -28,6 +28,14 @@ init([]) ->
             modules => [login_rate_limiter]
         },
         #{
+            id => upload_rate_limiter,
+            start => {upload_rate_limiter, start_link, []},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [upload_rate_limiter]
+        },
+        #{
             id => upload_maintenance,
             start => {upload_maintenance, start_link, []},
             restart => permanent,
