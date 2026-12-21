@@ -1,0 +1,78 @@
+-module(chat_db_tests).
+
+-include_lib("eunit/include/eunit.hrl").
+
+chat_db_test_() ->
+    {setup,
+     fun setup/0,
+     fun cleanup/1,
+     fun(_Dir) ->
+         [
+             ?_test(register_login_and_revoke_test()),
+             ?_test(expired_token_is_removed_test()),
+             ?_test(legacy_password_is_rehashed_on_login_test()),
+             ?_test(friend_relationship_and_history_test())
+         ]
+     end}.
+
+setup() ->
+    _ = application:stop(mnesia),
+    Dir = filename:join(
+        "/tmp",
+        "groupim_eunit_" ++ integer_to_list(erlang:unique_integer([positive]))
+    ),
+    ok = filelib:ensure_dir(filename:join(Dir, "placeholder")),
+    ok = application:set_env(mnesia, dir, Dir),
+    ok = chat_db:start(),
+    Dir.
+
+cleanup(Dir) ->
+    _ = application:stop(mnesia),
+    _ = mnesia:delete_schema([node()]),
+    _ = file:del_dir_r(Dir),
+    ok.
+
+register_login_and_revoke_test() ->
+    {ok, <<"tester">>, <<"Tester">>} =
+        chat_db:register(<<"tester">>, <<"secret123">>, <<"Tester">>),
+    {ok, <<"tester">>, <<"Tester">>, Token} =
+        chat_db:login(<<"tester">>, <<"secret123">>),
+    ?assertEqual({ok, <<"tester">>}, chat_db:authenticate(Token)),
+    ?assertEqual(ok, chat_db:revoke_token(Token)),
+    ?assertEqual({error, invalid_token}, chat_db:authenticate(Token)).
+
+expired_token_is_removed_test() ->
+    Token = <<"expired-token">>,
+    CreatedAt = erlang:system_time(millisecond) - 604800001,
+    mnesia:dirty_write({tokens, Token, <<"admin">>, CreatedAt}),
+    ?assertEqual({error, expired_token}, chat_db:authenticate(Token)),
+    ?assertEqual([], mnesia:dirty_read(tokens, Token)).
+
+legacy_password_is_rehashed_on_login_test() ->
+    Username = <<"legacyuser">>,
+    Password = <<"legacy-pass">>,
+    LegacyHash = crypto:hash(sha256, Password),
+    mnesia:dirty_write({
+        users, Username, Username, LegacyHash, <<"Legacy User">>
+    }),
+    {ok, Username, <<"Legacy User">>, _Token} =
+        chat_db:login(Username, Password),
+    [{users, Username, Username, NewHash, <<"Legacy User">>}] =
+        mnesia:dirty_read(users, Username),
+    ?assertMatch(<<"pbkdf2_sha256$", _/binary>>, NewHash).
+
+friend_relationship_and_history_test() ->
+    {ok, <<"alice2">>, _} =
+        chat_db:register(<<"alice2">>, <<"secret123">>, <<"Alice 2">>),
+    {ok, <<"bob2">>, _} =
+        chat_db:register(<<"bob2">>, <<"secret123">>, <<"Bob 2">>),
+    {ok, <<"carol2">>, _} =
+        chat_db:register(<<"carol2">>, <<"secret123">>, <<"Carol 2">>),
+    ?assertEqual(ok, chat_db:add_friend(<<"alice2">>, <<"bob2">>)),
+    ?assert(chat_db:are_friends(<<"alice2">>, <<"bob2">>)),
+    ?assert(chat_db:are_friends(<<"bob2">>, <<"alice2">>)),
+    ?assertNot(chat_db:are_friends(<<"alice2">>, <<"carol2">>)),
+    {ok, _} = chat_db:save_message(<<"alice2">>, <<"bob2">>, <<"private">>),
+    History = chat_db:history(<<"alice2">>, <<"bob2">>, 100),
+    ?assertEqual(1, length(History)),
+    ?assertEqual([], chat_db:history(<<"alice2">>, <<"carol2">>, 100)).
