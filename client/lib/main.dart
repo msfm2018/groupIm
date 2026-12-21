@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -226,9 +225,8 @@ class ChatController {
       _messageSub = client.onMessage.listen(_onMessage);
 
       _openSub = client.onOpen.listen((_) {
-        connected.value = true;
-        status.value = 'WebSocket 已连接';
-        requestOnlineList();
+        status.value = 'WebSocket 已连接，正在认证...';
+        client.sendJson({'type': 'auth', 'token': token.value});
       });
 
       _closeSub = client.onClose.listen((_) {
@@ -244,10 +242,8 @@ class ChatController {
         debugPrint('WebSocket State: $state');
       });
 
-      final uri = Uri.parse(wsBase)
-          .replace(queryParameters: {'token': token.value});
-
-      await client.connect(uri.toString());
+      // Token 通过连接后的首帧发送，不出现在 URL 中。
+      await client.connect(Uri.parse(wsBase).toString());
     } catch (e) {
       connected.value = false;
       status.value = 'WebSocket 连接失败：$e';
@@ -325,6 +321,7 @@ class ChatController {
 
       switch (data['type']) {
         case 'welcome':
+          connected.value = true;
           status.value = '连接成功';
           requestOnlineList();
           break;
@@ -531,9 +528,9 @@ class ChatController {
     uploading.value = true;
     status.value = '正在上传 $name ...';
     try {
-      final uri = Uri.parse('$httpBase/upload')
-          .replace(queryParameters: {'token': token.value});
-      final request = http.MultipartRequest('POST', uri);
+      final uri = Uri.parse('$httpBase/upload');
+      final request = http.MultipartRequest('POST', uri)
+        ..headers['Authorization'] = 'Bearer ${token.value}';
 
       if (bytes != null) {
         if (bytes.length > maxUploadBytes) {
@@ -710,8 +707,7 @@ class ChatController {
       try {
         await http.post(
           Uri.parse('$httpBase/logout'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({'token': currentToken}),
+          headers: {'Authorization': 'Bearer $currentToken'},
         );
       } catch (e) {
         debugPrint('服务端注销失败：$e');
@@ -1325,7 +1321,6 @@ Widget voiceHoldButton() {
   return Obx(() {
     final rec = chat.recording.value;
     final cancel = chat.cancelling.value;
-    final sec = chat.recordSeconds.value;
 
     // 颜色与文字（微信风格）
     Color bg;
