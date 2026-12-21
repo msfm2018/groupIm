@@ -40,7 +40,7 @@ start(_StartType, _StartArgs) ->
             io:format("========================================~n"),
             io:format("Cowboy 已启动，监听端口 8080~n"),
             io:format("HTTP 登录:  POST http://localhost:8080/login~n"),
-            io:format("WebSocket:  ws://localhost:8080/ws?token=xxx~n"),
+            io:format("WebSocket:  ws://localhost:8080/ws (首帧认证)~n"),
             io:format("========================================~n"),
 
             imdemo_sup:start_link();
