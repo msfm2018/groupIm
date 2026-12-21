@@ -252,7 +252,7 @@ history_page_performance_smoke_case() ->
     Count = 10000,
     lists:foreach(
         fun(N) ->
-            Id = <<N:128/unsigned-big>>,
+            Id = <<N:128>>,
             mnesia:dirty_write({
                 messages, Id, <<"benchuser">>, <<"benchpeer">>,
                 <<"benchmark-message">>, 1800000000000 + N
