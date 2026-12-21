@@ -690,19 +690,20 @@ can_access_attachment(UserId, FileName)
                             can_read_message_target(UserId, ToId);
                         _ when ToId =:= UserId ->
                             can_read_message_target(UserId, FromId);
-                        _ -> false
+                        _ ->
+                            case ToId of
+                                <<"grp_", _/binary>> ->
+                                    mnesia:read(group_members, {ToId, UserId}, read) =/= [];
+                                _ -> false
+                            end
                     end;
                 (_, Found) -> Found
-            end,
-            false,
-            messages
-        )
+            end, false, messages)
     end) of
         {atomic, Allowed} -> Allowed;
         {aborted, _Reason} -> false
     end;
-can_access_attachment(_, _) ->
-    false.
+can_access_attachment(_, _) -> false.
 
 group_history(UserId, GroupId, Limit)
         when is_binary(UserId), is_binary(GroupId),
@@ -734,6 +735,11 @@ group_history(UserId, GroupId, Limit)
         {aborted, Reason} -> {error, Reason}
     end;
 group_history(_, _, _) -> {error, invalid_arguments}.
+
+can_read_message_target(UserId, <<"grp_", _/binary>> = GroupId) ->
+    mnesia:read(group_members, {GroupId, UserId}, read) =/= [];
+can_read_message_target(UserId, PeerId) ->
+    mnesia:read(friends, {UserId, PeerId}, read) =/= [].
 
 are_friends(UserId, FriendId) ->
     case mnesia:transaction(fun() ->
