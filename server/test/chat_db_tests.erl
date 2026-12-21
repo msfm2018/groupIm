@@ -452,8 +452,8 @@ public_group_device_schema_migration_case() ->
     ?assertEqual([id, user_id, device_id, acked_seq],
                  mnesia:table_info(public_group_devices, attributes)),
     ?assertEqual(
-        [{public_group_ack_gaps, {UserId, DeviceId, 2}, UserId, DeviceId, 2}],
-        mnesia:dirty_read(public_group_ack_gaps, {UserId, DeviceId, 2})),
+        [{public_group_ack_gaps, {UserId, DeviceId, Seq2}, UserId, DeviceId, Seq2}],
+        mnesia:dirty_read(public_group_ack_gaps, {UserId, DeviceId, Seq2})),
     ?assertEqual(ok, chat_db:ack_public_group_delivery(
         UserId, DeviceId, Seq1, MessageId1)),
     ?assertEqual([], mnesia:dirty_read(
