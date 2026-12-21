@@ -319,6 +319,27 @@ class ChatController {
     unread.value = next;
   }
 
+  void _mergeUniqueMessages(
+    Iterable<ChatMessage> incoming, {
+    bool prepend = false,
+  }) {
+    final current = List<ChatMessage>.from(messages.value);
+    final combined = prepend
+        ? [...incoming, ...current]
+        : [...current, ...incoming];
+    final seen = <String>{};
+    final unique = <ChatMessage>[];
+    for (final item in combined) {
+      final key = item.messageId?.isNotEmpty == true
+          ? item.messageId!
+          : '${item.from}|\${item.to}|\${item.timestamp}|\${item.message}';
+      if (seen.add(key)) unique.add(item);
+    }
+    messages
+      ..clear()
+      ..addAll(unique);
+  }
+
   void _onMessage(dynamic raw) {
     try {
       if (raw is! String) return;
@@ -488,15 +509,29 @@ class ChatController {
                   ? groupPeerId
                   : (from == username.value ? to : from);
 
-          messages.add(
+          final messageId = data['message_id']?.toString();
+          _mergeUniqueMessages([
             ChatMessage(
               from: from,
               to: to,
               peerId: peerId,
               message: (data['message'] ?? '').toString(),
               timestamp: (data['timestamp'] ?? 0) as int,
+              messageId: messageId,
             ),
-          );
+          ]);
+
+          // Direct messages remain pending on the server until this ACK.
+          // ACK duplicates too, so a lost prior ACK cannot cause an endless resend.
+          if (room == 'direct' &&
+              to == username.value &&
+              messageId != null &&
+              messageId.isNotEmpty) {
+            _ws?.sendJson({
+              'type': 'message_ack',
+              'message_id': messageId,
+            });
+          }
 
           // 私聊来消息且当前没在看这个人 → 未读 + 状态栏提示
           if (!isGroup && from != username.value) {
@@ -539,17 +574,14 @@ class ChatController {
               peerId: peerId,
               message: row['message'].toString(),
               timestamp: (row['timestamp'] ?? 0) as int,
+              messageId: row['message_id']?.toString(),
             ));
           }
 
-          if (_loadingOlderHistory) {
-            final existingMessages = List<ChatMessage>.from(messages.value);
-            messages
-              ..clear()
-              ..addAll([...olderMessages, ...existingMessages]);
-          } else {
-            messages.addAll(olderMessages);
-          }
+          _mergeUniqueMessages(
+            olderMessages,
+            prepend: _loadingOlderHistory,
+          );
           _historyCursor = data['next_cursor'] is Map
               ? Map<String, dynamic>.from(data['next_cursor'] as Map)
               : null;
