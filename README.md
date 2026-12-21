@@ -8,7 +8,7 @@
   - `lib/core/`：运行配置。
   - `lib/models/`：聊天消息模型。
   - `lib/controllers/`：RxFlare 聊天状态控制器。
-  - `lib/services/`：HTTP 认证服务。
+  - `lib/services/`：HTTP 认证服务与 WebRTC 点对点音视频媒体服务。
   - `lib/screens/`：聊天界面和媒体组件。
 - `server/`：Erlang/OTP + Cowboy 服务端。
 - `docs/V2.0_UPGRADE_PLAN.md`：v2.0 全面升级任务、风险和验收进度。
