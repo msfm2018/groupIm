@@ -1,7 +1,7 @@
 -module(login_rate_limiter).
 -behaviour(gen_server).
 
--export([start_link/0, allow_attempt/2, reset_account/2, allow_registration/1]).
+-export([start_link/0, allow_attempt/2, record_failure/2, reset_account/2, allow_registration/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2,
          terminate/2, code_change/3]).
 
@@ -13,11 +13,16 @@
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
-%% Limits are enforced per {source IP, account} pair and per source IP.
-%% There is deliberately no account-only bucket: one attacker must not be
-%% able to lock a victim out from every other network.
+%% Check whether a source/account pair is currently blocked. Successful
+%% attempts do not consume failure-rate budget.
 allow_attempt(IP, Username) ->
     gen_server:call(?MODULE, {allow_attempt, IP, account_key(Username)}).
+
+%% Record only an actual authentication failure. There is deliberately no
+%% account-only bucket: one attacker must not lock a victim out from every
+%% other network.
+record_failure(IP, Username) ->
+    gen_server:call(?MODULE, {record_failure, IP, account_key(Username)}).
 
 %% Clear only the successful account pair. Keep the IP bucket so a client
 %% cannot evade the source-wide limit by rotating account names.
@@ -39,8 +44,8 @@ init([]) ->
            ip_limit => IpLimit,
            pair_attempts => #{},
            ip_attempts => #{},
-           max_pair_keys => positive_env(login_rate_limit_pair_max_keys, 10000),
-           max_ip_keys => positive_env(login_rate_limit_ip_max_keys, 5000),
+           max_pair_keys => positive_env(login_rate_limit_pair_max_keys, 150000),
+           max_ip_keys => positive_env(login_rate_limit_ip_max_keys, 50000),
            registration_window_ms => RegistrationWindowMs,
            registration_ip_limit => RegistrationIpLimit,
            registration_attempts => #{},
@@ -49,33 +54,43 @@ init([]) ->
 
 handle_call({allow_attempt, IP, AccountKey}, _From, State) ->
     Now = erlang:monotonic_time(millisecond),
+    Cutoff = Now - maps:get(window_ms, State),
+    PairAttempts = maps:get(pair_attempts, State),
+    IpAttempts = maps:get(ip_attempts, State),
+    PairKey = bounded_key({IP, AccountKey}, PairAttempts,
+        maps:get(max_pair_keys, State), ?OVERFLOW_PAIR),
+    IpKey = bounded_key(IP, IpAttempts,
+        maps:get(max_ip_keys, State), ?OVERFLOW_IP),
+    {_PairRecent, PairRetry} = bucket_status(
+        maps:get(PairKey, PairAttempts, []),
+        maps:get(pair_limit, State), Cutoff, Now, maps:get(window_ms, State)),
+    {_IpRecent, IpRetry} = bucket_status(
+        maps:get(IpKey, IpAttempts, []),
+        maps:get(ip_limit, State), Cutoff, Now, maps:get(window_ms, State)),
+    case {PairRetry, IpRetry} of
+        {0, 0} -> {reply, ok, State};
+        _ ->
+            RetrySeconds = erlang:max(1,
+                (erlang:max(PairRetry, IpRetry) + 999) div 1000),
+            {reply, {error, RetrySeconds}, State}
+    end;
+handle_call({record_failure, IP, AccountKey}, _From, State) ->
+    Now = erlang:monotonic_time(millisecond),
+    Cutoff = Now - maps:get(window_ms, State),
     WindowMs = maps:get(window_ms, State),
-    Cutoff = Now - WindowMs,
     PairAttempts0 = maps:get(pair_attempts, State),
     IpAttempts0 = maps:get(ip_attempts, State),
-    PairBucketKey = bounded_key({IP, AccountKey}, PairAttempts0,
+    PairKey = bounded_key({IP, AccountKey}, PairAttempts0,
         maps:get(max_pair_keys, State), ?OVERFLOW_PAIR),
-    IpBucketKey = bounded_key(IP, IpAttempts0,
+    IpKey = bounded_key(IP, IpAttempts0,
         maps:get(max_ip_keys, State), ?OVERFLOW_IP),
-    {PairRecent, PairRetry} = bucket_status(
-        maps:get(PairBucketKey, PairAttempts0, []),
+    {PairRecent, _} = bucket_status(maps:get(PairKey, PairAttempts0, []),
         maps:get(pair_limit, State), Cutoff, Now, WindowMs),
-    {IpRecent, IpRetry} = bucket_status(
-        maps:get(IpBucketKey, IpAttempts0, []),
+    {IpRecent, _} = bucket_status(maps:get(IpKey, IpAttempts0, []),
         maps:get(ip_limit, State), Cutoff, Now, WindowMs),
-    PairAttempts = put_or_remove(PairBucketKey, PairRecent, PairAttempts0),
-    IpAttempts = put_or_remove(IpBucketKey, IpRecent, IpAttempts0),
-    case {PairRetry, IpRetry} of
-        {0, 0} ->
-            {reply, ok,
-             State#{pair_attempts := PairAttempts#{PairBucketKey => [Now | PairRecent]},
-                    ip_attempts := IpAttempts#{IpBucketKey => [Now | IpRecent]}}};
-        _ ->
-            RetryMs = erlang:max(PairRetry, IpRetry),
-            RetrySeconds = erlang:max(1, (RetryMs + 999) div 1000),
-            {reply, {error, RetrySeconds},
-             State#{pair_attempts := PairAttempts, ip_attempts := IpAttempts}}
-    end;
+    {reply, ok, State#{
+        pair_attempts := PairAttempts0#{PairKey => [Now | PairRecent]},
+        ip_attempts := IpAttempts0#{IpKey => [Now | IpRecent]}}};
 handle_call({reset_account, IP, AccountKey}, _From, State) ->
     PairAttempts = maps:remove({IP, AccountKey}, maps:get(pair_attempts, State)),
     {reply, ok, State#{pair_attempts := PairAttempts}};
