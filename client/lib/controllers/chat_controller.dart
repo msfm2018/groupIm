@@ -154,6 +154,10 @@ class ChatController {
       _closeSub = client.onClose.listen((_) {
         connected.value = false;
         status.value = '连接已断开';
+        if (callState.value != 'idle') {
+          callStatus.value = '信令连接断开，通话已结束';
+          unawaited(_finishCall());
+        }
       });
 
       _errorSub = client.onError.listen((error) {
