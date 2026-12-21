@@ -18,6 +18,12 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+    # Historical snapshots are retained for reference, not compiled or shipped.
+    - lib/main1.dart
+    - lib/main2.dart
+    - lib/main3.dart
+    - lib/main4.dart
+    - lib/main5.dart
 
 linter:
   # The lint rules applied to this project can be customized in the
