@@ -9,9 +9,12 @@ if (!accountsPath) {
   throw new Error("Set LOGIN_ACCOUNTS_FILE to a JSON array containing 100000 unique username/password pairs.");
 }
 
+const accountCount = Number(__ENV.LOGIN_ACCOUNT_COUNT || 100000);
+const arrivalRate = Number(__ENV.LOGIN_RATE || 20000);
+const duration = __ENV.LOGIN_DURATION || "5s";
 const accounts = new SharedArray("login accounts", () => JSON.parse(open(accountsPath)));
-if (accounts.length !== 100000) {
-  throw new Error(`Expected exactly 100000 pre-provisioned accounts, got ${accounts.length}.`);
+if (accounts.length !== accountCount) {
+  throw new Error(`Expected ${accountCount} pre-provisioned accounts, got ${accounts.length}.`);
 }
 
 const successRate = new Rate("login_success_rate");
@@ -23,11 +26,11 @@ export const options = {
   scenarios: {
     login_burst_100k: {
       executor: "constant-arrival-rate",
-      rate: 20000,
+      rate: arrivalRate,
       timeUnit: "1s",
-      duration: "5s",
-      preAllocatedVUs: Number(__ENV.PREALLOCATED_VUS || 10000),
-      maxVUs: 100000,
+      duration,
+      preAllocatedVUs: Number(__ENV.PREALLOCATED_VUS || Math.min(10000, accountCount)),
+      maxVUs: Number(__ENV.MAX_VUS || accountCount),
       gracefulStop: "2m",
     },
   },
@@ -43,6 +46,7 @@ const baseUrl = (__ENV.LOGIN_URL || "http://127.0.0.1:8080").replace(/\/$/, "");
 export default function () {
   const index = exec.scenario.iterationInTest;
   const account = accounts[index];
+  if (!account) throw new Error(`No account provisioned for iteration ${index}.`);
   const response = http.post(
     `${baseUrl}/login`,
     JSON.stringify({ username: account.username, password: account.password }),
