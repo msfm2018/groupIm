@@ -1,0 +1,67 @@
+name: Public group scale benchmark
+
+on:
+  push:
+    branches:
+      - "upgrade/v2.0-modern"
+  workflow_dispatch:
+    inputs:
+      messages:
+        description: "Number of public-group messages to write (default: 1000000)"
+        required: true
+        default: "1000000"
+        type: string
+      writers:
+        description: "Concurrent sender accounts/devices"
+        required: true
+        default: "8"
+        type: string
+      reader_accounts:
+        description: "Reader accounts (each has two devices)"
+        required: true
+        default: "8"
+        type: string
+      page_size:
+        description: "Messages to read and ACK per device (1-500)"
+        required: true
+        default: "500"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  public-group-benchmark:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-public-group-bench')
+    name: Isolated public-group shared-log benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27"
+          rebar3-version: "3"
+      - name: Compile
+        run: rebar3 compile
+      - name: Run isolated benchmark
+        env:
+          BENCH_MESSAGES: ${{ inputs.messages || (contains(github.event.head_commit.message, '[run-public-group-bench:smoke]') && '10000' || '1000000') }}
+          BENCH_WRITERS: ${{ inputs.writers || '8' }}
+          BENCH_READERS: ${{ inputs.reader_accounts || '8' }}
+          BENCH_PAGE_SIZE: ${{ inputs.page_size || '500' }}
+        run: |
+          set -o pipefail
+          erl -noshell -pa _build/default/lib/imdemo/ebin \
+            -eval 'public_group_bench:run(list_to_integer(os:getenv("BENCH_MESSAGES")), list_to_integer(os:getenv("BENCH_WRITERS")), list_to_integer(os:getenv("BENCH_READERS")), list_to_integer(os:getenv("BENCH_PAGE_SIZE"))), halt().' \
+            2>&1 | tee public-group-benchmark.log
+      - name: Upload benchmark log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-group-benchmark-log
+          path: server/public-group-benchmark.log
+          if-no-files-found: ignore
