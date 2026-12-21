@@ -492,6 +492,16 @@ class ChatController {
         case 'friend_added':
           final friendId = data['user_id']?.toString() ?? '';
           pendingRequests.removeWhere((item) => item['user_id'] == friendId);
+          // Optimistically expose the newly accepted contact. The following
+          // friend_list response replaces this placeholder with server data.
+          if (friendId.isNotEmpty &&
+              !friends.any((friend) => friend['user_id'] == friendId)) {
+            friends.add({
+              'user_id': friendId,
+              'nickname': friendId,
+              'online': false,
+            });
+          }
           status.value = '好友关系已建立';
           requestOnlineList();
           break;
