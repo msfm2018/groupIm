@@ -159,11 +159,11 @@ private_group_authorization_case() ->
                  chat_db:invite_group_member(<<"member1">>, GroupId, <<"outsider1">>)),
     ?assertEqual(ok, chat_db:set_group_role(<<"owner1">>, GroupId, <<"admin1">>, admin)),
     ?assertEqual(ok, chat_db:invite_group_member(<<"admin1">>, GroupId, <<"outsider1">>)),
+    ?assertEqual({error, permission_denied},
+                 chat_db:group_members(GroupId, <<"outsider1">>)),
     ?assertEqual(ok, chat_db:accept_group_invite(<<"outsider1">>, GroupId)),
     ?assertEqual({error, permission_denied},
                  chat_db:set_group_role(<<"admin1">>, GroupId, <<"member1">>, admin)),
-    ?assertEqual({error, permission_denied},
-                 chat_db:group_members(GroupId, <<"outsider1">>)),
     {ok, Members} = chat_db:group_members(GroupId, <<"member1">>),
     ?assertEqual(4, length(Members)),
     {ok, _} = chat_db:save_message(
