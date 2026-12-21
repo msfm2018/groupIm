@@ -1098,7 +1098,7 @@ reserve_upload_bytes(UserId, FileName, Bytes)
     Quota = positive_upload_config(upload_user_quota_bytes, 1073741824),
     case mnesia:transaction(fun() ->
         case mnesia:read(upload_reservations, FileName, write) of
-            [{upload_reservations, FileName, UserId, FileReserved, CreatedAt}] ->
+            [{upload_reservations, FileName, UserId, _FileReserved, _CreatedAt}] ->
                 {Used, Reserved, Active} = read_upload_usage(UserId, write),
                 case Used + Reserved + Bytes =< Quota of
                     true ->
@@ -1177,23 +1177,12 @@ commit_upload(_, _, _) ->
 
 recover_upload_reservations() ->
     case mnesia:transaction(fun() ->
-        FileNames = mnesia:foldl(
-            fun({upload_reservations, FileName, _UserId, _Bytes, _CreatedAt}, Acc) ->
-                [FileName | Acc]
-            end, [], upload_reservations),
         mnesia:foldl(
-            fun({upload_usage, UserId, Used, _Reserved, _Active}, ok) ->
-                mnesia:write({upload_usage, UserId, Used, 0, 0}),
-                ok
-            end, ok, upload_usage),
-        mnesia:foldl(
-            fun({upload_reservations, FileName, _UserId, _Bytes, _CreatedAt}, ok) ->
-                mnesia:delete({upload_reservations, FileName}),
-                ok
-            end, ok, upload_reservations),
-        lists:reverse(FileNames)
+            fun({upload_reservations, FileName, UserId, _Bytes, _CreatedAt}, Acc) ->
+                [{FileName, UserId} | Acc]
+            end, [], upload_reservations)
     end) of
-        {atomic, FileNames} -> {ok, FileNames};
+        {atomic, Reservations} -> {ok, lists:reverse(Reservations)};
         {aborted, Reason} -> {error, Reason}
     end.
 
@@ -1202,19 +1191,14 @@ recover_stale_upload_reservations(TTLms)
     Cutoff = erlang:system_time(millisecond) - TTLms,
     case mnesia:transaction(fun() ->
         mnesia:foldl(
-            fun({upload_reservations, FileName, UserId, FileReserved, CreatedAt}, Acc)
+            fun({upload_reservations, FileName, UserId, _FileReserved, CreatedAt}, Acc)
                     when CreatedAt =< Cutoff ->
-                    {Used, Reserved, Active} = read_upload_usage(UserId, write),
-                    write_upload_usage(UserId, Used,
-                        erlang:max(0, Reserved - FileReserved),
-                        erlang:max(0, Active - 1)),
-                    mnesia:delete({upload_reservations, FileName}),
-                    [FileName | Acc];
+                    [{FileName, UserId} | Acc];
                (_, Acc) ->
                     Acc
             end, [], upload_reservations)
     end) of
-        {atomic, FileNames} -> {ok, lists:reverse(FileNames)};
+        {atomic, Reservations} -> {ok, lists:reverse(Reservations)};
         {aborted, Reason} -> {error, Reason}
     end;
 recover_stale_upload_reservations(_) ->
@@ -1224,8 +1208,9 @@ claim_expired_uploads(TTLms) when is_integer(TTLms), TTLms >= 0 ->
     Cutoff = erlang:system_time(millisecond) - TTLms,
     case mnesia:transaction(fun() ->
         mnesia:foldl(
-            fun({uploaded_files, FileName, OwnerId, Size, CreatedAt, unreferenced}, Acc)
-                    when CreatedAt =< Cutoff ->
+            fun({uploaded_files, FileName, OwnerId, Size, CreatedAt, Status}, Acc)
+                    when CreatedAt =< Cutoff,
+                         (Status =:= unreferenced orelse Status =:= deleting) ->
                     mnesia:write({uploaded_files, FileName, OwnerId, Size,
                                   CreatedAt, deleting}),
                     [{FileName, OwnerId, Size} | Acc];
