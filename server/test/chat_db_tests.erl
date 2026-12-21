@@ -308,15 +308,27 @@ history_page_performance_smoke_case() ->
                 Id
             })
         end, lists:seq(1, Count)),
-    {Micros, {ok, Page}} = timer:tc(fun() ->
+    {NewestMicros, {ok, NewestPage}} = timer:tc(fun() ->
         chat_db:history_page(
             <<"benchuser">>, <<"benchpeer">>, 100, undefined, undefined)
     end),
-    ?assertEqual(100, length(maps:get(messages, Page))),
-    ?assert(maps:get(has_more, Page)),
+    ?assertEqual(100, length(maps:get(messages, NewestPage))),
+    ?assert(maps:get(has_more, NewestPage)),
+    Cursor = maps:get(next_cursor, NewestPage),
+    {OlderMicros, {ok, OlderPage}} = timer:tc(fun() ->
+        chat_db:history_page(
+            <<"benchuser">>, <<"benchpeer">>, 100,
+            maps:get(timestamp, Cursor),
+            base64:decode(maps:get(message_id, Cursor)))
+    end),
+    ?assertEqual(100, length(maps:get(messages, OlderPage))),
+    NewestIds = [maps:get(message_id, M) || M <- maps:get(messages, NewestPage)],
+    OlderIds = [maps:get(message_id, M) || M <- maps:get(messages, OlderPage)],
+    ?assertEqual([], ordsets:intersection(ordsets:from_list(NewestIds),
+                                         ordsets:from_list(OlderIds))),
     logger:notice(
-        "[BENCH] history_page rows=~p page_size=100 elapsed_ms=~.3f",
-        [Count, Micros / 1000]).
+        "[BENCH] history_page rows=~p page_size=100 newest_ms=~.3f older_ms=~.3f",
+        [Count, NewestMicros / 1000, OlderMicros / 1000]).
 
 secondary_indexes_exist_case() ->
     ?assertEqual(ordered_set, mnesia:table_info(message_timeline, type)),
