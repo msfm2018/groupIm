@@ -374,6 +374,12 @@ legacy_attachment_quota_backfill_case() ->
         mnesia:dirty_write({
             message_attachments, {FileName, MessageId}, FileName, MessageId
         }),
+        InvalidName = <<"../../outside.jpg">>,
+        mnesia:dirty_write({
+            message_attachments, {InvalidName, MessageId},
+            InvalidName, MessageId
+        }),
+        ?assertEqual({ok, [FileName]}, chat_db:legacy_attachment_names()),
         ok = file:write_file(
             filename:join(UploadDir, binary_to_list(FileName)),
             <<16#FF, 16#D8, 16#FF, 0>>),
