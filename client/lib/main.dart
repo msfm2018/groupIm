@@ -699,6 +699,20 @@ class ChatController {
   }
 
   Future<void> disconnect() async {
+    // Revoke the server-side session before clearing local credentials.
+    final currentToken = token.value;
+    if (currentToken.isNotEmpty) {
+      try {
+        await http.post(
+          Uri.parse('$httpBase/logout'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'token': currentToken}),
+        );
+      } catch (e) {
+        debugPrint('服务端注销失败：$e');
+      }
+    }
+
     await _messageSub?.cancel();
     await _openSub?.cancel();
     await _closeSub?.cancel();
@@ -710,6 +724,7 @@ class ChatController {
 
     connected.value = false;
     loggedIn.value = false;
+    token.value = '';
     onlineUsers.clear();
     messages.clear();
     selectedFriend.value = '';
