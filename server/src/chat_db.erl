@@ -326,17 +326,11 @@ get_user(UserId) ->
 
 get_friends(UserId) ->
     case mnesia:transaction(fun() ->
-        FriendIds = mnesia:foldl(
-            fun
-                ({friends, _Id, UserId0, FriendId, _At}, Acc)
-                        when UserId0 =:= UserId ->
-                    [FriendId | Acc];
-                (_, Acc) ->
-                    Acc
-            end,
-            [],
-            friends
-        ),
+        FriendIds = [
+            FriendId
+            || {friends, _Id, _UserId, FriendId, _At}
+               <- mnesia:index_read(friends, UserId, 3)
+        ],
         [begin
             case mnesia:read(users, FriendId, read) of
                 [{users, Id, _Username, _Hash, Nickname}] ->
@@ -441,16 +435,11 @@ reject_friend_request(_, _) ->
 
 pending_friend_requests(UserId) when is_binary(UserId) ->
     case mnesia:transaction(fun() ->
-        Requesters = mnesia:foldl(
-            fun
-                ({friend_requests, _Id, FromId, ToId, CreatedAt}, Acc)
-                        when ToId =:= UserId ->
-                    [{FromId, CreatedAt} | Acc];
-                (_, Acc) -> Acc
-            end,
-            [],
-            friend_requests
-        ),
+        Requesters = [
+            {FromId, CreatedAt}
+            || {friend_requests, _Id, FromId, _ToId, CreatedAt}
+               <- mnesia:index_read(friend_requests, UserId, 4)
+        ],
         [
             begin
                 Nickname = case mnesia:read(users, FromId, read) of
@@ -508,11 +497,11 @@ create_group(_, _) ->
 
 list_groups(UserId) when is_binary(UserId) ->
     case mnesia:transaction(fun() ->
-        GroupIds = mnesia:foldl(
-            fun({group_members, _Id, GroupId, MemberId, _Role, _At}, Acc)
-                    when MemberId =:= UserId -> [GroupId | Acc];
-               (_, Acc) -> Acc
-            end, [], group_members),
+        GroupIds = [
+            GroupId
+            || {group_members, _Id, GroupId, _MemberId, _Role, _At}
+               <- mnesia:index_read(group_members, UserId, 4)
+        ],
         [begin
             case mnesia:read(groups, GroupId, read) of
                 [{groups, Id, Name, OwnerId, CreatedAt}] ->
@@ -562,17 +551,18 @@ invite_group_member(_, _, _) -> {error, invalid_arguments}.
 
 pending_group_invites(UserId) when is_binary(UserId) ->
     case mnesia:transaction(fun() ->
-        mnesia:foldl(
-            fun({group_invites, _Id, GroupId, FromId, ToId, CreatedAt}, Acc)
-                    when ToId =:= UserId ->
+        [
+            begin
                 Name = case mnesia:read(groups, GroupId, read) of
                     [{groups, _, GroupName, _, _}] -> GroupName;
                     [] -> <<>>
                 end,
-                [#{group_id => GroupId, name => Name, from_id => FromId,
-                   created_at => CreatedAt} | Acc];
-               (_, Acc) -> Acc
-            end, [], group_invites)
+                #{group_id => GroupId, name => Name, from_id => FromId,
+                  created_at => CreatedAt}
+            end
+            || {group_invites, _Id, GroupId, FromId, _ToId, CreatedAt}
+               <- mnesia:index_read(group_invites, UserId, 5)
+        ]
     end) of
         {atomic, Rows} -> lists:reverse(Rows);
         {aborted, _} -> []
