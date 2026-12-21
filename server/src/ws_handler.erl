@@ -177,6 +177,7 @@ handle_msg(
                         <<"friend_id">> => FriendId}, State);
         {error, already_friends} -> send_error(<<"你们已经是好友">>, State);
         {error, request_exists} -> send_error(<<"好友申请已发送">>, State);
+        {error, incoming_request_exists} -> send_error(<<"对方已向你发送申请，请在好友申请中处理">>, State);
         {error, friend_not_found} -> send_error(<<"用户不存在">>, State);
         {error, _} -> send_error(<<"好友申请发送失败">>, State)
     end;
