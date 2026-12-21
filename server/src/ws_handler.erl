@@ -95,6 +95,7 @@ authenticate_connection(Token, DeviceId, State) ->
                         <<"nickname">> => Nickname
                     },
                     self() ! {deliver_pending, UserId},
+                    self() ! {deliver_group_pending, UserId, DeviceId},
                     {reply, {text, jsx:encode(Welcome)}, AuthState};
                 _ -> send_error(<<"用户不存在">>, State)
             end;
@@ -119,17 +120,24 @@ handle_msg(
 %% ============================================================
 
 handle_msg(
-    #{<<"type">> := <<"message_ack">>, <<"message_id">> := EncodedId},
+    #{<<"type">> := <<"message_ack">>, <<"message_id">> := EncodedId} = Data,
     State
 ) when is_binary(EncodedId) ->
     UserId = maps:get(user_id, State),
     try
         MessageId = base64:decode(EncodedId),
         DeviceId = maps:get(device_id, State, <<"legacy_device">>),
-        case chat_db:ack_delivery(UserId, DeviceId, MessageId) of
+        AckResult = case maps:get(<<"room">>, Data, <<"direct">>) of
+            <<"direct">> -> chat_db:ack_delivery(UserId, DeviceId, MessageId);
+            <<"group">> -> chat_db:ack_group_delivery(UserId, DeviceId, MessageId);
+            <<"private_group">> -> chat_db:ack_group_delivery(UserId, DeviceId, MessageId);
+            _ -> {error, invalid_room}
+        end,
+        case AckResult of
             ok ->
                 send_json(#{<<"type">> => <<"message_acked">>,
-                            <<"message_id">> => EncodedId}, State);
+                            <<"message_id">> => EncodedId,
+                            <<"room">> => maps:get(<<"room">>, Data, <<"direct">>)}, State);
             _ -> send_error(<<"消息确认失败">>, State)
         end
     catch
@@ -454,16 +462,19 @@ handle_msg(Other, State) ->
 send_group_message(Content, State) ->
     UserId = maps:get(user_id, State),
 
-    case chat_db:save_message(UserId, ?GROUP_ID, Content) of
-        {ok, Timestamp} ->
+    DeviceId = maps:get(device_id, State, <<"legacy_device">>),
+    case chat_db:save_group_message(UserId, DeviceId, ?GROUP_ID, Content) of
+        {ok, Timestamp, MessageId} ->
 
             Payload = #{
                 <<"type">> => <<"chat">>,
                 <<"room">> => <<"group">>,
+                <<"message_id">> => MessageId,
                 <<"from">> => UserId,
                 <<"to">> => ?GROUP_ID,
                 <<"message">> => Content,
-                <<"timestamp">> => Timestamp
+                <<"timestamp">> => Timestamp,
+                <<"message_id">> => MessageId
             },
 
             %% 广播给所有其他在线用户
@@ -490,11 +501,13 @@ send_private_group_message(GroupId, Content, State) ->
     case chat_db:is_group_member(UserId, GroupId) of
         false -> send_error(<<"你不是该群成员，无权发送消息">>, State);
         true ->
-            case chat_db:save_message(UserId, GroupId, Content) of
-                {ok, Timestamp} ->
+            DeviceId = maps:get(device_id, State, <<"legacy_device">>),
+            case chat_db:save_group_message(UserId, DeviceId, GroupId, Content) of
+                {ok, Timestamp, MessageId} ->
                     Payload = #{<<"type">> => <<"chat">>,
                                 <<"room">> => <<"private_group">>,
                                 <<"group_id">> => GroupId,
+                                <<"message_id">> => MessageId,
                                 <<"from">> => UserId, <<"to">> => GroupId,
                                 <<"message">> => Content,
                                 <<"timestamp">> => Timestamp},
@@ -511,6 +524,7 @@ send_private_group_message(GroupId, Content, State) ->
                             send_json(#{<<"type">> => <<"chat_sent">>,
                                         <<"room">> => <<"private_group">>,
                                         <<"group_id">> => GroupId,
+                                        <<"message_id">> => MessageId,
                                         <<"timestamp">> => Timestamp}, State);
                         _ -> send_error(<<"群成员列表读取失败">>, State)
                     end;
@@ -685,6 +699,37 @@ websocket_info({deliver_pending_batch, [Message | Rest], UserId, DeviceId},
         {ok, UserId} -> pending_delivery_reply([Message | Rest], UserId, DeviceId, State);
         _ -> {stop, State}
     end;
+websocket_info({deliver_group_pending, UserId, DeviceId},
+               #{authenticated := true, user_id := UserId, token := Token} = State) ->
+    case chat_db:authenticate(Token) of
+        {ok, UserId} ->
+            case chat_db:pending_group_deliveries(
+                    UserId, DeviceId, 500, undefined, undefined) of
+                {ok, Messages} ->
+                    pending_group_delivery_reply(Messages, UserId, DeviceId, State);
+                {error, _} -> {ok, State}
+            end;
+        _ -> {stop, State}
+    end;
+websocket_info({deliver_group_pending_after, UserId, DeviceId, AfterTs, AfterId},
+               #{authenticated := true, user_id := UserId, token := Token} = State) ->
+    case chat_db:authenticate(Token) of
+        {ok, UserId} ->
+            case chat_db:pending_group_deliveries(
+                    UserId, DeviceId, 500, AfterTs, AfterId) of
+                {ok, Messages} ->
+                    pending_group_delivery_reply(Messages, UserId, DeviceId, State);
+                {error, _} -> {ok, State}
+            end;
+        _ -> {stop, State}
+    end;
+websocket_info({deliver_group_pending_batch, [Message | Rest], UserId, DeviceId},
+               #{authenticated := true, user_id := UserId, token := Token} = State) ->
+    case chat_db:authenticate(Token) of
+        {ok, UserId} ->
+            pending_group_delivery_reply([Message | Rest], UserId, DeviceId, State);
+        _ -> {stop, State}
+    end;
 websocket_info({ws_send, Data}, #{authenticated := true, token := Token} = State) ->
     case chat_db:authenticate(Token) of
         {ok, _UserId} -> {reply, {text, jsx:encode(Data)}, State};
@@ -714,6 +759,34 @@ pending_delivery_reply([Message | Rest], UserId, DeviceId, State) ->
         <<"message">> => maps:get(message, Message),
         <<"timestamp">> => maps:get(timestamp, Message)
     },
+    {reply, {text, jsx:encode(Payload)}, State}.
+
+pending_group_delivery_reply([], _UserId, _DeviceId, State) ->
+    {ok, State};
+pending_group_delivery_reply([Message | Rest], UserId, DeviceId, State) ->
+    case Rest of
+        [] ->
+            MessageId = base64:decode(maps:get(message_id, Message)),
+            self() ! {deliver_group_pending_after, UserId, DeviceId,
+                      maps:get(timestamp, Message), MessageId};
+        _ ->
+            self() ! {deliver_group_pending_batch, Rest, UserId, DeviceId}
+    end,
+    Room = maps:get(room, Message),
+    GroupId = maps:get(group_id, Message),
+    BasePayload = #{
+        <<"type">> => <<"chat">>,
+        <<"room">> => Room,
+        <<"message_id">> => maps:get(message_id, Message),
+        <<"from">> => maps:get(from_id, Message),
+        <<"to">> => GroupId,
+        <<"message">> => maps:get(message, Message),
+        <<"timestamp">> => maps:get(timestamp, Message)
+    },
+    Payload = case Room of
+        <<"private_group">> -> BasePayload#{<<"group_id">> => GroupId};
+        _ -> BasePayload
+    end,
     {reply, {text, jsx:encode(Payload)}, State}.
 
 %% ============================================================
