@@ -88,7 +88,8 @@ friend_request_lifecycle_case() ->
     {ok, <<"recipient">>, _} =
         chat_db:register(<<"recipient">>, <<"secret123">>, <<"Recipient">>),
     ?assertEqual(ok, chat_db:request_friend(<<"requester">>, <<"recipient">>)),
-    ?assertEqual(ok, chat_db:request_friend(<<"requester">>, <<"recipient">>)),
+    ?assertEqual({error, request_exists},
+                 chat_db:request_friend(<<"requester">>, <<"recipient">>)),
     Requests = chat_db:pending_friend_requests(<<"recipient">>),
     ?assertEqual(1, length(Requests)),
     ?assertEqual(<<"requester">>, maps:get(user_id, hd(Requests))),
