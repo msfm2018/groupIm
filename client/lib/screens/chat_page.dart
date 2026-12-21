@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 // Flutter's current stable SDK marks this compatibility import deprecated.
 // ignore: deprecated_member_use
