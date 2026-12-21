@@ -993,9 +993,15 @@ save_direct_message(FromId, ToId, Content)
                 end,
                 DeviceRows = mnesia:index_read(user_devices, ToId, 3),
                 DeviceIds = case DeviceRows of
-                    [] -> [<<"legacy">>];
+                    [] -> [<<"legacy_device">>];
                     _ -> [Device || {user_devices, _Key, _User, Device, _Created, _Seen}
                                       <- DeviceRows]
+                end,
+                case DeviceRows of
+                    [] ->
+                        %% Keep the account-level compatibility row for older callers.
+                        mnesia:write({message_deliveries, {ToId, Id}, ToId, Id, Timestamp});
+                    _ -> ok
                 end,
                 lists:foreach(
                     fun(DeviceId) ->
