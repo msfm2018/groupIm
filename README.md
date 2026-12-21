@@ -50,6 +50,7 @@ flutter run \
 - HTTP 集成测试还验证了真实上传达到用户额度后返回 413 并清理文件、未引用附件清理后释放额度，以及模拟进程中断后的残留文件/预留恢复。
 - 登录 Token 默认有效期为 7 天；注销会撤销当前 Token。
 - 登录限流默认按 IP + 账号组合每分钟最多 5 次，并按来源 IP 每分钟最多 30 次；超限返回 HTTP 429 和 `Retry-After`。可通过 `imdemo` 应用环境项 `login_rate_limit_window_ms`、`login_rate_limit_pair_max`、`login_rate_limit_ip_max` 调整。成功登录会清除对应 IP/账号组合计数，不会清除 IP 总计数；不会按账号全局封锁。
+- 注册默认按来源 IP 每分钟最多 5 次；上传默认按 IP + 账号组合每分钟最多 10 次，并按来源 IP 每分钟最多 60 次。超限均返回 HTTP 429 和 `Retry-After`；上传限流参数为 `upload_rate_limit_window_ms`、`upload_rate_limit_pair_max`、`upload_rate_limit_ip_max`，注册限流参数为 `registration_rate_limit_window_ms`、`registration_rate_limit_ip_max`。
 - 私聊仅允许已建立双向好友关系的双方访问；好友申请支持发送、查看、接受和拒绝。
 - `公共群聊` 是所有已认证用户可见的公共聊天室；私有群组独立支持群主/管理员/普通成员、邀请接受、移出成员、角色调整和群主转让。私有群聊历史、消息和附件均校验成员身份。
 
