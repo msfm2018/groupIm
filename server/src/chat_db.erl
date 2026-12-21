@@ -1219,7 +1219,7 @@ register_public_group_device(UserId, DeviceId, ExistingDevices, DeviceAlreadyKno
                     LegacyGaps = [
                         Row || Row = {public_group_ack_gaps, _GapKey, UserId,
                                       <<"legacy_device">>, _GapSeq}
-                               <- mnesia:index_read(public_group_ack_gaps, UserId, 2)
+                               <- mnesia:index_read(public_group_ack_gaps, UserId, 3)
                     ],
                     lists:foreach(
                         fun({public_group_ack_gaps, _GapKey, UserId,
