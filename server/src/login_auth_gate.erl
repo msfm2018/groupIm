@@ -23,6 +23,7 @@ init([]) ->
         active => #{},
         waiters => queue:new(),
         queued => 0,
+        queue_slots => 0,
         waiter_refs => #{}
     }}.
 
@@ -34,13 +35,14 @@ handle_call(acquire, From = {Pid, _Tag}, State) ->
             {reply, ok, State#{active := Active#{Pid => Ref}}};
         false ->
             Waiters = maps:get(waiters, State),
-            case maps:get(queued, State) < maps:get(max_queue, State) of
+            case maps:get(queue_slots, State) < maps:get(max_queue, State) of
                 true ->
                     Ref = erlang:monitor(process, Pid),
                     Entry = {Pid, From, Ref},
                     {noreply, State#{
                         waiters := queue:in(Entry, Waiters),
                         queued := maps:get(queued, State) + 1,
+                        queue_slots := maps:get(queue_slots, State) + 1,
                         waiter_refs := (maps:get(waiter_refs, State))#{Ref => Pid}
                     }};
                 false ->
@@ -71,13 +73,9 @@ handle_info({'DOWN', Ref, process, Pid, _Reason}, State) ->
             WaiterRefs = maps:get(waiter_refs, State),
             case maps:find(Ref, WaiterRefs) of
                 {ok, Pid} ->
-                    Waiters = queue:from_list([
-                        Entry || Entry = {WaiterPid, _From, WaiterRef}
-                                     <- queue:to_list(maps:get(waiters, State)),
-                                 not (WaiterPid =:= Pid andalso WaiterRef =:= Ref)
-                    ]),
+                    %% Leave a tombstone in the FIFO. Removing an arbitrary
+                    %% queue entry would make mass disconnects O(n^2).
                     {noreply, State#{
-                        waiters := Waiters,
                         queued := erlang:max(0, maps:get(queued, State) - 1),
                         waiter_refs := maps:remove(Ref, WaiterRefs)
                     }};
@@ -96,24 +94,32 @@ dispatch(State) ->
             case queue:out(maps:get(waiters, State)) of
                 {empty, _} -> State;
                 {{value, {Pid, From, Ref}}, RemainingQueue} ->
-                    case is_process_alive(Pid) of
-                        true ->
-                            gen_server:reply(From, ok),
-                            dispatch(State#{
-                                active := Active#{Pid => Ref},
-                                waiters := RemainingQueue,
-                                queued := erlang:max(0, maps:get(queued, State) - 1),
-                                waiter_refs := maps:remove(
-                                    Ref, maps:get(waiter_refs, State))
-                            });
-                        false ->
-                            erlang:demonitor(Ref, [flush]),
-                            dispatch(State#{
-                                waiters := RemainingQueue,
-                                queued := erlang:max(0, maps:get(queued, State) - 1),
-                                waiter_refs := maps:remove(
-                                    Ref, maps:get(waiter_refs, State))
-                            })
+                    WaiterRefs = maps:get(waiter_refs, State),
+                    SlotsState = State#{
+                        waiters := RemainingQueue,
+                        queue_slots := erlang:max(0, maps:get(queue_slots, State) - 1)
+                    },
+                    case maps:find(Ref, WaiterRefs) of
+                        {ok, Pid} ->
+                            case is_process_alive(Pid) of
+                                true ->
+                                    gen_server:reply(From, ok),
+                                    dispatch(SlotsState#{
+                                        active := Active#{Pid => Ref},
+                                        queued := erlang:max(0, maps:get(queued, State) - 1),
+                                        waiter_refs := maps:remove(Ref, WaiterRefs)
+                                    });
+                                false ->
+                                    erlang:demonitor(Ref, [flush]),
+                                    dispatch(SlotsState#{
+                                        queued := erlang:max(0, maps:get(queued, State) - 1),
+                                        waiter_refs := maps:remove(Ref, WaiterRefs)
+                                    })
+                            end;
+                        error ->
+                            %% The caller exited and its DOWN signal already
+                            %% decremented the live queue count.
+                            dispatch(SlotsState)
                     end
             end
     end.
