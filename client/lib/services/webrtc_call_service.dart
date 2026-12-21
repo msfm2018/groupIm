@@ -26,9 +26,13 @@ class WebRtcCallService {
   bool _renderersInitialized = false;
   bool _videoEnabled = false;
   bool _closed = false;
+  bool _remoteDescriptionSet = false;
+  String _connectionState = 'new';
+  final List<RTCIceCandidate> _pendingIceCandidates = [];
 
   bool get hasLocalVideo => _videoEnabled && _localStream != null;
   bool get isReady => _peerConnection != null;
+  String get connectionState => _connectionState;
   MediaStream? get localStream => _localStream;
   MediaStream? get remoteStream => _remoteStream;
 
@@ -89,6 +93,8 @@ class WebRtcCallService {
           await _peerConnection!.setRemoteDescription(
             RTCSessionDescription(sdp, descriptionType),
           );
+          _remoteDescriptionSet = true;
+          await _flushPendingIceCandidates();
           final answer = await _peerConnection!.createAnswer({
             'offerToReceiveAudio': 1,
             'offerToReceiveVideo': _videoEnabled ? 1 : 0,
@@ -109,6 +115,8 @@ class WebRtcCallService {
           await _peerConnection!.setRemoteDescription(
             RTCSessionDescription(sdp, descriptionType),
           );
+          _remoteDescriptionSet = true;
+          await _flushPendingIceCandidates();
           break;
 
         case 'ice':
@@ -119,13 +127,16 @@ class WebRtcCallService {
           }
           final mid = payload['sdp_mid']?.toString();
           final line = payload['sdp_mline_index'];
-          await _peerConnection!.addCandidate(
-            RTCIceCandidate(
-              candidate,
-              mid,
-              line is int ? line : null,
-            ),
+          final iceCandidate = RTCIceCandidate(
+            candidate,
+            mid,
+            line is int ? line : null,
           );
+          if (_remoteDescriptionSet) {
+            await _peerConnection!.addCandidate(iceCandidate);
+          } else {
+            _pendingIceCandidates.add(iceCandidate);
+          }
           break;
 
         default:
@@ -176,7 +187,8 @@ class WebRtcCallService {
     };
 
     pc.onConnectionState = (state) {
-      debugPrint('WebRTC connection state: $state');
+      _connectionState = state.toString().split('.').last;
+      debugPrint('WebRTC connection state: $_connectionState');
       onChanged?.call();
     };
 
@@ -188,6 +200,18 @@ class WebRtcCallService {
       }
     }
     onChanged?.call();
+  }
+
+  Future<void> _flushPendingIceCandidates() async {
+    final pc = _peerConnection;
+    if (pc == null || !_remoteDescriptionSet || _pendingIceCandidates.isEmpty) {
+      return;
+    }
+    final pending = List<RTCIceCandidate>.from(_pendingIceCandidates);
+    _pendingIceCandidates.clear();
+    for (final candidate in pending) {
+      await pc.addCandidate(candidate);
+    }
   }
 
   void _sendSignal(String type, Map<String, dynamic> payload) {
@@ -218,6 +242,9 @@ class WebRtcCallService {
     _closed = true;
     final pc = _peerConnection;
     _peerConnection = null;
+    _remoteDescriptionSet = false;
+    _pendingIceCandidates.clear();
+    _connectionState = 'closed';
     if (pc != null) {
       pc.onIceCandidate = null;
       pc.onTrack = null;
