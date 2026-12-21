@@ -17,6 +17,14 @@
     pending_friend_requests/1,
     remove_friend/2,
     can_access_attachment/2,
+    begin_upload/2,
+    reserve_upload_bytes/3,
+    release_upload/2,
+    commit_upload/3,
+    recover_upload_reservations/0,
+    claim_expired_uploads/1,
+    finish_upload_cleanup/1,
+    cancel_upload_cleanup/1,
     create_group/2,
     list_groups/1,
     invite_group_member/3,
@@ -97,6 +105,9 @@ create_tables() ->
         {group_invites, [id, group_id, from_id, to_id, created_at]},
         {messages, [id, from_id, to_id, content, timestamp]},
         {message_attachments, [id, file_name, message_id]},
+        {upload_usage, [id, used_bytes, reserved_bytes, active_uploads]},
+        {upload_reservations, [id, user_id, reserved_bytes, created_at]},
+        {uploaded_files, [id, owner_id, size, created_at, status]},
         {message_deliveries, [id, user_id, message_id, created_at]},
         {user_devices, [id, user_id, device_id, created_at, last_seen]},
         {message_deliveries_v2, [id, user_id, device_id, message_id, created_at]},
@@ -369,6 +380,8 @@ ensure_indexes() ->
             {messages, from_id},
             {messages, to_id},
             {message_attachments, file_name},
+            {upload_reservations, user_id},
+            {uploaded_files, owner_id},
             {message_deliveries, user_id},
             {user_devices, user_id},
             {message_deliveries_v2, user_id},
@@ -1047,6 +1060,229 @@ can_access_attachment(UserId, FileName)
     end;
 can_access_attachment(_, _) ->
     false.
+
+%% Reserve per-user upload capacity transactionally before writing each chunk.
+%% The reservation table also tracks active uploads across concurrent requests.
+begin_upload(UserId, FileName)
+        when is_binary(UserId), is_binary(FileName) ->
+    MaxConcurrent = positive_upload_config(upload_user_max_concurrent, 3),
+    case mnesia:transaction(fun() ->
+        case mnesia:read(upload_reservations, FileName, write) of
+            [] ->
+                Usage = read_upload_usage(UserId, write),
+                {Used, Reserved, Active} = Usage,
+                case Active >= MaxConcurrent of
+                    true -> {error, too_many_uploads};
+                    false ->
+                        Now = erlang:system_time(millisecond),
+                        mnesia:write({upload_reservations, FileName, UserId, 0, Now}),
+                        write_upload_usage(UserId, Used, Reserved, Active + 1),
+                        ok
+                end;
+            [_] ->
+                {error, reservation_exists}
+        end
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, Reason} -> {error, Reason}
+    end;
+begin_upload(_, _) ->
+    {error, invalid_arguments}.
+
+reserve_upload_bytes(UserId, FileName, Bytes)
+        when is_binary(UserId), is_binary(FileName),
+             is_integer(Bytes), Bytes > 0 ->
+    Quota = positive_upload_config(upload_user_quota_bytes, 1073741824),
+    case mnesia:transaction(fun() ->
+        case mnesia:read(upload_reservations, FileName, write) of
+            [{upload_reservations, FileName, UserId, FileReserved, CreatedAt}] ->
+                {Used, Reserved, Active} = read_upload_usage(UserId, write),
+                case Used + Reserved + Bytes =< Quota of
+                    true ->
+                        mnesia:write({upload_reservations, FileName, UserId,
+                                      FileReserved + Bytes, CreatedAt}),
+                        write_upload_usage(UserId, Used, Reserved + Bytes, Active),
+                        ok;
+                    false ->
+                        {error, quota_exceeded}
+                end;
+            _ ->
+                {error, reservation_not_found}
+        end
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, Reason} -> {error, Reason}
+    end;
+reserve_upload_bytes(_, _, _) ->
+    {error, invalid_arguments}.
+
+release_upload(UserId, FileName)
+        when is_binary(UserId), is_binary(FileName) ->
+    case mnesia:transaction(fun() ->
+        case mnesia:read(upload_reservations, FileName, write) of
+            [{upload_reservations, FileName, UserId, FileReserved, _CreatedAt}] ->
+                {Used, Reserved, Active} = read_upload_usage(UserId, write),
+                write_upload_usage(UserId, Used,
+                    erlang:max(0, Reserved - FileReserved),
+                    erlang:max(0, Active - 1)),
+                mnesia:delete({upload_reservations, FileName}),
+                ok;
+            [] ->
+                ok;
+            _ ->
+                {error, reservation_owner_mismatch}
+        end
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, Reason} -> {error, Reason}
+    end;
+release_upload(_, _) ->
+    {error, invalid_arguments}.
+
+commit_upload(UserId, FileName, Size)
+        when is_binary(UserId), is_binary(FileName),
+             is_integer(Size), Size > 0 ->
+    case mnesia:transaction(fun() ->
+        case mnesia:read(upload_reservations, FileName, write) of
+            [{upload_reservations, FileName, UserId, Size, _CreatedAt}] ->
+                case mnesia:read(uploaded_files, FileName, write) of
+                    [] ->
+                        {Used, Reserved, Active} = read_upload_usage(UserId, write),
+                        Now = erlang:system_time(millisecond),
+                        write_upload_usage(UserId, Used + Size,
+                            erlang:max(0, Reserved - Size),
+                            erlang:max(0, Active - 1)),
+                        mnesia:delete({upload_reservations, FileName}),
+                        mnesia:write({uploaded_files, FileName, UserId,
+                                      Size, Now, unreferenced}),
+                        ok;
+                    [_] ->
+                        {error, file_already_committed}
+                end;
+            [{upload_reservations, FileName, UserId, _Reserved, _CreatedAt}] ->
+                {error, reservation_size_mismatch};
+            _ ->
+                {error, reservation_not_found}
+        end
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, Reason} -> {error, Reason}
+    end;
+commit_upload(_, _, _) ->
+    {error, invalid_arguments}.
+
+recover_upload_reservations() ->
+    case mnesia:transaction(fun() ->
+        FileNames = mnesia:foldl(
+            fun({upload_reservations, FileName, _UserId, _Bytes, _CreatedAt}, Acc) ->
+                [FileName | Acc]
+            end, [], upload_reservations),
+        mnesia:foldl(
+            fun({upload_usage, UserId, Used, _Reserved, _Active}, ok) ->
+                mnesia:write({upload_usage, UserId, Used, 0, 0}),
+                ok
+            end, ok, upload_usage),
+        mnesia:foldl(
+            fun({upload_reservations, FileName, _UserId, _Bytes, _CreatedAt}, ok) ->
+                mnesia:delete({upload_reservations, FileName}),
+                ok
+            end, ok, upload_reservations),
+        lists:reverse(FileNames)
+    end) of
+        {atomic, FileNames} -> {ok, FileNames};
+        {aborted, Reason} -> {error, Reason}
+    end.
+
+claim_expired_uploads(TTLms) when is_integer(TTLms), TTLms >= 0 ->
+    Cutoff = erlang:system_time(millisecond) - TTLms,
+    case mnesia:transaction(fun() ->
+        mnesia:foldl(
+            fun({uploaded_files, FileName, OwnerId, Size, CreatedAt, unreferenced}, Acc)
+                    when CreatedAt =< Cutoff ->
+                    mnesia:write({uploaded_files, FileName, OwnerId, Size,
+                                  CreatedAt, deleting}),
+                    [{FileName, OwnerId, Size} | Acc];
+               (_, Acc) ->
+                    Acc
+            end, [], uploaded_files)
+    end) of
+        {atomic, Files} -> {ok, lists:reverse(Files)};
+        {aborted, Reason} -> {error, Reason}
+    end;
+claim_expired_uploads(_) ->
+    {error, invalid_arguments}.
+
+finish_upload_cleanup(FileName) when is_binary(FileName) ->
+    case mnesia:transaction(fun() ->
+        case mnesia:read(uploaded_files, FileName, write) of
+            [{uploaded_files, FileName, OwnerId, Size, _CreatedAt, deleting}] ->
+                {Used, Reserved, Active} = read_upload_usage(OwnerId, write),
+                write_upload_usage(OwnerId, erlang:max(0, Used - Size),
+                                   Reserved, Active),
+                mnesia:delete({uploaded_files, FileName}),
+                ok;
+            [] -> ok;
+            _ -> {error, cleanup_not_claimed}
+        end
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, Reason} -> {error, Reason}
+    end;
+finish_upload_cleanup(_) ->
+    {error, invalid_arguments}.
+
+cancel_upload_cleanup(FileName) when is_binary(FileName) ->
+    case mnesia:transaction(fun() ->
+        case mnesia:read(uploaded_files, FileName, write) of
+            [{uploaded_files, FileName, OwnerId, Size, CreatedAt, deleting}] ->
+                mnesia:write({uploaded_files, FileName, OwnerId, Size,
+                              CreatedAt, unreferenced}),
+                ok;
+            [] -> ok;
+            _ -> {error, cleanup_not_claimed}
+        end
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, Reason} -> {error, Reason}
+    end;
+cancel_upload_cleanup(_) ->
+    {error, invalid_arguments}.
+
+read_upload_usage(UserId, Lock) ->
+    case mnesia:read(upload_usage, UserId, Lock) of
+        [{upload_usage, UserId, Used, Reserved, Active}] ->
+            {Used, Reserved, Active};
+        [] ->
+            {0, 0, 0}
+    end.
+
+write_upload_usage(UserId, Used, Reserved, Active) ->
+    mnesia:write({upload_usage, UserId, Used, Reserved, Active}).
+
+positive_upload_config(Key, Default) ->
+    case application:get_env(imdemo, Key, Default) of
+        Value when is_integer(Value), Value > 0 -> Value;
+        _ -> Default
+    end.
+
+link_uploaded_attachment(UserId, Content) ->
+    case extract_attachment_filename(Content) of
+        {ok, FileName} ->
+            case mnesia:read(uploaded_files, FileName, write) of
+                [] ->
+                    %% Preserve compatibility with files already present in v1.
+                    ok;
+                [{uploaded_files, FileName, UserId, Size, CreatedAt, Status}]
+                        when Status =:= unreferenced; Status =:= referenced ->
+                    mnesia:write({uploaded_files, FileName, UserId, Size,
+                                  CreatedAt, referenced}),
+                    ok;
+                _ ->
+                    mnesia:abort(attachment_not_owned_or_deleting)
+            end;
+        none ->
+            ok
+    end.
 
 attachment_access_allowed(_UserId, _FromId, <<"__group__">>) ->
     true;
