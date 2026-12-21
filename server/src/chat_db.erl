@@ -908,8 +908,9 @@ timeline_page(Conversation, Limit, BeforeTs, BeforeId) ->
         invalid_cursor ->
             #{messages => [], has_more => false, next_cursor => null};
         _ ->
-            Keys = collect_timeline_keys(
+            KeysOldestFirst = collect_timeline_keys(
                 Conversation, StartKey, Limit + 1, []),
+            Keys = lists:reverse(KeysOldestFirst),
             HasMore = length(Keys) > Limit,
             SelectedNewestFirst = lists:sublist(Keys, Limit),
             OrderedKeys = lists:reverse(SelectedNewestFirst),
