@@ -26,6 +26,7 @@
     leave_group/2,
     remove_group_member/3,
     set_group_role/4,
+    transfer_group_ownership/3,
     is_group_member/2,
     group_history/3,
     are_friends/2,
@@ -644,6 +645,35 @@ remove_group_member(ActorId, GroupId, TargetId)
         {aborted, Reason} -> {error, Reason}
     end;
 remove_group_member(_, _, _) -> {error, invalid_arguments}.
+
+transfer_group_ownership(OwnerId, GroupId, TargetId)
+        when is_binary(OwnerId), is_binary(GroupId), is_binary(TargetId),
+             OwnerId =/= TargetId ->
+    case mnesia:transaction(fun() ->
+        case {mnesia:read(group_members, {GroupId, OwnerId}, write),
+              mnesia:read(group_members, {GroupId, TargetId}, write)} of
+            {[{group_members, _, _, _, owner, OwnerJoinedAt}],
+             [{group_members, _, _, _, TargetRole, TargetJoinedAt}]} ->
+                mnesia:write({group_members, {GroupId, OwnerId},
+                              GroupId, OwnerId, admin, OwnerJoinedAt}),
+                mnesia:write({group_members, {GroupId, TargetId},
+                              GroupId, TargetId, owner, TargetJoinedAt}),
+                case mnesia:read(groups, GroupId, write) of
+                    [{groups, GroupId, Name, _OldOwner, CreatedAt}] ->
+                        mnesia:write({groups, GroupId, Name, TargetId, CreatedAt});
+                    [] -> mnesia:abort(group_not_found)
+                end,
+                {ok, TargetRole};
+            {[], _} -> {error, permission_denied};
+            {_, []} -> {error, target_not_member};
+            _ -> {error, permission_denied}
+        end
+    end) of
+        {atomic, {ok, _}} -> ok;
+        {atomic, Error} -> Error;
+        {aborted, Reason} -> {error, Reason}
+    end;
+transfer_group_ownership(_, _, _) -> {error, invalid_arguments}.
 
 set_group_role(ActorId, GroupId, TargetId, Role)
         when is_binary(ActorId), is_binary(GroupId), is_binary(TargetId),
