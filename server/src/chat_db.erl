@@ -16,6 +16,7 @@
     reject_friend_request/2,
     pending_friend_requests/1,
     remove_friend/2,
+    can_access_attachment/2,
     are_friends/2,
     save_message/3,
     history/3
@@ -427,6 +428,38 @@ remove_friend(UserId, FriendId)
     end;
 remove_friend(_, _) ->
     {error, invalid_user_id}.
+
+%% Access to an attachment follows the message that references it.
+%% The public lobby is intentionally readable by every authenticated account;
+%% direct-message attachments require an active friend relationship.
+can_access_attachment(UserId, FileName)
+        when is_binary(UserId), is_binary(FileName) ->
+    Path = <<"/files/", FileName/binary>>,
+    case mnesia:transaction(fun() ->
+        mnesia:foldl(
+            fun
+                ({messages, _Id, FromId, ToId, Content, _Ts}, Found)
+                        when Found =:= false ->
+                    case binary:match(Content, Path) of
+                        nomatch -> false;
+                        _ when ToId =:= <<"__group__">> -> true;
+                        _ when FromId =:= UserId ->
+                            mnesia:read(friends, {UserId, ToId}, read) =/= [];
+                        _ when ToId =:= UserId ->
+                            mnesia:read(friends, {UserId, FromId}, read) =/= [];
+                        _ -> false
+                    end;
+                (_, Found) -> Found
+            end,
+            false,
+            messages
+        )
+    end) of
+        {atomic, Allowed} -> Allowed;
+        {aborted, _Reason} -> false
+    end;
+can_access_attachment(_, _) ->
+    false.
 
 are_friends(UserId, FriendId) ->
     case mnesia:transaction(fun() ->
