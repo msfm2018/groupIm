@@ -386,7 +386,7 @@ class ChatController {
             state.contains('closed')) {
           status.value = '点对点媒体连接中断';
           callStatus.value = '点对点媒体连接中断';
-          unawaited(hangupCall());
+          hangupCall();
         } else if (callState.value == 'connecting') {
           callStatus.value = '通话媒体连接中…';
         }
