@@ -340,13 +340,13 @@ http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
     lists:foreach(
         fun(_) ->
             ?assertEqual(ok,
-                upload_rate_limiter:allow_attempt({127, 0, 0, 1}, Username))
+                upload_rate_limiter:allow_attempt({127, 0, 0, 1}, RecipientUsername))
         end,
-        lists:seq(1, 6)),
+        lists:seq(1, 10)),
     {ok, {{_, 429, _}, UploadRateHeaders, _}} =
         httpc:request(post,
             {url(Port, "/upload"),
-             [{"authorization", "Bearer " ++ binary_to_list(Token)}],
+             [{"authorization", "Bearer " ++ binary_to_list(RecipientToken)}],
              MultipartType, MultipartBody},
             [{timeout, 5000}], [{body_format, binary}]),
     ?assertNotEqual(undefined,
@@ -354,9 +354,9 @@ http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
     {ok, FilesAfterUploadRateLimit} = file:list_dir(UploadDir),
     ?assertEqual([binary_to_list(FileName)], FilesAfterUploadRateLimit),
     ?assertEqual(ok,
-        upload_rate_limiter:allow_attempt({127, 0, 0, 1}, RecipientUsername)),
+        upload_rate_limiter:allow_attempt({127, 0, 0, 1}, OtherUsername)),
     ?assertEqual(ok,
-        upload_rate_limiter:allow_attempt({203, 0, 113, 77}, Username)),
+        upload_rate_limiter:allow_attempt({203, 0, 113, 77}, RecipientUsername)),
     assert_websocket_origin_rejected(Port),
     ok.
 
