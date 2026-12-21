@@ -331,9 +331,27 @@ durable_group_delivery_device_ack_case() ->
         <<"gmember">>, DeviceB, 20, undefined, undefined)),
     ?assertMatch({error, _}, chat_db:save_group_message(
         <<"gmember">>, DeviceB, GroupId, <<"not allowed">>)),
-    %% Public-lobby messages are now stored once and read by device sequence.
+    %% Existing v1/v2 fan-out rows must survive cutover and device migration.
+    LegacyPublicId = <<16#CD:128>>,
+    LegacyPublicTs = 1700000004000,
+    LegacyDeliveryKey = {<<"goutsider">>, <<"legacy_device">>, LegacyPublicId},
+    mnesia:dirty_write({messages, LegacyPublicId, <<"gowner">>, <<"__group__">>,
+                        <<"legacy queued public message">>, LegacyPublicTs}),
+    mnesia:dirty_write({group_message_deliveries, LegacyDeliveryKey,
+                        <<"goutsider">>, <<"legacy_device">>, LegacyPublicId,
+                        <<"group">>, <<"__group__">>, LegacyPublicTs}),
+    mnesia:dirty_write({group_delivery_timeline,
+                        {<<"goutsider">>, <<"legacy_device">>,
+                         LegacyPublicTs, LegacyPublicId},
+                        LegacyDeliveryKey}),
     OutsiderDevice = <<"outsider-device-123">>,
     ?assertEqual(ok, chat_db:register_device(<<"goutsider">>, OutsiderDevice)),
+    {ok, [LegacyPending]} = chat_db:pending_group_deliveries(
+        <<"goutsider">>, OutsiderDevice, 20, undefined, undefined),
+    ?assertEqual(base64:encode(LegacyPublicId), maps:get(message_id, LegacyPending)),
+    ?assertEqual(ok, chat_db:ack_group_delivery(
+        <<"goutsider">>, OutsiderDevice, LegacyPublicId)),
+    %% New public-lobby messages are stored once and read by device sequence.
     {ok, _PublicTs, PublicId, PublicSeq} = chat_db:save_group_message(
         <<"gowner">>, OwnerDevice, <<"__group__">>, <<"public offline message">>),
     ?assertEqual([], mnesia:dirty_index_read(
