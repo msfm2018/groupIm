@@ -29,18 +29,24 @@ recover_interrupted_uploads() ->
 
 delete_recovered_uploads([]) ->
     ok;
-delete_recovered_uploads([FileName | Rest]) ->
+delete_recovered_uploads([{FileName, UserId} | Rest]) ->
     Path = filename:join(upload_dir(), binary_to_list(FileName)),
     case file:delete(Path) of
-        ok -> delete_recovered_uploads(Rest);
-        {error, enoent} -> delete_recovered_uploads(Rest);
+        ok -> release_recovered_upload(UserId, FileName, Rest);
+        {error, enoent} -> release_recovered_upload(UserId, FileName, Rest);
         {error, Reason} -> {error, {partial_upload_cleanup_failed, FileName, Reason}}
+    end.
+
+release_recovered_upload(UserId, FileName, Rest) ->
+    case chat_db:release_upload(UserId, FileName) of
+        ok -> delete_recovered_uploads(Rest);
+        {error, Reason} -> {error, {upload_reservation_release_failed, FileName, Reason}}
     end.
 
 cleanup_stale_uploads(TTLms) ->
     case chat_db:recover_stale_upload_reservations(TTLms) of
-        {ok, FileNames} ->
-            delete_recovered_uploads(FileNames);
+        {ok, Reservations} ->
+            delete_recovered_uploads(Reservations);
         {error, Reason} ->
             {error, {stale_upload_cleanup_failed, Reason}}
     end.
