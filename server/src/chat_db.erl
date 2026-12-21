@@ -11,6 +11,11 @@
     get_friends/1,
     get_user/1,
     add_friend/2,
+    request_friend/2,
+    accept_friend_request/2,
+    reject_friend_request/2,
+    pending_friend_requests/1,
+    remove_friend/2,
     are_friends/2,
     save_message/3,
     history/3
@@ -58,10 +63,11 @@ create_tables() ->
         {users, [id, username, password_hash, nickname]},
         {tokens, [token, user_id, created_at]},
         {friends, [id, user_id, friend_id, created_at]},
+        {friend_requests, [id, from_id, to_id, created_at]},
         {messages, [id, from_id, to_id, content, timestamp]}
     ],
     lists:foreach(fun create_table/1, Tables),
-    case mnesia:wait_for_tables([users, tokens, friends, messages], 30000) of
+    case mnesia:wait_for_tables([users, tokens, friends, friend_requests, messages], 30000) of
         ok ->
             maybe_seed(),
             ok;
@@ -311,6 +317,111 @@ add_friend(UserId, FriendId)
         {aborted, Reason} -> {error, Reason}
     end;
 add_friend(_, _) ->
+    {error, invalid_user_id}.
+
+%% Send a friend request. The recipient must explicitly accept it.
+request_friend(FromId, ToId)
+        when is_binary(FromId), is_binary(ToId), FromId =/= ToId ->
+    Now = erlang:system_time(millisecond),
+    case mnesia:transaction(fun() ->
+        case {mnesia:read(users, FromId, read), mnesia:read(users, ToId, read)} of
+            {[], _} -> {error, user_not_found};
+            {_, []} -> {error, friend_not_found};
+            {[_], [_]} ->
+                case mnesia:read(friends, {FromId, ToId}, read) of
+                    [_ | _] -> {error, already_friends};
+                    [] ->
+                        case mnesia:read(friend_requests, {FromId, ToId}, write) of
+                            [_ | _] -> {error, request_exists};
+                            [] ->
+                                mnesia:write({friend_requests, {FromId, ToId},
+                                              FromId, ToId, Now}),
+                                ok
+                        end
+                end
+        end
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, Reason} -> {error, Reason}
+    end;
+request_friend(_, _) ->
+    {error, invalid_user_id}.
+
+accept_friend_request(UserId, FromId)
+        when is_binary(UserId), is_binary(FromId), UserId =/= FromId ->
+    Now = erlang:system_time(millisecond),
+    case mnesia:transaction(fun() ->
+        case mnesia:read(friend_requests, {FromId, UserId}, write) of
+            [_] ->
+                mnesia:write({friends, {UserId, FromId}, UserId, FromId, Now}),
+                mnesia:write({friends, {FromId, UserId}, FromId, UserId, Now}),
+                mnesia:delete({friend_requests, {FromId, UserId}}),
+                ok;
+            [] -> {error, request_not_found}
+        end
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, Reason} -> {error, Reason}
+    end;
+accept_friend_request(_, _) ->
+    {error, invalid_user_id}.
+
+reject_friend_request(UserId, FromId)
+        when is_binary(UserId), is_binary(FromId), UserId =/= FromId ->
+    case mnesia:transaction(fun() ->
+        case mnesia:read(friend_requests, {FromId, UserId}, write) of
+            [_] ->
+                mnesia:delete({friend_requests, {FromId, UserId}}),
+                ok;
+            [] -> {error, request_not_found}
+        end
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, Reason} -> {error, Reason}
+    end;
+reject_friend_request(_, _) ->
+    {error, invalid_user_id}.
+
+pending_friend_requests(UserId) when is_binary(UserId) ->
+    case mnesia:transaction(fun() ->
+        Requesters = mnesia:foldl(
+            fun
+                ({friend_requests, _Id, FromId, ToId, CreatedAt}, Acc)
+                        when ToId =:= UserId ->
+                    [{FromId, CreatedAt} | Acc];
+                (_, Acc) -> Acc
+            end,
+            [],
+            friend_requests
+        ),
+        [
+            begin
+                Nickname = case mnesia:read(users, FromId, read) of
+                    [{users, _Id, _Username, _Hash, Name}] -> Name;
+                    [] -> FromId
+                end,
+                #{user_id => FromId, nickname => Nickname, created_at => CreatedAt}
+            end
+            || {FromId, CreatedAt} <- lists:sort(Requesters)
+        ]
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, _Reason} -> []
+    end;
+pending_friend_requests(_) ->
+    [].
+
+remove_friend(UserId, FriendId)
+        when is_binary(UserId), is_binary(FriendId), UserId =/= FriendId ->
+    case mnesia:transaction(fun() ->
+        mnesia:delete({friends, {UserId, FriendId}}),
+        mnesia:delete({friends, {FriendId, UserId}}),
+        ok
+    end) of
+        {atomic, ok} -> ok;
+        {aborted, Reason} -> {error, Reason}
+    end;
+remove_friend(_, _) ->
     {error, invalid_user_id}.
 
 are_friends(UserId, FriendId) ->
