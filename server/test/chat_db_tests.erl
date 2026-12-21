@@ -147,7 +147,7 @@ private_group_authorization_case() ->
     ?assertNot(chat_db:is_group_member(<<"outsider1">>, GroupId)),
     ?assertEqual(ok, chat_db:invite_group_member(<<"owner1">>, GroupId, <<"admin1">>)),
     ?assertEqual(ok, chat_db:invite_group_member(<<"owner1">>, GroupId, <<"member1">>)),
-    ?assertEqual({error, permission_denied},
+    ?assertEqual({error, not_group_member},
                  chat_db:invite_group_member(<<"member1">>, GroupId, <<"outsider1">>)),
     ?assertEqual(2, length(chat_db:pending_group_invites(<<"owner1">>)) +
                    length(chat_db:pending_group_invites(<<"admin1">>)) +
@@ -155,6 +155,8 @@ private_group_authorization_case() ->
                    length(chat_db:pending_group_invites(<<"outsider1">>))),
     ?assertEqual(ok, chat_db:accept_group_invite(<<"admin1">>, GroupId)),
     ?assertEqual(ok, chat_db:accept_group_invite(<<"member1">>, GroupId)),
+    ?assertEqual({error, permission_denied},
+                 chat_db:invite_group_member(<<"member1">>, GroupId, <<"outsider1">>)),
     ?assertEqual(ok, chat_db:set_group_role(<<"owner1">>, GroupId, <<"admin1">>, admin)),
     ?assertEqual(ok, chat_db:invite_group_member(<<"admin1">>, GroupId, <<"outsider1">>)),
     ?assertEqual(ok, chat_db:accept_group_invite(<<"outsider1">>, GroupId)),
