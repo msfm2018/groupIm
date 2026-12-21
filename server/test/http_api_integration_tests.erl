@@ -160,11 +160,7 @@ assert_websocket_auth_result(Port, Token, ExpectedText) ->
         <<"token">> => Token,
         <<"device_id">> => <<"integration-device">>
     }),
-    Mask = <<16#12, 16#34, 16#56, 16#78>>,
-    Masked = mask_payload(Payload, Mask, 0, []),
-    Frame = <<16#81, (16#80 bor byte_size(Payload)), Mask/binary,
-              (iolist_to_binary(Masked))/binary>>,
-    ok = gen_tcp:send(Socket, Frame),
+    ok = gen_tcp:send(Socket, masked_text_frame(Payload)),
     {ok, AuthResponse} = gen_tcp:recv(Socket, 0, 5000),
     ok = gen_tcp:close(Socket),
     ?assertMatch({_, _}, binary:match(AuthResponse, ExpectedText)).
@@ -178,6 +174,18 @@ recv_until(Socket, Acc) ->
                 Error -> Error
             end
     end.
+
+masked_text_frame(Payload) ->
+    Mask = <<16#12, 16#34, 16#56, 16#78>>,
+    Length = byte_size(Payload),
+    LengthHeader = case Length of
+        N when N < 126 -> <<(16#80 bor N)>>;
+        N when N =< 65535 -> <<(16#80 bor 126), N:16/big>>;
+        N -> <<(16#80 bor 127), N:64/big>>
+    end,
+    Masked = mask_payload(Payload, Mask, 0, []),
+    <<16#81, LengthHeader/binary, Mask/binary,
+      (iolist_to_binary(Masked))/binary>>.
 
 mask_payload(<<>>, _Mask, _Index, Acc) -> lists:reverse(Acc);
 mask_payload(<<Byte, Rest/binary>>, Mask, Index, Acc) ->
