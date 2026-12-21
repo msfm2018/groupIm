@@ -22,6 +22,7 @@
     release_upload/2,
     commit_upload/3,
     recover_upload_reservations/0,
+    recover_stale_upload_reservations/1,
     claim_expired_uploads/1,
     finish_upload_cleanup/1,
     cancel_upload_cleanup/1,
@@ -1102,7 +1103,8 @@ reserve_upload_bytes(UserId, FileName, Bytes)
                 case Used + Reserved + Bytes =< Quota of
                     true ->
                         mnesia:write({upload_reservations, FileName, UserId,
-                                      FileReserved + Bytes, CreatedAt}),
+                                      FileReserved + Bytes,
+                                      erlang:system_time(millisecond)}),
                         write_upload_usage(UserId, Used, Reserved + Bytes, Active),
                         ok;
                     false ->
@@ -1194,6 +1196,29 @@ recover_upload_reservations() ->
         {atomic, FileNames} -> {ok, FileNames};
         {aborted, Reason} -> {error, Reason}
     end.
+
+recover_stale_upload_reservations(TTLms)
+        when is_integer(TTLms), TTLms > 0 ->
+    Cutoff = erlang:system_time(millisecond) - TTLms,
+    case mnesia:transaction(fun() ->
+        mnesia:foldl(
+            fun({upload_reservations, FileName, UserId, FileReserved, CreatedAt}, Acc)
+                    when CreatedAt =< Cutoff ->
+                    {Used, Reserved, Active} = read_upload_usage(UserId, write),
+                    write_upload_usage(UserId, Used,
+                        erlang:max(0, Reserved - FileReserved),
+                        erlang:max(0, Active - 1)),
+                    mnesia:delete({upload_reservations, FileName}),
+                    [FileName | Acc];
+               (_, Acc) ->
+                    Acc
+            end, [], upload_reservations)
+    end) of
+        {atomic, FileNames} -> {ok, lists:reverse(FileNames)};
+        {aborted, Reason} -> {error, Reason}
+    end;
+recover_stale_upload_reservations(_) ->
+    {error, invalid_arguments}.
 
 claim_expired_uploads(TTLms) when is_integer(TTLms), TTLms >= 0 ->
     Cutoff = erlang:system_time(millisecond) - TTLms,
