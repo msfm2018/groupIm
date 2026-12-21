@@ -59,7 +59,7 @@ Call signaling is carried by the authenticated WebSocket. The Erlang server vali
 | {"type":"call_signal","call_id":"<random-id>","signal_type":"ice","payload":{"candidate":"...","sdp_mid":"0","sdp_mline_index":0}} | Relay an ICE candidate. |
 | {"type":"call_hangup","call_id":"<random-id>"} | End or cancel the call. |
 
-The server responds with call_invite_sent, call_accept_ok, call_reject_ok, call_signal_sent, and call_hangup_ok. Peer notifications include call_invite, call_accepted, call_rejected, call_signal, call_hangup, call_timeout, call_peer_disconnected, and call_taken.
+The server responds with call_invite_sent, call_accept_ok, call_reject_ok, call_signal_sent, and call_hangup_ok. Invalid, offline, busy, or unauthorized call operations return call_failed with a user-facing msg. Peer notifications include call_invite, call_accepted, call_rejected, call_signal, call_hangup, call_timeout, call_peer_disconnected, and call_taken.
 
 Security and lifecycle rules:
 
