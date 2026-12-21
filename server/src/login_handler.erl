@@ -46,22 +46,33 @@ handle_login(Req0, State) ->
                 Username = maps:get(<<"username">>, Data, undefined),
                 Password = maps:get(<<"password">>, Data, undefined),
 
-                case chat_db:login(Username, Password) of
-                    {ok, UserId, Nickname, Token} ->
-                        reply(Req1, 200, #{
-                            <<"code">> => 0,
-                            <<"msg">> => <<"登录成功"/utf8>>,
-                            <<"token">> => Token,
-                            <<"user">> => Username,
-                            <<"user_id">> => UserId,
-                            <<"nickname">> => Nickname
-                        }, State);
+                IP = peer_ip(Req1),
+                case login_rate_limiter:allow_attempt(IP, Username) of
+                    ok ->
+                        case chat_db:login(Username, Password) of
+                            {ok, UserId, Nickname, Token} ->
+                                ok = login_rate_limiter:reset_account(IP, Username),
+                                reply(Req1, 200, #{
+                                    <<"code">> => 0,
+                                    <<"msg">> => <<"登录成功"/utf8>>,
+                                    <<"token">> => Token,
+                                    <<"user">> => Username,
+                                    <<"user_id">> => UserId,
+                                    <<"nickname">> => Nickname
+                                }, State);
 
-                    {error, Reason} ->
-                        reply(Req1, 401, #{
+                            {error, Reason} ->
+                                reply(Req1, 401, #{
+                                    <<"code">> => 1,
+                                    <<"msg">> => Reason
+                                }, State)
+                        end;
+                    {error, RetryAfter} ->
+                        reply_with_headers(Req1, 429, #{
                             <<"code">> => 1,
-                            <<"msg">> => Reason
-                        }, State)
+                            <<"msg">> => <<"登录尝试过于频繁，请稍后重试"/utf8>>,
+                            <<"retry_after">> => RetryAfter
+                        }, #{<<"retry-after">> => integer_to_binary(RetryAfter)}, State)
                 end
 
             catch
@@ -84,14 +95,22 @@ handle_login(Req0, State) ->
             }, State)
     end.
 
+peer_ip(Req) ->
+    case cowboy_req:peer(Req) of
+        {IP, _Port} -> IP;
+        _ -> unknown
+    end.
+
 %% 统一 CORS 响应头
 %% 统一响应
 reply(Req, Status, Map, State) ->
-    Body = jsx:encode(Map),
+    reply_with_headers(Req, Status, Map, #{}, State).
 
-    Headers = maps:merge(http_cors:headers(Req, <<"POST, OPTIONS">>), #{
+reply_with_headers(Req, Status, Map, ExtraHeaders, State) ->
+    Body = jsx:encode(Map),
+    BaseHeaders = maps:merge(http_cors:headers(Req, <<"POST, OPTIONS">>), #{
         <<"content-type">> => <<"application/json; charset=utf-8">>
     }),
-
+    Headers = maps:merge(BaseHeaders, ExtraHeaders),
     Req2 = cowboy_req:reply(Status, Headers, Body, Req),
     {ok, Req2, State}.
