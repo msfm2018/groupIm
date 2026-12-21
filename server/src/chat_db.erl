@@ -26,6 +26,8 @@
     claim_expired_uploads/1,
     finish_upload_cleanup/1,
     cancel_upload_cleanup/1,
+    legacy_attachment_names/0,
+    backfill_legacy_uploads/1,
     create_group/2,
     list_groups/1,
     invite_group_member/3,
@@ -163,6 +165,53 @@ migrate_upload_reservation_schema() ->
         Attributes ->
             erlang:error({unexpected_upload_reservation_attributes, Attributes})
     end.
+
+legacy_attachment_names() ->
+    case catch mnesia:dirty_foldl(
+        fun({message_attachments, _Key, FileName, _MessageId}, Acc) ->
+            sets:add_element(FileName, Acc)
+        end, sets:new(), message_attachments) of
+        Names when is_tuple(Names) ->
+            {ok, sets:to_list(Names)};
+        {'EXIT', Reason} ->
+            {error, Reason}
+    end.
+
+backfill_legacy_uploads(Items) when is_list(Items) ->
+    case mnesia:transaction(fun() ->
+        case mnesia:read(schema_migrations, legacy_upload_quota_v1, write) of
+            [_] ->
+                ok;
+            [] ->
+                lists:foreach(
+                    fun({FileName, Size})
+                            when is_binary(FileName), is_integer(Size), Size >= 0 ->
+                        case mnesia:read(uploaded_files, FileName, write) of
+                            [] ->
+                                {GlobalUsed, GlobalReserved, GlobalActive} =
+                                    read_upload_usage(global, write),
+                                Now = erlang:system_time(millisecond),
+                                mnesia:write({uploaded_files, FileName,
+                                              <<"__legacy__">>, Size, Now, referenced}),
+                                write_upload_usage(global, GlobalUsed + Size,
+                                                   GlobalReserved, GlobalActive);
+                            [_] ->
+                                ok
+                        end;
+                       (Invalid) ->
+                        mnesia:abort({invalid_legacy_upload_metadata, Invalid})
+                    end,
+                    Items),
+                mnesia:write({schema_migrations, legacy_upload_quota_v1,
+                              erlang:system_time(millisecond)}),
+                ok
+        end
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, Reason} -> {error, Reason}
+    end;
+backfill_legacy_uploads(_) ->
+    {error, invalid_arguments}.
 
 %% Ordered timeline keys make older-page reads proportional to page size,
 %% rather than the total number of messages in a conversation.
@@ -1339,6 +1388,9 @@ link_uploaded_attachment(UserId, Content) ->
                         when Status =:= unreferenced; Status =:= referenced ->
                     mnesia:write({uploaded_files, FileName, UserId, Size,
                                   CreatedAt, referenced}),
+                    ok;
+                [{uploaded_files, FileName, <<"__legacy__">>, _Size,
+                  _CreatedAt, referenced}] ->
                     ok;
                 _ ->
                     mnesia:abort(attachment_not_owned_or_deleting)
