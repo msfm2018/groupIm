@@ -47,11 +47,13 @@ handle_login(Req0, State) ->
                 Password = maps:get(<<"password">>, Data, undefined),
 
                 IP = peer_ip(Req1),
-                case login_rate_limiter:allow_attempt(IP, Username) of
+                %% Admit before touching the serialized limiter, preventing
+                %% a burst from accumulating an unbounded limiter mailbox.
+                case login_auth_gate:acquire() of
                     ok ->
-                        case login_auth_gate:acquire() of
-                            ok ->
-                                try
+                        try
+                            case login_rate_limiter:allow_attempt(IP, Username) of
+                                ok ->
                                     case chat_db:login(Username, Password) of
                                         {ok, UserId, Nickname, Token} ->
                                             ok = login_rate_limiter:reset_account(IP, Username),
@@ -69,22 +71,22 @@ handle_login(Req0, State) ->
                                                 <<"code">> => 1,
                                                 <<"msg">> => Reason
                                             }, State)
-                                    end
-                                after
-                                    login_auth_gate:release()
-                                end;
-                            overloaded ->
-                                reply_with_headers(Req1, 503, #{
-                                    <<"code">> => 1,
-                                    <<"msg">> => <<"登录请求繁忙，请稍后重试"/utf8>>
-                                }, #{<<"retry-after">> => <<"1">>}, State)
+                                    end;
+                                {error, RetryAfter} ->
+                                    reply_with_headers(Req1, 429, #{
+                                        <<"code">> => 1,
+                                        <<"msg">> => <<"登录尝试过于频繁，请稍后重试"/utf8>>,
+                                        <<"retry_after">> => RetryAfter
+                                    }, #{<<"retry-after">> => integer_to_binary(RetryAfter)}, State)
+                            end
+                        after
+                            login_auth_gate:release()
                         end;
-                    {error, RetryAfter} ->
-                        reply_with_headers(Req1, 429, #{
+                    overloaded ->
+                        reply_with_headers(Req1, 503, #{
                             <<"code">> => 1,
-                            <<"msg">> => <<"登录尝试过于频繁，请稍后重试"/utf8>>,
-                            <<"retry_after">> => RetryAfter
-                        }, #{<<"retry-after">> => integer_to_binary(RetryAfter)}, State)
+                            <<"msg">> => <<"登录请求繁忙，请稍后重试"/utf8>>
+                        }, #{<<"retry-after">> => <<"1">>}, State)
                 end
 
             catch
