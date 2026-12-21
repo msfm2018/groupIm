@@ -7,6 +7,10 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Use the camera for video calls with your groupIm friends.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Use the microphone for voice and video calls with your groupIm friends.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect to the groupIm server on your local network.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
