@@ -26,6 +26,19 @@ Token 默认 7 天过期；WebSocket 收到业务消息和推送消息时会重�
 rebar3 eunit
 ```
 
+## 历史分页规模测试
+
+百万级压力测试与常规 CI 分离，避免每次提交都生成百万条磁盘记录。可在 GitHub Actions 的 **History scale benchmark** workflow 中手动运行，默认参数为 1,000,000 条消息、8 个并发写入进程、每页 100 条。
+
+也可在已执行 `rebar3 compile` 的服务器目录中运行：
+
+```bash
+erl -noshell -pa _build/default/lib/imdemo/ebin \
+  -eval 'history_bench:run(1000000, 8, 100), halt().'
+```
+
+基准会创建独立的临时 Mnesia schema，统计真实 `chat_db:save_message/3` 并发写入吞吐，并测量最新页、中间游标页和约 99% 深度游标页。完成后删除临时 schema 和目录。**不要将此基准指向生产数据库目录。** GitHub Actions 会上传日志 artifact。测试运行结果未产生前，不应将其视为容量验收通过。
+
 ## 传输安全
 
 本项目按部署约束保留 HTTP + `ws://`。传输内容明文可见，Token 也可能被同一网络中的监听者截获；应用层认证不能替代 TLS。请仅在可信局域网/私有网络中使用。
