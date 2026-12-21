@@ -477,6 +477,87 @@ handle_msg(
     send_json(friend_list_payload(MyId), State);
 
 %% ============================================================
+%% One-to-one WebRTC call signaling. Sender identity always comes
+%% from the authenticated WebSocket state, never from client JSON.
+%% ============================================================
+
+handle_msg(
+    #{<<"type">> := <<"call_invite">>,
+      <<"callee_id">> := CalleeId,
+      <<"call_id">> := CallId,
+      <<"media">> := Media},
+    State
+) when is_binary(CalleeId), is_binary(CallId),
+       (Media =:= <<"audio">> orelse Media =:= <<"video">>) ->
+    CallerId = maps:get(user_id, State),
+    case chat_db:are_friends(CallerId, CalleeId) of
+        false ->
+            send_error(<<"只能呼叫已添加的好友">>, State);
+        true ->
+            case call_registry:invite(CallerId, CalleeId, CallId, Media) of
+                ok ->
+                    send_json(#{<<"type">> => <<"call_invite_sent">>,
+                                <<"call_id">> => CallId,
+                                <<"callee_id">> => CalleeId}, State);
+                {error, offline} ->
+                    send_error(<<"好友当前不在线">>, State);
+                {error, busy_or_invalid} ->
+                    send_error(<<"对方或你正在通话，或呼叫参数无效">>, State);
+                _ ->
+                    send_error(<<"发起呼叫失败">>, State)
+            end
+    end;
+
+handle_msg(#{<<"type">> := <<"call_accept">>,
+             <<"call_id">> := CallId}, State) when is_binary(CallId) ->
+    UserId = maps:get(user_id, State),
+    case call_registry:accept(UserId, CallId) of
+        {ok, CallerId} ->
+            send_json(#{<<"type">> => <<"call_accept_ok">>,
+                        <<"call_id">> => CallId,
+                        <<"peer_id">> => CallerId}, State);
+        _ ->
+            send_error(<<"来电已失效或无权接听">>, State)
+    end;
+
+handle_msg(#{<<"type">> := <<"call_reject">>,
+             <<"call_id">> := CallId}, State) when is_binary(CallId) ->
+    UserId = maps:get(user_id, State),
+    case call_registry:reject(UserId, CallId) of
+        {ok, _CallerId} ->
+            send_json(#{<<"type">> => <<"call_reject_ok">>,
+                        <<"call_id">> => CallId}, State);
+        _ ->
+            send_error(<<"来电已失效或无权拒绝">>, State)
+    end;
+
+handle_msg(#{<<"type">> := <<"call_signal">>,
+             <<"call_id">> := CallId,
+             <<"signal_type">> := SignalType,
+             <<"payload">> := Payload}, State)
+        when is_binary(CallId), is_binary(SignalType), is_map(Payload) ->
+    UserId = maps:get(user_id, State),
+    case call_registry:relay(UserId, CallId, SignalType, Payload) of
+        ok ->
+            send_json(#{<<"type">> => <<"call_signal_sent">>,
+                        <<"call_id">> => CallId,
+                        <<"signal_type">> => SignalType}, State);
+        _ ->
+            send_error(<<"通话信令无效或无权转发">>, State)
+    end;
+
+handle_msg(#{<<"type">> := <<"call_hangup">>,
+             <<"call_id">> := CallId}, State) when is_binary(CallId) ->
+    UserId = maps:get(user_id, State),
+    case call_registry:hangup(UserId, CallId) of
+        {ok, _PeerId} ->
+            send_json(#{<<"type">> => <<"call_hangup_ok">>,
+                        <<"call_id">> => CallId}, State);
+        _ ->
+            send_error(<<"通话已结束或无权挂断">>, State)
+    end;
+
+%% ============================================================
 %% 未知消息
 %% ============================================================
 
@@ -883,6 +964,12 @@ terminate(Reason, _Req, State) ->
     case State of
         #{authenticated := true, user_id := UserId} ->
             chat_registry:unregister(UserId),
+            %% A user may have several active devices. End the call only
+            %% after the final authenticated session has gone offline.
+            case chat_registry:is_online(UserId) of
+                false -> _ = call_registry:user_disconnected(UserId);
+                true -> ok
+            end,
             io:format(
                 "[WS] 用户下线: ~s, Reason=~p~n",
                 [UserId, Reason]
