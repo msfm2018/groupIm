@@ -12,104 +12,83 @@
 -define(GROUP_ID, <<"__group__">>).
 
 %% ============================================================
-%% WebSocket 握手：真正验证 Token
+%% WebSocket 握手：Token 通过首帧认证，不放入 URL
 %% ============================================================
 
 init(Req0, _State) ->
-    Qs = cowboy_req:parse_qs(Req0),
-    Token = proplists:get_value(<<"token">>, Qs, undefined),
+    {cowboy_websocket, Req0, #{authenticated => false},
+     #{idle_timeout => 60000, max_frame_size => 1024 * 1024}}.
 
+websocket_init(State) ->
+    {ok, State}.
+
+%% 未认证连接只接受首帧 auth。
+websocket_handle({text, Msg}, #{authenticated := false} = State) ->
+    try
+        Data = jsx:decode(Msg, [return_maps]),
+        case Data of
+            #{<<"type">> := <<"auth">>, <<"token">> := Token}
+                    when is_binary(Token), byte_size(Token) > 0 ->
+                authenticate_connection(Token, State);
+            _ ->
+                send_error(<<"请先完成身份认证">>, State)
+        end
+    catch
+        _:_ -> send_error(<<"认证消息格式错误">>, State)
+    end;
+
+%% 每条业务消息都重新验证 Token，确保过期/注销的连接失效。
+websocket_handle({text, Msg}, #{authenticated := true, token := Token} = State) ->
+    case chat_db:authenticate(Token) of
+        {ok, _UserId} ->
+            try
+                Data = jsx:decode(Msg, [return_maps]),
+                handle_msg(Data, State)
+            catch
+                Class:Reason ->
+                    io:format("[WS] 消息处理异常: ~p:~p~n", [Class, Reason]),
+                    send_error(<<"消息处理失败">>, State)
+            end;
+        _ -> {stop, State}
+    end;
+
+websocket_handle({binary, _Bin}, #{authenticated := false} = State) ->
+    send_error(<<"请先完成身份认证">>, State);
+websocket_handle({binary, Bin}, #{authenticated := true, token := Token} = State) ->
+    case chat_db:authenticate(Token) of
+        {ok, _} ->
+            io:format("[WS] 收到二进制消息: ~p bytes~n", [byte_size(Bin)]),
+            {ok, State};
+        _ -> {stop, State}
+    end;
+websocket_handle(_Frame, State) ->
+    {ok, State}.
+
+authenticate_connection(Token, State) ->
     case chat_db:authenticate(Token) of
         {ok, UserId} ->
             case chat_db:get_user(UserId) of
                 {ok, User} ->
                     Nickname = maps:get(nickname, User, UserId),
-
-                    State = #{
+                    AuthState = State#{
+                        authenticated => true,
                         token => Token,
                         user_id => UserId,
                         nickname => Nickname
                     },
-
-                    {
-                        cowboy_websocket,
-                        Req0,
-                        State,
-                        #{
-                            idle_timeout => 60000,
-                            max_frame_size => 1024 * 1024
-                        }
-                    };
-
-                _ ->
-                    reject(Req0)
+                    chat_registry:register(UserId, Nickname),
+                    io:format("[WS] 用户上线: ~s (~s)~n", [UserId, Nickname]),
+                    Welcome = #{
+                        <<"type">> => <<"welcome">>,
+                        <<"msg">> => <<"认证成功"/utf8>>,
+                        <<"user_id">> => UserId,
+                        <<"nickname">> => Nickname
+                    },
+                    {reply, {text, jsx:encode(Welcome)}, AuthState};
+                _ -> send_error(<<"用户不存在">>, State)
             end;
-
-        _ ->
-            reject(Req0)
+        _ -> send_error(<<"Token 无效或已过期">>, State)
     end.
-
-reject(Req0) ->
-    Req = cowboy_req:reply(
-        401,
-        #{<<"content-type">> => <<"text/plain; charset=utf-8">>},
-        <<"Token 无效，请重新登录">>,
-        Req0
-    ),
-    {ok, Req, undefined}.
-
-%% ============================================================
-%% WebSocket 连接成功
-%% ============================================================
-
-websocket_init(State) ->
-    UserId = maps:get(user_id, State),
-    Nickname = maps:get(nickname, State),
-
-    %% 注册在线用户（带昵称）
-    chat_registry:register(UserId, Nickname),
-
-    io:format(
-        "[WS] 用户上线: ~s (~s)~n",
-        [UserId, Nickname]
-    ),
-
-    Welcome = #{
-        <<"type">> => <<"welcome">>,
-        <<"msg">> => <<"连接成功"/utf8>>,
-        <<"user_id">> => UserId,
-        <<"nickname">> => Nickname
-    },
-
-    {reply, {text, jsx:encode(Welcome)}, State}.
-
-%% ============================================================
-%% 收到客户端文本消息
-%% ============================================================
-
-websocket_handle({text, Msg}, State) ->
-    try
-        Data = jsx:decode(Msg, [return_maps]),
-        handle_msg(Data, State)
-    catch
-        Class:Reason ->
-            io:format(
-                "[WS] 消息处理异常: ~p:~p~n",
-                [Class, Reason]
-            ),
-
-            send_error(<<"消息处理失败">>, State)
-    end;
-
-websocket_handle({binary, Bin}, State) ->
-    io:format(
-        "[WS] 收到二进制消息: ~p bytes~n",
-        [byte_size(Bin)]
-    ),
-    {ok, State};
-
-websocket_handle(_Frame, State) ->
-    {ok, State}.
 
 %% ============================================================
 %% 心跳
@@ -358,8 +337,11 @@ send_error(Message, State) ->
 %% 接收其他 WebSocket 进程发来的消息
 %% ============================================================
 
-websocket_info({ws_send, Data}, State) ->
-    {reply, {text, jsx:encode(Data)}, State};
+websocket_info({ws_send, Data}, #{authenticated := true, token := Token} = State) ->
+    case chat_db:authenticate(Token) of
+        {ok, _UserId} -> {reply, {text, jsx:encode(Data)}, State};
+        _ -> {stop, State}
+    end;
 
 websocket_info(_Info, State) ->
     {ok, State}.
@@ -370,7 +352,7 @@ websocket_info(_Info, State) ->
 
 terminate(Reason, _Req, State) ->
     case State of
-        #{user_id := UserId} ->
+        #{authenticated := true, user_id := UserId} ->
             chat_registry:unregister(UserId),
             io:format(
                 "[WS] 用户下线: ~s, Reason=~p~n",
