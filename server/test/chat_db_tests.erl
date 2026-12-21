@@ -14,6 +14,7 @@ chat_db_test_() ->
              ?_test(legacy_password_is_rehashed_on_login_case()),
              ?_test(friend_relationship_and_history_case()),
              ?_test(durable_direct_delivery_ack_case()),
+             {timeout, 120, ?_test(pending_delivery_cursor_pagination_case())},
              ?_test(friend_request_lifecycle_case()),
              ?_test(upload_content_validation_case()),
              ?_test(private_group_authorization_case()),
@@ -130,6 +131,35 @@ durable_direct_delivery_ack_case() ->
     ?assertEqual(ok, chat_db:remove_friend(<<"deliveralice">>, <<"deliverbob">>)),
     ?assertMatch({error, _}, chat_db:save_direct_message(
         <<"deliveralice">>, <<"deliverbob">>, <<"must not queue">>)).
+
+pending_delivery_cursor_pagination_case() ->
+    {ok, <<"batchsender">>, _} =
+        chat_db:register(<<"batchsender">>, <<"secret123">>, <<"Sender">>),
+    {ok, <<"batchreceiver">>, _} =
+        chat_db:register(<<"batchreceiver">>, <<"secret123">>, <<"Receiver">>),
+    ?assertEqual(ok, chat_db:add_friend(<<"batchsender">>, <<"batchreceiver">>)),
+    lists:foreach(
+        fun(N) ->
+            {ok, _Timestamp, _MessageId} = chat_db:save_direct_message(
+                <<"batchsender">>, <<"batchreceiver">>,
+                integer_to_binary(N))
+        end,
+        lists:seq(1, 505)),
+    {ok, FirstPage} = chat_db:pending_deliveries(<<"batchreceiver">>, 500),
+    ?assertEqual(500, length(FirstPage)),
+    Last = lists:last(FirstPage),
+    {ok, SecondPage} = chat_db:pending_deliveries(
+        <<"batchreceiver">>, 500,
+        maps:get(timestamp, Last),
+        base64:decode(maps:get(message_id, Last))),
+    ?assertEqual(5, length(SecondPage)),
+    FirstIds = [maps:get(message_id, M) || M <- FirstPage],
+    SecondIds = [maps:get(message_id, M) || M <- SecondPage],
+    ?assertEqual([], [Id || Id <- FirstIds, lists:member(Id, SecondIds)]),
+    ?assertEqual({ok, []}, chat_db:pending_deliveries(
+        <<"batchreceiver">>, 500,
+        maps:get(timestamp, lists:last(SecondPage)),
+        base64:decode(maps:get(message_id, lists:last(SecondPage))))).
 
 friend_request_lifecycle_case() ->
     {ok, <<"requester">>, _} =
