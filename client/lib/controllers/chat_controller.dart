@@ -1,0 +1,859 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:rxflare/rxflare.dart';
+import 'package:rxws/rxws.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart'
+    show AudioRecorder, RecordConfig, AudioEncoder;
+
+import '../core/app_config.dart';
+import '../models/chat_message.dart';
+
+class ChatController {
+  final username = ''.obs;
+  final nickname = ''.obs;
+  final token = ''.obs;
+
+  final status = '未登录'.obs;
+  final connected = false.obs;
+  final loggedIn = false.obs;
+  final uploading = false.obs;
+
+  // 语音录制状态
+  final recording = false.obs;
+  final cancelling = false.obs; // 手指上滑到取消区
+  final recordSeconds = 0.obs;
+  AudioRecorder? _recorder;
+  Timer? _recordTimer;
+  DateTime? _recordStart;
+  bool _starting = false;
+  bool _stopRequested = false;
+
+  // 在线用户列表（所有已登录用户，可直接私聊）
+  final onlineUsers = <Map<String, dynamic>>[].obsList;
+  final pendingRequests = <Map<String, dynamic>>[].obsList;
+  final privateGroups = <Map<String, dynamic>>[].obsList;
+  final groupInvites = <Map<String, dynamic>>[].obsList;
+  final groupMemberRows = <Map<String, dynamic>>[].obsList;
+  final groupMembersGroupId = ''.obs;
+  final messages = <ChatMessage>[].obsList;
+  final selectedFriend = ''.obs;
+
+  /// 私聊未读数量：userId -> count
+  final unread = <String, int>{}.obs;
+
+  WsClient? _ws;
+
+  StreamSubscription? _messageSub;
+  StreamSubscription? _openSub;
+  StreamSubscription? _closeSub;
+  StreamSubscription? _errorSub;
+  StreamSubscription? _stateSub;
+
+  Future<void> login(String name, String password) async {
+    try {
+      status.value = '正在登录...';
+
+      final response = await http.post(
+        Uri.parse('$httpBase/login'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'username': name, 'password': password}),
+      );
+
+      final data = jsonDecode(response.body);
+
+      if (response.statusCode != 200 || data['code'] != 0) {
+        status.value = data['msg'] ?? '登录失败';
+        return;
+      }
+
+      username.value = data['user_id'] ?? data['user'];
+      nickname.value = data['nickname'] ?? username.value;
+      token.value = data['token'];
+
+      loggedIn.value = true;
+      await connect();
+    } catch (e) {
+      status.value = '登录异常：$e';
+    }
+  }
+
+  Future<void> register(
+    String name,
+    String password,
+    String displayName,
+  ) async {
+    try {
+      status.value = '正在创建账号...';
+      final response = await http.post(
+        Uri.parse('$httpBase/register'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'username': name,
+          'password': password,
+          'nickname': displayName,
+        }),
+      );
+
+      final data = jsonDecode(utf8.decode(response.bodyBytes));
+      if ((response.statusCode != 200 && response.statusCode != 201) ||
+          data['code'] != 0) {
+        status.value = (data['msg'] ?? '注册失败').toString();
+        return;
+      }
+
+      status.value = '注册成功，正在登录...';
+      await login(name, password);
+    } catch (e) {
+      status.value = '注册异常：$e';
+    }
+  }
+
+  Future<void> connect() async {
+    try {
+      status.value = '正在连接...';
+
+      final client = createWsClient();
+      _ws = client;
+
+      _messageSub = client.onMessage.listen(_onMessage);
+
+      _openSub = client.onOpen.listen((_) {
+        status.value = 'WebSocket 已连接，正在认证...';
+        client.sendJson({'type': 'auth', 'token': token.value});
+      });
+
+      _closeSub = client.onClose.listen((_) {
+        connected.value = false;
+        status.value = '连接已断开';
+      });
+
+      _errorSub = client.onError.listen((error) {
+        status.value = '连接错误：$error';
+      });
+
+      _stateSub = client.onState.listen((state) {
+        debugPrint('WebSocket State: $state');
+      });
+
+      // Token 通过连接后的首帧发送，不出现在 URL 中。
+      await client.connect(Uri.parse(wsBase).toString());
+    } catch (e) {
+      connected.value = false;
+      status.value = 'WebSocket 连接失败：$e';
+    }
+  }
+
+  void requestOnlineList() {
+    if (!connected.value) return;
+    _ws?.sendJson({'type': 'online_list'});
+    requestFriendRequests();
+    requestPrivateGroups();
+    requestGroupInvites();
+  }
+
+  void requestPrivateGroups() {
+    if (!connected.value) return;
+    _ws?.sendJson({'type': 'group_list'});
+  }
+
+  void requestGroupInvites() {
+    if (!connected.value) return;
+    _ws?.sendJson({'type': 'group_invite_list'});
+  }
+
+  void createPrivateGroup(String name) {
+    final value = name.trim();
+    if (connected.value && value.isNotEmpty) {
+      _ws?.sendJson({'type': 'group_create', 'name': value});
+    }
+  }
+
+  void inviteToGroup(String groupId, String userId) {
+    final value = userId.trim();
+    if (connected.value && value.isNotEmpty) {
+      _ws?.sendJson({
+        'type': 'group_invite', 'group_id': groupId, 'user_id': value,
+      });
+    }
+  }
+
+  void acceptGroupInvite(String groupId) {
+    if (connected.value) {
+      _ws?.sendJson({'type': 'group_invite_accept', 'group_id': groupId});
+    }
+  }
+
+  void leavePrivateGroup(String groupId) {
+    if (connected.value) {
+      _ws?.sendJson({'type': 'group_leave', 'group_id': groupId});
+    }
+  }
+
+  void requestGroupMembers(String groupId) {
+    if (connected.value) {
+      groupMembersGroupId.value = groupId;
+      groupMemberRows.clear();
+      _ws?.sendJson({'type': 'group_members', 'group_id': groupId});
+    }
+  }
+
+  void kickGroupMember(String groupId, String userId) {
+    if (connected.value) {
+      _ws?.sendJson({
+        'type': 'group_kick', 'group_id': groupId, 'user_id': userId,
+      });
+    }
+  }
+
+  void setGroupRole(String groupId, String userId, String role) {
+    if (connected.value) {
+      _ws?.sendJson({
+        'type': 'group_set_role', 'group_id': groupId,
+        'user_id': userId, 'role': role,
+      });
+    }
+  }
+
+  void transferGroupOwnership(String groupId, String userId) {
+    if (connected.value) {
+      _ws?.sendJson({
+        'type': 'group_transfer_owner', 'group_id': groupId, 'user_id': userId,
+      });
+    }
+  }
+
+  void requestFriendRequests() {
+    if (!connected.value) return;
+    _ws?.sendJson({'type': 'friend_requests'});
+  }
+
+  void sendFriendRequest(String friendId) {
+    final id = friendId.trim();
+    if (!connected.value || id.isEmpty) return;
+    _ws?.sendJson({'type': 'friend_request', 'friend_id': id});
+  }
+
+  void acceptFriendRequest(String friendId) {
+    if (!connected.value) return;
+    _ws?.sendJson({'type': 'friend_accept', 'friend_id': friendId});
+  }
+
+  void rejectFriendRequest(String friendId) {
+    if (!connected.value) return;
+    _ws?.sendJson({'type': 'friend_reject', 'friend_id': friendId});
+  }
+
+  void selectFriend(String friendId) {
+    selectedFriend.value = friendId;
+    messages.clear();
+
+    // 打开该会话时清零未读
+    if (friendId != groupPeerId && unread.value.containsKey(friendId)) {
+      final next = Map<String, int>.from(unread.value);
+      next.remove(friendId);
+      unread.value = next;
+    }
+
+    if (!connected.value) return;
+
+    if (friendId == groupPeerId) {
+      _ws?.sendJson({'type': 'history', 'room': 'group'});
+    } else if (friendId.startsWith('grp_')) {
+      _ws?.sendJson({
+        'type': 'history', 'room': 'private_group', 'group_id': friendId,
+      });
+    } else {
+      _ws?.sendJson({'type': 'history', 'friend_id': friendId});
+    }
+  }
+
+  /// 选择公共群聊
+  void selectGroup() {
+    selectFriend(groupPeerId);
+  }
+
+  void _upsertOnlineUser(String userId, String nick, {bool online = true}) {
+    if (userId == username.value) return;
+    for (var i = 0; i < onlineUsers.length; i++) {
+      if (onlineUsers[i]['user_id'] == userId) {
+        onlineUsers[i] = {
+          ...onlineUsers[i],
+          'nickname': nick.isNotEmpty ? nick : onlineUsers[i]['nickname'],
+          'online': online,
+        };
+        return;
+      }
+    }
+    if (online) {
+      onlineUsers.add({
+        'user_id': userId,
+        'nickname': nick.isNotEmpty ? nick : userId,
+        'online': true,
+      });
+    }
+  }
+
+  void _removeOnlineUser(String userId) {
+    onlineUsers.removeWhere((u) => u['user_id'] == userId);
+  }
+
+  void _incUnread(String fromId) {
+    if (fromId.isEmpty || fromId == username.value) return;
+    if (selectedFriend.value == fromId) return; // 正在看这个会话，不算未读
+    final next = Map<String, int>.from(unread.value);
+    next[fromId] = (next[fromId] ?? 0) + 1;
+    unread.value = next;
+  }
+
+  void _onMessage(dynamic raw) {
+    try {
+      if (raw is! String) return;
+
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+
+      switch (data['type']) {
+        case 'welcome':
+          connected.value = true;
+          status.value = '连接成功';
+          requestOnlineList();
+          requestPrivateGroups();
+          requestGroupInvites();
+          break;
+
+        case 'online_list':
+        case 'friend_list': // 兼容
+          onlineUsers.clear();
+          final list = (data['users'] ?? data['friends']) as List? ?? [];
+          for (final item in list) {
+            final m = Map<String, dynamic>.from(item as Map);
+            final id = m['user_id']?.toString() ?? '';
+            if (id.isNotEmpty && id != username.value) {
+              onlineUsers.add(m);
+            }
+          }
+          if (selectedFriend.value.isEmpty) {
+            selectGroup();
+          }
+          break;
+
+        case 'friend_requests':
+          pendingRequests.clear();
+          final requests = data['requests'] as List? ?? [];
+          for (final item in requests) {
+            pendingRequests.add(Map<String, dynamic>.from(item as Map));
+          }
+          break;
+
+        case 'friend_request_received':
+          requestFriendRequests();
+          status.value = '收到新的好友申请';
+          break;
+
+        case 'friend_request_sent':
+          status.value = '好友申请已发送';
+          break;
+
+        case 'friend_added':
+          final friendId = data['user_id']?.toString() ?? '';
+          pendingRequests.removeWhere((item) => item['user_id'] == friendId);
+          status.value = '好友关系已建立';
+          requestOnlineList();
+          break;
+
+        case 'friend_rejected':
+          final rejectedId = data['user_id']?.toString() ?? '';
+          pendingRequests.removeWhere((item) => item['user_id'] == rejectedId);
+          status.value = '已拒绝好友申请';
+          break;
+
+        case 'group_list':
+          privateGroups
+            ..clear()
+            ..addAll((data['groups'] as List? ?? [])
+                .map((item) => Map<String, dynamic>.from(item as Map)));
+          break;
+
+        case 'group_invite_list':
+          groupInvites
+            ..clear()
+            ..addAll((data['invites'] as List? ?? [])
+                .map((item) => Map<String, dynamic>.from(item as Map)));
+          break;
+
+        case 'group_invite_received':
+          requestGroupInvites();
+          status.value = '收到新的群组邀请';
+          break;
+
+        case 'group_created':
+          final groupId = data['group_id']?.toString() ?? '';
+          status.value = '私有群组已创建';
+          requestPrivateGroups();
+          if (groupId.isNotEmpty) selectFriend(groupId);
+          break;
+
+        case 'group_joined':
+          final groupId = data['group_id']?.toString() ?? '';
+          groupInvites.removeWhere((item) => item['group_id'] == groupId);
+          requestPrivateGroups();
+          selectFriend(groupId);
+          status.value = '已加入私有群组';
+          break;
+
+        case 'group_left':
+          final groupId = data['group_id']?.toString() ?? '';
+          privateGroups.removeWhere((item) => item['group_id'] == groupId);
+          if (selectedFriend.value == groupId) selectGroup();
+          requestPrivateGroups();
+          status.value = '已退出私有群组';
+          break;
+
+        case 'group_invited':
+          status.value = '群组邀请已发送';
+          break;
+
+        case 'group_member_removed':
+        case 'group_role_updated':
+          requestPrivateGroups();
+          requestGroupMembers(data['group_id']?.toString() ?? '');
+          break;
+
+        case 'group_removed':
+          final removedGroupId = data['group_id']?.toString() ?? '';
+          privateGroups.removeWhere((g) => g['group_id'] == removedGroupId);
+          if (selectedFriend.value == removedGroupId) selectGroup();
+          requestPrivateGroups();
+          status.value = '你已被移出群组';
+          break;
+
+        case 'group_role_changed':
+          requestPrivateGroups();
+          requestGroupMembers(data['group_id']?.toString() ?? '');
+          status.value = '你的群组角色已更新';
+          break;
+
+        case 'group_members':
+          groupMembersGroupId.value = data['group_id']?.toString() ?? '';
+          groupMemberRows
+            ..clear()
+            ..addAll((data['members'] as List? ?? [])
+                .map((item) => Map<String, dynamic>.from(item as Map)));
+          break;
+
+        case 'group_owner_transferred':
+          status.value = '群主身份已转让';
+          requestPrivateGroups();
+          requestGroupMembers(data['group_id']?.toString() ?? '');
+          break;
+
+        case 'user_online':
+        case 'friend_online':
+          _upsertOnlineUser(
+            data['user_id']?.toString() ?? '',
+            data['nickname']?.toString() ?? '',
+            online: true,
+          );
+          break;
+
+        case 'user_offline':
+        case 'friend_offline':
+          _removeOnlineUser(data['user_id']?.toString() ?? '');
+          break;
+
+        case 'chat':
+          final from = (data['from'] ?? '').toString();
+          final to = (data['to'] ?? '').toString();
+          final room = (data['room'] ?? '').toString();
+          final isPrivateGroup = room == 'private_group';
+          final isPublicGroup = room == 'group' || to == groupPeerId;
+          final isGroup = isPrivateGroup || isPublicGroup;
+
+          final peerId = isPrivateGroup
+              ? (data['group_id'] ?? to).toString()
+              : isPublicGroup
+                  ? groupPeerId
+                  : (from == username.value ? to : from);
+
+          messages.add(
+            ChatMessage(
+              from: from,
+              to: to,
+              peerId: peerId,
+              message: (data['message'] ?? '').toString(),
+              timestamp: (data['timestamp'] ?? 0) as int,
+            ),
+          );
+
+          // 私聊来消息且当前没在看这个人 → 未读 + 状态栏提示
+          if (!isGroup && from != username.value) {
+            _incUnread(from);
+            if (selectedFriend.value != from) {
+              String who = from;
+              for (final u in onlineUsers.value) {
+                if (u['user_id']?.toString() == from) {
+                  who = (u['nickname'] ?? from).toString();
+                  break;
+                }
+              }
+              status.value = '$who 发来私聊消息';
+            }
+          }
+          break;
+
+        case 'history':
+          final list = data['messages'] as List? ?? [];
+          final room = (data['room'] ?? '').toString();
+          final isGroupHistory = room == 'group' || room == 'private_group';
+          final groupHistoryId = room == 'private_group'
+              ? (data['group_id'] ?? '').toString()
+              : groupPeerId;
+
+          for (final item in list) {
+            final row = Map<String, dynamic>.from(item as Map);
+            final from = row['from'].toString();
+            final to = row['to'].toString();
+            final peerId = room == 'private_group'
+                ? groupHistoryId
+                : isGroupHistory || to == groupPeerId
+                    ? groupPeerId
+                    : (from == username.value ? to : from);
+
+            messages.add(
+              ChatMessage(
+                from: from,
+                to: to,
+                peerId: peerId,
+                message: row['message'].toString(),
+                timestamp: (row['timestamp'] ?? 0) as int,
+              ),
+            );
+          }
+          break;
+
+        case 'chat_sent':
+          status.value = '消息已发送';
+          break;
+
+        case 'chat_queued':
+          status.value = '对方当前离线，消息已保存';
+          break;
+
+        case 'error':
+          status.value = data['msg'] ?? '消息错误';
+          break;
+      }
+    } catch (e) {
+      debugPrint('消息解析失败：$e');
+    }
+  }
+
+  void sendMessage(String text) {
+    final content = text.trim();
+    if (content.isEmpty) return;
+    _sendContent(content);
+  }
+
+  /// 发送一条消息（文本或 [img]/[video] 标记），并在本地回显
+  bool _sendContent(String content) {
+    if (!connected.value) {
+      status.value = 'WebSocket 尚未连接';
+      return false;
+    }
+
+    final friendId = selectedFriend.value;
+    if (friendId.isEmpty) {
+      status.value = '请先从右侧选择聊天对象（公共群聊或用户）';
+      return false;
+    }
+
+    final isPublicGroup = friendId == groupPeerId;
+    if (isPublicGroup) {
+      _ws?.sendJson({'type': 'chat', 'message': content});
+    } else {
+      // 私聊和私有群组均由服务端按会话成员权限校验。
+      _ws?.sendJson({'type': 'chat', 'to': friendId, 'message': content});
+    }
+
+    // 本地先显示，服务端负责保存和转发。
+    messages.add(
+      ChatMessage(
+        from: username.value,
+        to: isPublicGroup ? groupPeerId : friendId,
+        peerId: friendId,
+        message: content,
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    return true;
+  }
+
+  bool _canSend() {
+    if (!connected.value) {
+      status.value = 'WebSocket 尚未连接';
+      return false;
+    }
+    if (selectedFriend.value.isEmpty) {
+      status.value = '请先从右侧选择聊天对象（公共群聊或用户）';
+      return false;
+    }
+    return true;
+  }
+
+  /// 选择图片/视频/文件 → HTTP 上传 → 把结果作为聊天消息发出
+  Future<void> sendMedia(MsgKind kind) async {
+    if (uploading.value || recording.value) return;
+    if (!_canSend()) return;
+
+    try {
+      final file = await FilePicker.pickFile(
+        type: kind == MsgKind.image
+            ? FileType.image
+            : kind == MsgKind.video
+            ? FileType.video
+            : FileType.any,
+      );
+      if (file == null) return; // 用户取消
+
+      Uint8List? bytes;
+      String? path;
+      if (kIsWeb) {
+        // 用 dynamic 避免不同版本 PlatformFile 字段差异
+        bytes = (file as dynamic).bytes as Uint8List?;
+      } else {
+        path = file.path;
+      }
+      await _uploadAndSend(name: file.name, path: path, bytes: bytes);
+    } catch (e) {
+      status.value = '发送异常：$e';
+    }
+  }
+
+  /// 上传文件并根据服务端返回的类型发送对应消息
+  Future<void> _uploadAndSend({
+    required String name,
+    String? path,
+    Uint8List? bytes,
+    bool asVoice = false,
+    int seconds = 0,
+  }) async {
+    uploading.value = true;
+    status.value = '正在上传 $name ...';
+    try {
+      final uri = Uri.parse('$httpBase/upload');
+      final request = http.MultipartRequest('POST', uri)
+        ..headers['Authorization'] = 'Bearer ${token.value}';
+
+      if (bytes != null) {
+        if (bytes.length > maxUploadBytes) {
+          status.value = '文件不能超过 ${maxUploadBytes ~/ 1024 ~/ 1024}MB';
+          return;
+        }
+        request.files.add(
+          http.MultipartFile.fromBytes('file', bytes, filename: name),
+        );
+      } else if (path != null) {
+        final part = await http.MultipartFile.fromPath(
+          'file',
+          path,
+          filename: name,
+        );
+        if (part.length > maxUploadBytes) {
+          status.value = '文件不能超过 ${maxUploadBytes ~/ 1024 ~/ 1024}MB';
+          return;
+        }
+        request.files.add(part);
+      } else {
+        status.value = '读取文件失败';
+        return;
+      }
+
+      final streamed = await request.send();
+      final body = await streamed.stream.bytesToString();
+      final data = jsonDecode(body) as Map<String, dynamic>;
+
+      if (streamed.statusCode != 200 || data['code'] != 0) {
+        status.value = (data['msg'] ?? '上传失败').toString();
+        return;
+      }
+
+      final url = data['url'].toString();
+      final size = (data['size'] ?? 0) as int;
+      var kind = data['kind'].toString();
+      // 用户当普通文件选了 mp3 等音频，按文件发送；只有录音才是语音
+      if (kind == 'audio' && !asVoice) kind = 'file';
+
+      switch (kind) {
+        case 'image':
+          _sendContent('$imgPrefix$url');
+          break;
+        case 'video':
+          _sendContent('$videoPrefix$url');
+          break;
+        case 'audio':
+          _sendContent('$voicePrefix$url|$seconds');
+          break;
+        default:
+          final safeName = name.replaceAll('|', '_');
+          _sendContent('$filePrefix$url|$safeName|$size');
+      }
+    } catch (e) {
+      status.value = '上传异常：$e';
+    } finally {
+      uploading.value = false;
+    }
+  }
+
+  // ---------------- 语音录制：按住录音，松开发送，上滑取消 ----------------
+
+  Future<void> startRecording() async {
+    if (recording.value || _starting || uploading.value) return;
+    if (!_canSend()) return;
+
+    _starting = true;
+    _stopRequested = false;
+    cancelling.value = false;
+    try {
+      final rec = _recorder ??= AudioRecorder();
+      if (!await rec.hasPermission()) {
+        status.value = '没有麦克风权限';
+        return;
+      }
+
+      var path = '';
+      if (!kIsWeb) {
+        final dir = await getTemporaryDirectory();
+        path = '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      }
+      await rec.start(
+        const RecordConfig(encoder: AudioEncoder.aacLc),
+        path: path,
+      );
+
+      recording.value = true;
+      recordSeconds.value = 0;
+      _recordStart = DateTime.now();
+      _recordTimer?.cancel();
+      _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        recordSeconds.value++;
+        if (recordSeconds.value >= 60) stopRecording(); // 最长 60 秒
+      });
+    } catch (e) {
+      status.value = '无法录音：$e';
+      return;
+    } finally {
+      _starting = false;
+    }
+
+    // 权限弹窗期间用户已经松手
+    if (_stopRequested) {
+      _stopRequested = false;
+      await stopRecording();
+    }
+  }
+
+  Future<void> stopRecording() async {
+    if (_starting) {
+      _stopRequested = true;
+      return;
+    }
+    if (!recording.value) return;
+
+    _recordTimer?.cancel();
+    recording.value = false;
+
+    final rec = _recorder;
+    final ms = DateTime.now()
+        .difference(_recordStart ?? DateTime.now())
+        .inMilliseconds;
+    final cancel = cancelling.value;
+    cancelling.value = false;
+    if (rec == null) return;
+
+    try {
+      if (cancel) {
+        await rec.cancel();
+        status.value = '已取消发送语音';
+        return;
+      }
+      if (ms < 1000) {
+        await rec.cancel();
+        status.value = '说话时间太短';
+        return;
+      }
+
+      final path = await rec.stop();
+      if (path == null || path.isEmpty) {
+        status.value = '录音失败';
+        return;
+      }
+
+      final seconds = (ms / 1000).round().clamp(1, 60);
+      final name = 'voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      if (kIsWeb) {
+        // Web 返回的是 blob URL，需要取回字节
+        final resp = await http.get(Uri.parse(path));
+        await _uploadAndSend(
+          name: name,
+          bytes: resp.bodyBytes,
+          asVoice: true,
+          seconds: seconds,
+        );
+      } else {
+        await _uploadAndSend(
+          name: name,
+          path: path,
+          asVoice: true,
+          seconds: seconds,
+        );
+      }
+    } catch (e) {
+      status.value = '语音发送失败：$e';
+    }
+  }
+
+  Future<void> disconnect() async {
+    // Revoke the server-side session before clearing local credentials.
+    final currentToken = token.value;
+    if (currentToken.isNotEmpty) {
+      try {
+        await http.post(
+          Uri.parse('$httpBase/logout'),
+          headers: {'Authorization': 'Bearer $currentToken'},
+        );
+      } catch (e) {
+        debugPrint('服务端注销失败：$e');
+      }
+    }
+
+    await _messageSub?.cancel();
+    await _openSub?.cancel();
+    await _closeSub?.cancel();
+    await _errorSub?.cancel();
+    await _stateSub?.cancel();
+
+    _ws?.close();
+    _ws = null;
+
+    connected.value = false;
+    loggedIn.value = false;
+    token.value = '';
+    onlineUsers.clear();
+    messages.clear();
+    selectedFriend.value = '';
+    unread.value = {};
+    status.value = '已退出';
+  }
+
+  Future<void> dispose() async {
+    _recordTimer?.cancel();
+    await _recorder?.dispose();
+    await disconnect();
+  }
+}
