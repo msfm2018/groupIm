@@ -1,7 +1,7 @@
 -module(login_auth_gate).
 -behaviour(gen_server).
 
--export([start_link/0, acquire/0, release/0]).
+-export([start_link/0, acquire/0, release/0, stats/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2,
          terminate/2, code_change/3]).
 
@@ -16,6 +16,10 @@ acquire() ->
 release() ->
     gen_server:cast(?MODULE, {release, self()}).
 
+%% Lightweight operational snapshot for load tests and node monitoring.
+stats() ->
+    gen_server:call(?MODULE, stats).
+
 init([]) ->
     {ok, #{
         max_active => positive_env(login_auth_max_concurrent, 64),
@@ -27,6 +31,12 @@ init([]) ->
         waiter_refs => #{}
     }}.
 
+handle_call(stats, _From, State) ->
+    {reply, #{active => map_size(maps:get(active, State)),
+              queued => maps:get(queued, State),
+              queue_slots => maps:get(queue_slots, State),
+              max_active => maps:get(max_active, State),
+              max_queue => maps:get(max_queue, State)}, State};
 handle_call(acquire, From = {Pid, _Tag}, State) ->
     Active = maps:get(active, State),
     case map_size(Active) < maps:get(max_active, State) of
