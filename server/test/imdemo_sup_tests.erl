@@ -17,7 +17,7 @@ supervised_runtime_lifecycle() ->
         {{_, _, _, _}, ListenerPort} = ranch:get_addr(http_listener),
         ?assert(is_integer(ListenerPort)),
         Monitor = erlang:monitor(process, Sup),
-        exit(Sup, shutdown),
+        ok = sys:terminate(Sup, shutdown),
         receive
             {'DOWN', Monitor, process, Sup, _} -> ok
         after 5000 ->
