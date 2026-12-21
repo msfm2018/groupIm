@@ -1,44 +1,32 @@
-Erlang + Cowboy + Mnesia 私聊 Demo（服务端）
+Erlang + Cowboy + Mnesia 即时通讯服务端（groupIm v2.0 升级分支）
 
-一、文件
-  chat_db.erl        Mnesia 数据层
+一、主要模块
+  chat_db.erl        Mnesia 数据层、消息日志和离线投递
   chat_registry.erl 在线连接注册表
-  login_handler.erl  HTTP 登录
+  login_handler.erl HTTP 登录
   register_handler.erl HTTP 注册
-  ws_handler.erl     WebSocket 消息处理
+  ws_handler.erl     WebSocket 首帧认证及消息处理
   imdemo_sup.erl     Supervisor
   imdemo_app.erl     OTP Application
 
-二、演示账号
-  admin / 123456
-  alice / 123456
-  bob   / 123456
-
-默认好友关系：
-  admin <-> alice
-  admin <-> bob
-  alice <-> bob
-
-三、注册接口
-  HTTP POST /register
-  {"username":"newuser","password":"123456","nickname":"新用户"}
-  用户名 3-20 位字母/数字/下划线，密码 6-64 位。注册成功后客户端自动登录。
-
-四、客户端协议
+二、连接与认证协议
 
 HTTP POST /login
-{
-  "username": "admin",
-  "password": "123456"
-}
+  使用账号密码登录，返回 Token。
 
 WebSocket 连接：
-  /ws?token=<登录返回的 token>
+  /ws
 
-连接成功后客户端请求好友列表：
+Token 不放在 URL、查询参数或日志易泄露的位置。连接建立后，客户端发送首帧：
 {
-  "type": "friend_list"
+  "type": "auth",
+  "token": "<login token>",
+  "device_id": "<stable device id>"
 }
+
+认证成功后服务端返回 welcome。后续业务消息均要求连接 Token 仍有效。
+
+三、消息协议
 
 单聊：
 {
@@ -47,33 +35,48 @@ WebSocket 连接：
   "message": "你好"
 }
 
-请求聊天记录：
+公共群聊：
 {
-  "type": "history",
-  "friend_id": "alice"
+  "type": "chat",
+  "message": "大家好"
 }
 
-添加好友（friend_id 是对方用户名/用户 ID）：
+私有群聊：
 {
-  "type": "add_friend",
-  "friend_id": "bob"
+  "type": "chat",
+  "to": "grp_<group id>",
+  "message": "群内消息"
 }
 
-五、编译和启动注意事项
-1. 将 .erl 文件放进项目 src 目录。
-2. 确保项目已有 Cowboy、jsx 依赖，以及正确的 Cowboy 路由：
-      {"/login", login_handler, []}
-      {"/register", register_handler, []}
-      {"/ws", ws_handler, []}
-3. 确保 rebar.config / .app.src 中包含本项目已有依赖和模块。
-4. 重新编译并启动 OTP application。
-5. 第一次启动会创建 Mnesia schema 和表，数据保存在当前 Erlang 节点的 Mnesia 数据目录中。
-6. 不要在运行中随意删除 Mnesia 数据目录，否则好友和消息记录会丢失。
+消息确认：
+{
+  "type": "message_ack",
+  "room": "group",
+  "message_id": "<base64 message id>",
+  "delivery_seq": 123
+}
 
-六、重要说明
-- 这是单节点开发版，Mnesia 使用本地 disc_copies。
-- 示例账号密码仅用于开发测试；当前密码使用 SHA-256 摘要，正式产品应使用带盐的 Argon2id/bcrypt 等密码哈希方案。
-- Token 当前没有过期时间和注销清理；上线前应补充有效期、HTTPS/WSS、限流和权限控制。
-- 离线消息已经写入 messages 表；本版尚未实现离线消息投递队列/已读回执。
-- 同一用户重复连接时，新连接会替换旧连接。
-- Mnesia 表结构首次创建后，后续修改 attributes 需要做 schema migration，不能只改代码。
+公共群消息 ACK 必须带 delivery_seq。私聊和私有群消息仍使用 message_id 与 room 确认。
+
+四、消息存储与离线投递
+
+- 私聊：按用户和设备保存待投递记录，设备 ACK 相互独立。
+- 私有群：验证成员身份后，为成员设备保存待投递记录；成员退出或被移除时清理其未确认投递。
+- 公共群：消息只写入一份有序公共消息日志；每台设备维护独立连续 ACK 游标，乱序 ACK 记录在独立缺口表中，避免游标越过尚未确认的消息。
+- 设备首次注册时建立消息起点。新设备不会收到其注册前的公共群历史消息；已有账户的首次设备接入会按升级切换点保留切换后的离线消息。
+- 历史记录通过游标分页读取。公共群历史和离线投递是不同机制：历史查询不会代替 ACK。
+
+五、部署与传输安全
+
+当前部署约束保留 HTTP 和 WebSocket（WS），不会由本升级强制切换到 HTTPS/WSS。
+
+应用层仍需执行 Token 认证、每条业务消息的 Token 有效性检查、会话成员权限校验及设备级 ACK。需要明确：HTTP/WS 是明文传输，Token 和消息内容在传输链路上存在被窃听或篡改的风险。应通过可信内网、VPN、反向代理访问控制等部署措施降低风险；若未来部署环境要求链路加密，再由部署方规划 HTTPS/WSS。
+
+六、数据与运行注意事项
+
+- 当前使用单节点 Mnesia disc_copies。
+- 第一次启动会创建 Mnesia schema 和表，数据保存在 Erlang 节点的 Mnesia 数据目录中。
+- 不要在运行中删除 Mnesia 数据目录，否则用户、好友和消息数据会丢失。
+- 表结构变化必须通过幂等 schema migration 处理，不能只修改代码中的 attributes。
+- 默认不创建演示账号；演示数据需要显式开启 seed_demo_data。
+- 密码使用 PBKDF2-HMAC-SHA256 派生哈希，Token 有有效期并支持注销。
