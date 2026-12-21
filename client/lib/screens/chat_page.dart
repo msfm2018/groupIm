@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 // Flutter's current stable SDK marks this compatibility import deprecated.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -269,6 +270,14 @@ class _ChatPageState extends State<ChatPage> {
         }
       }
 
+      var isFriend = false;
+      for (var i = 0; i < chat.friends.length; i++) {
+        if (chat.friends[i]['user_id'] == id) {
+          isFriend = true;
+          break;
+        }
+      }
+
       return Container(
         height: 76,
         padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -313,6 +322,20 @@ class _ChatPageState extends State<ChatPage> {
                 ],
               ),
             ),
+            if (!isGroup && isFriend) ...[
+              IconButton(
+                tooltip: '语音通话',
+                onPressed: () => chat.startCall(id),
+                icon: const Icon(Icons.call_rounded,
+                    color: Color(0xFF07C160)),
+              ),
+              IconButton(
+                tooltip: '视频通话',
+                onPressed: () => chat.startCall(id, video: true),
+                icon: const Icon(Icons.videocam_rounded,
+                    color: Color(0xFF07C160)),
+              ),
+            ],
             IconButton(
               tooltip: '刷新在线列表',
               onPressed: chat.requestOnlineList,
@@ -393,6 +416,114 @@ Widget chatView() {
             messageInput(),
           ],
         ),
+
+      // ========== 一对一语音 / 视频通话浮层 ==========
+      Obx(() {
+        final state = chat.callState.value;
+        if (state == 'idle') return const SizedBox.shrink();
+
+        final service = chat.activeCallService;
+        final isIncoming = state == 'incoming';
+        final isVideo = chat.callMedia.value == 'video';
+
+        return Positioned.fill(
+          child: Container(
+            color: Colors.black.withValues(alpha: 0.48),
+            alignment: Alignment.center,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: AlertDialog(
+                title: Text(isIncoming
+                    ? (isVideo ? '视频通话邀请' : '语音通话邀请')
+                    : (isVideo ? '视频通话' : '语音通话')),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(chat.callPeerId.value,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                        )),
+                    const SizedBox(height: 10),
+                    if (isVideo && service != null)
+                      SizedBox(
+                        height: 220,
+                        width: double.infinity,
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: RTCVideoView(service.remoteRenderer),
+                            ),
+                            Positioned(
+                              right: 8,
+                              bottom: 8,
+                              width: 92,
+                              height: 124,
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: RTCVideoView(
+                                  service.localRenderer,
+                                  mirror: true,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    const SizedBox(height: 10),
+                    Text(chat.callStatus.value,
+                        textAlign: TextAlign.center),
+                  ],
+                ),
+                actions: [
+                  if (isIncoming) ...[
+                    TextButton(
+                      onPressed: chat.rejectIncomingCall,
+                      child: const Text('拒绝'),
+                    ),
+                    FilledButton.icon(
+                      onPressed: chat.acceptIncomingCall,
+                      icon: const Icon(Icons.call),
+                      label: const Text('接听'),
+                    ),
+                  ] else ...[
+                    if (!isIncoming)
+                      IconButton(
+                        tooltip: chat.callMicrophoneEnabled.value
+                            ? '关闭麦克风' : '打开麦克风',
+                        onPressed: chat.toggleCallMicrophone,
+                        icon: Icon(chat.callMicrophoneEnabled.value
+                            ? Icons.mic : Icons.mic_off),
+                      ),
+                    if (isVideo)
+                      IconButton(
+                        tooltip: chat.callCameraEnabled.value
+                            ? '关闭摄像头' : '打开摄像头',
+                        onPressed: chat.toggleCallCamera,
+                        icon: Icon(chat.callCameraEnabled.value
+                            ? Icons.videocam : Icons.videocam_off),
+                      ),
+                    if (isVideo)
+                      IconButton(
+                        tooltip: '切换摄像头',
+                        onPressed: chat.switchCallCamera,
+                        icon: const Icon(Icons.cameraswitch),
+                      ),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.red,
+                      ),
+                      onPressed: chat.hangupCall,
+                      icon: const Icon(Icons.call_end),
+                      label: const Text('挂断'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      }),
 
       // ========== 微信风格录音浮层 ==========
       Obx(() {
