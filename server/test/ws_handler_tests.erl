@@ -10,7 +10,8 @@ private_group_protocol_authorization_test_() ->
          [
              ?_test(non_member_cannot_send_or_read_private_group_case()),
              ?_test(direct_message_reconnect_delivery_and_ack_case()),
-             ?_test(private_group_reconnect_delivery_and_ack_case())
+             ?_test(private_group_reconnect_delivery_and_ack_case()),
+             ?_test(public_group_reconnect_delivery_and_ack_case())
          ]
      end}.
 
@@ -116,6 +117,57 @@ private_group_reconnect_delivery_and_ack_case() ->
                  maps:get(<<"type">>, jsx:decode(AckReply, [return_maps]))),
     ?assertEqual({ok, []}, chat_db:pending_group_deliveries(
         <<"groupmemberws">>, MemberDevice, 20, undefined, undefined)).
+
+public_group_reconnect_delivery_and_ack_case() ->
+    {ok, <<"publicownerws">>, _} =
+        chat_db:register(<<"publicownerws">>, <<"secret123">>, <<"Public Owner">>),
+    {ok, <<"publicreaderws">>, _} =
+        chat_db:register(<<"publicreaderws">>, <<"secret123">>, <<"Public Reader">>),
+    {ok, <<"publicownerws">>, _, _OwnerToken} =
+        chat_db:login(<<"publicownerws">>, <<"secret123">>),
+    {ok, <<"publicreaderws">>, _, ReaderToken} =
+        chat_db:login(<<"publicreaderws">>, <<"secret123">>),
+    OwnerDevice = <<"public-owner-ws-device">>,
+    ReaderDevice = <<"public-reader-ws-device">>,
+    ?assertEqual(ok, chat_db:register_device(<<"publicownerws">>, OwnerDevice)),
+    ?assertEqual(ok, chat_db:register_device(<<"publicreaderws">>, ReaderDevice)),
+    {ok, _Timestamp, MessageId, DeliverySeq} = chat_db:save_group_message(
+        <<"publicownerws">>, OwnerDevice, <<"__group__">>, <<"public ws message">>),
+    ReaderState = #{
+        authenticated => true, token => ReaderToken,
+        user_id => <<"publicreaderws">>, device_id => ReaderDevice,
+        nickname => <<"Public Reader">>
+    },
+    {reply, {text, DeliveryReply}, _} = ws_handler:websocket_info(
+        {deliver_public_group_pending, <<"publicreaderws">>, ReaderDevice, undefined},
+        ReaderState),
+    Delivery = jsx:decode(DeliveryReply, [return_maps]),
+    ?assertEqual(<<"chat">>, maps:get(<<"type">>, Delivery)),
+    ?assertEqual(<<"group">>, maps:get(<<"room">>, Delivery)),
+    ?assertEqual(MessageId, maps:get(<<"message_id">>, Delivery)),
+    ?assertEqual(DeliverySeq, maps:get(<<"delivery_seq">>, Delivery)),
+    Ack = #{<<"type">> => <<"message_ack">>,
+            <<"room">> => <<"group">>,
+            <<"message_id">> => MessageId,
+            <<"delivery_seq">> => DeliverySeq},
+    {reply, {text, AckReply}, _} = ws_handler:websocket_handle(
+        {text, jsx:encode(Ack)}, ReaderState),
+    ?assertEqual(<<"message_acked">>,
+                 maps:get(<<"type">>, jsx:decode(AckReply, [return_maps]))),
+    ?assertEqual({ok, []}, chat_db:pending_public_group_deliveries(
+        <<"publicreaderws">>, ReaderDevice, 20, undefined)),
+    %% Older clients omit delivery_seq; the server resolves it by message ID.
+    {ok, _Timestamp2, LegacyMessageId, _Seq2} = chat_db:save_group_message(
+        <<"publicownerws">>, OwnerDevice, <<"__group__">>, <<"legacy public ACK">>),
+    LegacyAck = #{<<"type">> => <<"message_ack">>,
+                  <<"room">> => <<"group">>,
+                  <<"message_id">> => LegacyMessageId},
+    {reply, {text, LegacyAckReply}, _} = ws_handler:websocket_handle(
+        {text, jsx:encode(LegacyAck)}, ReaderState),
+    ?assertEqual(<<"message_acked">>,
+                 maps:get(<<"type">>, jsx:decode(LegacyAckReply, [return_maps]))),
+    ?assertEqual({ok, []}, chat_db:pending_public_group_deliveries(
+        <<"publicreaderws">>, ReaderDevice, 20, undefined)).
 
 non_member_cannot_send_or_read_private_group_case() ->
     {ok, <<"ownerws">>, _} =
