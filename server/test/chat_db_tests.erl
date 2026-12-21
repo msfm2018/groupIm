@@ -18,6 +18,7 @@ chat_db_test_() ->
              ?_test(private_group_authorization_case()),
              ?_test(cursor_pagination_is_stable_case()),
              ?_test(message_timeline_backfill_case()),
+             ?_test(attachment_index_backfill_case()),
              {timeout, 120, ?_test(history_page_performance_smoke_case())},
              ?_test(secondary_indexes_exist_case())
          ]
@@ -286,6 +287,32 @@ message_timeline_backfill_case() ->
         fun(M) -> maps:get(message, M) =:= <<"legacy public">> end,
         maps:get(messages, PublicPage))).
 
+attachment_index_backfill_case() ->
+    {ok, <<"attachalice">>, _} =
+        chat_db:register(<<"attachalice">>, <<"secret123">>, <<"Attach Alice">>),
+    {ok, <<"attachbob">>, _} =
+        chat_db:register(<<"attachbob">>, <<"secret123">>, <<"Attach Bob">>),
+    {ok, <<"attachcarol">>, _} =
+        chat_db:register(<<"attachcarol">>, <<"secret123">>, <<"Attach Carol">>),
+    ?assertEqual(ok, chat_db:add_friend(<<"attachalice">>, <<"attachbob">>)),
+    FileName = <<"dddddddddddddddddddddddddddddddd.jpg">>,
+    MessageId = <<4:128>>,
+    Timestamp = 1700000002000,
+    mnesia:dirty_write({
+        messages, MessageId, <<"attachalice">>, <<"attachbob">>,
+        <<"[img]/files/", FileName/binary>>, Timestamp
+    }),
+    %% Simulate a v1 database where attachment references were not indexed.
+    mnesia:dirty_delete(message_attachments, {FileName, MessageId}),
+    mnesia:dirty_delete(schema_migrations, message_attachments_v1),
+    ok = chat_db:start(),
+    ?assertEqual(
+        [{message_attachments, {FileName, MessageId}, FileName, MessageId}],
+        mnesia:index_read(message_attachments, FileName, 3)),
+    ?assert(chat_db:can_access_attachment(<<"attachalice">>, FileName)),
+    ?assert(chat_db:can_access_attachment(<<"attachbob">>, FileName)),
+    ?assertNot(chat_db:can_access_attachment(<<"attachcarol">>, FileName)).
+
 history_page_performance_smoke_case() ->
     {ok, <<"benchuser">>, _} =
         chat_db:register(<<"benchuser">>, <<"secret123">>, <<"Bench User">>),
@@ -335,6 +362,8 @@ secondary_indexes_exist_case() ->
     MessageIndexes = mnesia:table_info(messages, index),
     FriendIndexes = mnesia:table_info(friends, index),
     GroupMemberIndexes = mnesia:table_info(group_members, index),
+    AttachmentIndexes = mnesia:table_info(message_attachments, index),
+    ?assert(lists:member(3, AttachmentIndexes)),
     ?assert(lists:member(3, MessageIndexes)),
     ?assert(lists:member(4, MessageIndexes)),
     ?assert(lists:member(3, FriendIndexes)),
