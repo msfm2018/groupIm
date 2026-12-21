@@ -49,24 +49,35 @@ handle_login(Req0, State) ->
                 IP = peer_ip(Req1),
                 case login_rate_limiter:allow_attempt(IP, Username) of
                     ok ->
-                        case chat_db:login(Username, Password) of
-                            {ok, UserId, Nickname, Token} ->
-                                ok = login_rate_limiter:reset_account(IP, Username),
-                                reply(Req1, 200, #{
-                                    <<"code">> => 0,
-                                    <<"msg">> => <<"登录成功"/utf8>>,
-                                    <<"token">> => Token,
-                                    <<"user">> => Username,
-                                    <<"user_id">> => UserId,
-                                    <<"nickname">> => Nickname
-                                }, State);
-
-                            {error, Reason} ->
-                                ok = login_rate_limiter:record_failure(IP, Username),
-                                reply(Req1, 401, #{
+                        case login_auth_gate:acquire() of
+                            ok ->
+                                try
+                                    case chat_db:login(Username, Password) of
+                                        {ok, UserId, Nickname, Token} ->
+                                            ok = login_rate_limiter:reset_account(IP, Username),
+                                            reply(Req1, 200, #{
+                                                <<"code">> => 0,
+                                                <<"msg">> => <<"登录成功"/utf8>>,
+                                                <<"token">> => Token,
+                                                <<"user">> => Username,
+                                                <<"user_id">> => UserId,
+                                                <<"nickname">> => Nickname
+                                            }, State);
+                                        {error, Reason} ->
+                                            ok = login_rate_limiter:record_failure(IP, Username),
+                                            reply(Req1, 401, #{
+                                                <<"code">> => 1,
+                                                <<"msg">> => Reason
+                                            }, State)
+                                    end
+                                after
+                                    login_auth_gate:release()
+                                end;
+                            overloaded ->
+                                reply_with_headers(Req1, 503, #{
                                     <<"code">> => 1,
-                                    <<"msg">> => Reason
-                                }, State)
+                                    <<"msg">> => <<"登录请求繁忙，请稍后重试"/utf8>>
+                                }, #{<<"retry-after">> => <<"1">>}, State)
                         end;
                     {error, RetryAfter} ->
                         reply_with_headers(Req1, 429, #{
