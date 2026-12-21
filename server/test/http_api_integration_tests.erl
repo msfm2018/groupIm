@@ -11,6 +11,7 @@ setup() ->
     PreviousPort = application:get_env(imdemo, http_port),
     PreviousCorsOrigins = application:get_env(imdemo, cors_allowed_origins),
     PreviousUploadDir = application:get_env(imdemo, upload_dir),
+    PreviousUploadQuota = application:get_env(imdemo, upload_user_quota_bytes),
     UploadDir = filename:join(
         "/tmp",
         "groupim_http_upload_" ++ integer_to_list(erlang:unique_integer([positive]))
@@ -37,14 +38,16 @@ setup() ->
       previous_mnesia_dir => PreviousMnesiaDir,
       previous_port => PreviousPort,
       previous_cors_origins => PreviousCorsOrigins,
-      previous_upload_dir => PreviousUploadDir}.
+      previous_upload_dir => PreviousUploadDir,
+      previous_upload_quota => PreviousUploadQuota}.
 
 cleanup(#{dir := Dir, supervisor := Sup, started_apps := StartedApps,
           previous_mnesia_dir := PreviousMnesiaDir,
           previous_port := PreviousPort,
           previous_cors_origins := PreviousCorsOrigins,
           upload_dir := UploadDir,
-          previous_upload_dir := PreviousUploadDir}) ->
+          previous_upload_dir := PreviousUploadDir,
+          previous_upload_quota := PreviousUploadQuota}) ->
     _ = catch supervisor:terminate_child(Sup, http_listener),
     _ = catch supervisor:terminate_child(Sup, pg),
     _ = catch gen_server:stop(Sup, normal, 15000),
@@ -58,6 +61,7 @@ cleanup(#{dir := Dir, supervisor := Sup, started_apps := StartedApps,
     restore_env(imdemo, http_port, PreviousPort),
     restore_env(imdemo, cors_allowed_origins, PreviousCorsOrigins),
     restore_env(imdemo, upload_dir, PreviousUploadDir),
+    restore_env(imdemo, upload_user_quota_bytes, PreviousUploadQuota),
     ok.
 
 restore_env(App, Key, {ok, Value}) -> application:set_env(App, Key, Value);
@@ -165,6 +169,16 @@ http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
             [{timeout, 5000}], [{body_format, binary}]),
     {ok, StoredFiles} = file:list_dir(UploadDir),
     ?assertEqual([binary_to_list(FileName)], StoredFiles),
+    %% The first four-byte upload now consumes the entire test quota.
+    ok = application:set_env(imdemo, upload_user_quota_bytes, 4),
+    {ok, {{_, 413, _}, _, _}} =
+        httpc:request(post,
+            {url(Port, "/upload"),
+             [{"authorization", "Bearer " ++ binary_to_list(Token)}],
+             MultipartType, MultipartBody},
+            [{timeout, 5000}], [{body_format, binary}]),
+    {ok, FilesAfterQuotaRejection} = file:list_dir(UploadDir),
+    ?assertEqual([binary_to_list(FileName)], FilesAfterQuotaRejection),
     FileUrl = url(Port, binary_to_list(UploadUrl)),
     {ok, {{_, 404, _}, _, _}} =
         httpc:request(get, {FileUrl, []}, [{timeout, 5000}], [{body_format, binary}]),
