@@ -11,7 +11,8 @@ private_group_protocol_authorization_test_() ->
              ?_test(non_member_cannot_send_or_read_private_group_case()),
              ?_test(direct_message_reconnect_delivery_and_ack_case()),
              ?_test(private_group_reconnect_delivery_and_ack_case()),
-             ?_test(public_group_reconnect_delivery_and_ack_case())
+             ?_test(public_group_reconnect_delivery_and_ack_case()),
+             ?_test(oversized_chat_message_is_rejected_case())
          ]
      end}.
 
@@ -204,3 +205,20 @@ non_member_cannot_send_or_read_private_group_case() ->
     HistoryData = jsx:decode(HistoryReply, [return_maps]),
     ?assertEqual(<<"error">>, maps:get(<<"type">>, HistoryData)),
     ?assertEqual([], mnesia:dirty_index_read(messages, GroupId, 4)).
+
+
+oversized_chat_message_is_rejected_case() ->
+    {ok, <<"limituser">>, _} =
+        chat_db:register(<<"limituser">>, <<"secret123">>, <<"Limit User">>),
+    {ok, <<"limituser">>, _, Token} =
+        chat_db:login(<<"limituser">>, <<"secret123">>),
+    State = #{authenticated => true, token => Token,
+              user_id => <<"limituser">>, nickname => <<"Limit User">>},
+    Oversized = binary:copy(<<"x">>, 65537),
+    Payload = jsx:encode(#{<<"type">> => <<"chat">>,
+                           <<"message">> => Oversized}),
+    {reply, {text, Reply}, _} =
+        ws_handler:websocket_handle({text, Payload}, State),
+    Data = jsx:decode(Reply, [return_maps]),
+    ?assertEqual(<<"error">>, maps:get(<<"type">>, Data)),
+    ?assertEqual(0, mnesia:table_info(messages, size)).
