@@ -414,7 +414,7 @@ public_group_single_copy_selective_ack_case() ->
     ?assertEqual(ok, chat_db:register_device(<<"pubreader">>, LateDevice)),
     {ok, _Ts3, Id3, Seq3} = chat_db:save_group_message(
         <<"pubowner">>, OwnerDevice, <<"__group__">>, <<"public three">>),
-    ?assertEqual(4, Seq3),
+    ?assertEqual(Seq2 + 2, Seq3),
     {ok, [OnlyThird]} = chat_db:pending_public_group_deliveries(
         <<"pubreader">>, LateDevice, 20, undefined),
     ?assertEqual(Id3, maps:get(message_id, OnlyThird)),
@@ -427,9 +427,15 @@ public_group_device_schema_migration_case() ->
     DeviceId = <<"schema-device-123">>,
     MessageId1 = <<16#E1:128>>,
     MessageId2 = <<16#E2:128>>,
-    mnesia:dirty_write({public_group_messages, 1, MessageId1,
+    CurrentSeq = case mnesia:dirty_read(schema_migrations, public_group_sequence) of
+        [{schema_migrations, public_group_sequence, Value}] -> Value;
+        [] -> 0
+    end,
+    Seq1 = CurrentSeq + 1,
+    Seq2 = CurrentSeq + 2,
+    mnesia:dirty_write({public_group_messages, Seq1, MessageId1,
                         <<"sender">>, <<"first">>, 1700000005001}),
-    mnesia:dirty_write({public_group_messages, 2, MessageId2,
+    mnesia:dirty_write({public_group_messages, Seq2, MessageId2,
                         <<"sender">>, <<"second">>, 1700000005002}),
     Key = {UserId, DeviceId},
     {atomic, ok} = mnesia:transform_table(
@@ -440,7 +446,8 @@ public_group_device_schema_migration_case() ->
              ExistingDevice, AckedSeq, []}
         end,
         [id, user_id, device_id, acked_seq, acked_gaps]),
-    mnesia:dirty_write({public_group_devices, Key, UserId, DeviceId, 0, [2]}),
+    mnesia:dirty_write({public_group_devices, Key, UserId, DeviceId,
+                        CurrentSeq, [Seq2]}),
     ok = chat_db:start(),
     ?assertEqual([id, user_id, device_id, acked_seq],
                  mnesia:table_info(public_group_devices, attributes)),
@@ -448,9 +455,9 @@ public_group_device_schema_migration_case() ->
         [{public_group_ack_gaps, {UserId, DeviceId, 2}, UserId, DeviceId, 2}],
         mnesia:dirty_read(public_group_ack_gaps, {UserId, DeviceId, 2})),
     ?assertEqual(ok, chat_db:ack_public_group_delivery(
-        UserId, DeviceId, 1, MessageId1)),
+        UserId, DeviceId, Seq1, MessageId1)),
     ?assertEqual([], mnesia:dirty_read(
-        public_group_ack_gaps, {UserId, DeviceId, 2})),
+        public_group_ack_gaps, {UserId, DeviceId, Seq2})),
     ?assertEqual({ok, []}, chat_db:pending_public_group_deliveries(
         UserId, DeviceId, 20, undefined)).
 
