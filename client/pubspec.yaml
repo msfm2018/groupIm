@@ -44,6 +44,7 @@ dependencies:
   media_kit_video: ^2.0.1
   media_kit_libs_video: ^1.0.7
   record: ^7.1.2
+  flutter_webrtc: ^1.8.0
   path_provider: ^2.1.6
   url_launcher: ^6.3.3
   file_selector: ^1.1.0
