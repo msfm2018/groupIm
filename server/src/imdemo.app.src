@@ -16,6 +16,7 @@
            {registration_rate_limit_window_ms, 60000},
            {registration_rate_limit_ip_max, 5},
            {upload_user_quota_bytes, 1073741824},
+           {global_upload_quota_bytes, 10737418240},
            {upload_user_max_concurrent, 3},
            {upload_rate_limit_window_ms, 60000},
            {upload_rate_limit_pair_max, 10},
