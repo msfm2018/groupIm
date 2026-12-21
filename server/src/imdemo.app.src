@@ -1,7 +1,7 @@
 {application, imdemo, [
     {description, "An OTP application"},
     {vsn, "0.1.0"},
-    {registered, []},
+    {registered, [imdemo_sup, pg]},
     {mod, {imdemo_app, []}},
     {applications, [
       kernel,
@@ -9,7 +9,7 @@
       cowboy,
       mysql
     ]},
-    {env, []},
+    {env, [{http_port, 8080}]},
     {modules, []},
     {licenses, ["Apache-2.0"]},
     {links, []}
