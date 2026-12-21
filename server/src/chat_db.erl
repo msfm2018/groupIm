@@ -823,10 +823,10 @@ remove_group_member(ActorId, GroupId, TargetId)
                 {error, cannot_remove_owner};
             {[{group_members, _, _, _, owner, _}], _} ->
                 delete_group_deliveries(TargetId, GroupId),
-                delete_group_deliveries(TargetId, GroupId),
                 mnesia:delete({group_members, {GroupId, TargetId}}), ok;
             {[{group_members, _, _, _, admin, _}],
              [{group_members, _, _, _, member, _}]} ->
+                delete_group_deliveries(TargetId, GroupId),
                 mnesia:delete({group_members, {GroupId, TargetId}}), ok;
             _ -> {error, permission_denied}
         end
