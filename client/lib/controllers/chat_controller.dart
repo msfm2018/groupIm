@@ -455,11 +455,16 @@ class ChatController {
             ..addAll((data['users'] as List? ?? [])
                 .map((item) => Map<String, dynamic>.from(item as Map)));
           final updatedFriends = friends.map((friend) {
+            var isOnline = false;
+            for (var i = 0; i < onlineUsers.length; i++) {
+              if (onlineUsers[i]['user_id'] == friend['user_id']) {
+                isOnline = true;
+                break;
+              }
+            }
             return {
               ...friend,
-              'online': onlineUsers.any(
-                (online) => online['user_id'] == friend['user_id'],
-              ),
+              'online': isOnline,
             };
           }).toList();
           friends
