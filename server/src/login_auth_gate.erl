@@ -11,7 +11,24 @@ start_link() ->
 %% Requests wait in a bounded FIFO queue. The caller process is monitored so
 %% disconnected/timed-out HTTP requests cannot leak queue entries or permits.
 acquire() ->
-    gen_server:call(?MODULE, acquire, infinity).
+    case persistent_term:get({?MODULE, admission}, undefined) of
+        {Counter, Limit} ->
+            Reserved = atomics:add_get(Counter, 1, 1),
+            case Reserved =< Limit of
+                true ->
+                    try gen_server:call(?MODULE, {acquire, Counter}, infinity)
+                    catch
+                        exit:Reason ->
+                            _ = atomics:sub_get(Counter, 1),
+                            exit(Reason)
+                    end;
+                false ->
+                    _ = atomics:sub_get(Counter, 1, 1),
+                    overloaded
+            end;
+        undefined ->
+            overloaded
+    end.
 
 release() ->
     gen_server:cast(?MODULE, {release, self()}).
@@ -21,9 +38,14 @@ stats() ->
     gen_server:call(?MODULE, stats).
 
 init([]) ->
+    MaxActive = positive_env(login_auth_max_concurrent, 64),
+    MaxQueue = positive_env(login_auth_queue_max, 100000),
+    Counter = atomics:new(1, []),
+    persistent_term:put({?MODULE, admission}, {Counter, MaxActive + MaxQueue}),
     {ok, #{
-        max_active => positive_env(login_auth_max_concurrent, 64),
-        max_queue => positive_env(login_auth_queue_max, 100000),
+        max_active => MaxActive,
+        max_queue => MaxQueue,
+        admission_counter => Counter,
         active => #{},
         waiters => queue:new(),
         queued => 0,
@@ -37,7 +59,7 @@ handle_call(stats, _From, State) ->
               queue_slots => maps:get(queue_slots, State),
               max_active => maps:get(max_active, State),
               max_queue => maps:get(max_queue, State)}, State};
-handle_call(acquire, From = {Pid, _Tag}, State) ->
+handle_call({acquire, Counter}, From = {Pid, _Tag}, State) ->
     Active = maps:get(active, State),
     case map_size(Active) < maps:get(max_active, State) of
         true ->
@@ -56,6 +78,7 @@ handle_call(acquire, From = {Pid, _Tag}, State) ->
                         waiter_refs := (maps:get(waiter_refs, State))#{Ref => Pid}
                     }};
                 false ->
+                    _ = atomics:sub_get(Counter, 1, 1),
                     {reply, overloaded, State}
             end
     end;
@@ -67,6 +90,7 @@ handle_cast({release, Pid}, State) ->
     case maps:take(Pid, Active) of
         {Ref, Remaining} ->
             erlang:demonitor(Ref, [flush]),
+            _ = atomics:sub_get(maps:get(admission_counter, State), 1),
             {noreply, dispatch(State#{active := Remaining})};
         error ->
             {noreply, State}
@@ -78,6 +102,7 @@ handle_info({'DOWN', Ref, process, Pid, _Reason}, State) ->
     Active = maps:get(active, State),
     case maps:find(Pid, Active) of
         {ok, Ref} ->
+            _ = atomics:sub_get(maps:get(admission_counter, State), 1),
             {noreply, dispatch(State#{active := maps:remove(Pid, Active)})};
         _ ->
             WaiterRefs = maps:get(waiter_refs, State),
@@ -85,6 +110,7 @@ handle_info({'DOWN', Ref, process, Pid, _Reason}, State) ->
                 {ok, Pid} ->
                     %% Leave a tombstone in the FIFO. Removing an arbitrary
                     %% queue entry would make mass disconnects O(n^2).
+                    _ = atomics:sub_get(maps:get(admission_counter, State), 1),
                     {noreply, State#{
                         queued := erlang:max(0, maps:get(queued, State) - 1),
                         waiter_refs := maps:remove(Ref, WaiterRefs)
