@@ -57,6 +57,10 @@ http_register_login_logout(#{port := Port}) ->
         httpc:request(post,
             {url(Port, "/login"), [], "application/json", OversizedBody},
             [{timeout, 5000}], [{body_format, binary}]),
+    {ok, {{_, 413, _}, _, _}} =
+        httpc:request(post,
+            {url(Port, "/register"), [], "application/json", OversizedBody},
+            [{timeout, 5000}], [{body_format, binary}]),
     {ok, {{_, 204, _}, AllowedHeaders, _}} =
         httpc:request(options,
             {url(Port, "/register"), [{"origin", "https://client.example"}]},
