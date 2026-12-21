@@ -252,9 +252,9 @@ ensure_indexes() ->
             {message_deliveries, user_id},
             {user_devices, user_id},
             {message_deliveries_v2, user_id},
-            {message_deliveries_v2, device_id}
-            ,{group_message_deliveries, user_id}
-            ,{group_message_deliveries, device_id}
+            {message_deliveries_v2, device_id},
+            {group_message_deliveries, user_id},
+            {group_message_deliveries, device_id}
         ]
     ).
 
@@ -772,6 +772,16 @@ is_group_member(UserId, GroupId)
     end;
 is_group_member(_, _) -> false.
 
+delete_group_deliveries(UserId, GroupId) ->
+    Rows = mnesia:index_read(group_message_deliveries, UserId, 3),
+    lists:foreach(
+        fun({group_message_deliveries, Key, UserId, _Device, _MessageId,
+             <<"private_group">>, GroupId, _Created}) ->
+                mnesia:delete({group_message_deliveries, Key});
+           (_) -> ok
+        end, Rows),
+    ok.
+
 leave_group(UserId, GroupId)
         when is_binary(UserId), is_binary(GroupId) ->
     case mnesia:transaction(fun() ->
@@ -785,11 +795,13 @@ leave_group(UserId, GroupId)
                 case Count of
                     1 ->
                         mnesia:delete({groups, GroupId}),
+                        delete_group_deliveries(UserId, GroupId),
                         mnesia:delete({group_members, {GroupId, UserId}}),
                         ok;
                     _ -> {error, owner_must_transfer_ownership}
                 end;
             [_] ->
+                delete_group_deliveries(UserId, GroupId),
                 mnesia:delete({group_members, {GroupId, UserId}}),
                 ok;
             [] -> {error, not_group_member}
@@ -810,6 +822,8 @@ remove_group_member(ActorId, GroupId, TargetId)
             {[{group_members, _, _, _, owner, _}], [{group_members, _, _, _, owner, _}]} ->
                 {error, cannot_remove_owner};
             {[{group_members, _, _, _, owner, _}], _} ->
+                delete_group_deliveries(TargetId, GroupId),
+                delete_group_deliveries(TargetId, GroupId),
                 mnesia:delete({group_members, {GroupId, TargetId}}), ok;
             {[{group_members, _, _, _, admin, _}],
              [{group_members, _, _, _, member, _}]} ->
@@ -1011,7 +1025,7 @@ save_group_message(FromId, FromDeviceId, GroupId, Content)
         end,
         mnesia:write({messages, Id, FromId, GroupId, Content, Timestamp}),
         mnesia:write({message_timeline,
-                      {{group, GroupId}, Timestamp, Id}, Id}),
+                      {conversation_key(FromId, GroupId), Timestamp, Id}, Id}),
         case extract_attachment_filename(Content) of
             {ok, FileName} ->
                 mnesia:write({message_attachments, {FileName, Id}, FileName, Id});
@@ -1053,10 +1067,19 @@ pending_group_deliveries(UserId, DeviceId, Limit, AfterTs, AfterId)
                byte_size(AfterId) =:= 16)) ->
     case mnesia:transaction(fun() ->
         Rows = mnesia:index_read(group_message_deliveries, DeviceId, 4),
-        DeviceRows = [Row || Row = {group_message_deliveries, _Key, User,
-                                     Device, _MessageId, _Room, _Conversation, _Created}
-                                 <- Rows,
-                             User =:= UserId, Device =:= DeviceId],
+        DeviceRows0 = [Row || Row = {group_message_deliveries, _Key, User,
+                                      Device, _MessageId, _Room, _Conversation, _Created}
+                                  <- Rows,
+                              User =:= UserId, Device =:= DeviceId],
+        DeviceRows = lists:filter(
+            fun({group_message_deliveries, Key, _User, _Device, _MessageId,
+                 <<"private_group">>, GroupId, _Created}) ->
+                    case mnesia:read(group_members, {GroupId, UserId}, read) of
+                        [] -> mnesia:delete({group_message_deliveries, Key}), false;
+                        [_] -> true
+                    end;
+               (_) -> true
+            end, DeviceRows0),
         Ordered = lists:sort(
             fun(A, B) ->
                 {element(8, A), element(5, A)} =< {element(8, B), element(5, B)}
