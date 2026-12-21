@@ -208,7 +208,7 @@ http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
         httpc:request(get, {FileUrl, OtherAuthHeaders},
             [{timeout, 5000}], [{body_format, binary}]),
     ?assertEqual(FileBytes, OtherDownloadBytes),
-    ?assertEqual(ok, chat_db:remove_friend(Username, OtherUsername)),
+    ?assertEqual(ok, chat_db:remove_friend(Username, RecipientUsername)),
     {ok, {{_, 404, _}, _, _}} =
         httpc:request(get, {FileUrl, OtherAuthHeaders},
             [{timeout, 5000}], [{body_format, binary}]),
