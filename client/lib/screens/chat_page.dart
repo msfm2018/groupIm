@@ -866,7 +866,7 @@ Widget voiceHoldButton() {
           ? chat.username.value
           : chat.nickname.value;
       final userId = chat.username.value;
-      final initial = nickname.isNotEmpty ? nickname.characters.first : '?';
+      final initial = nickname.isNotEmpty ? String.fromCharCode(nickname.runes.first) : '?';
 
       return Material(
         color: const Color(0xFFF7F8FA),
@@ -973,7 +973,7 @@ Widget voiceHoldButton() {
                   radius: 34,
                   backgroundColor: const Color(0xFFDCEFE4),
                   child: Text(
-                    nickname.isNotEmpty ? nickname.characters.first : '?',
+                    nickname.isNotEmpty ? String.fromCharCode(nickname.runes.first) : '?',
                     style: const TextStyle(
                       color: Color(0xFF16864A),
                       fontSize: 28,
@@ -994,7 +994,6 @@ Widget voiceHoldButton() {
                   '连接状态',
                   chat.connected.value ? '在线 · 已连接' : '未连接',
                 ),
-                _profileInfoRow('账号类型', '普通账号'),
               ],
             ),
           ),
