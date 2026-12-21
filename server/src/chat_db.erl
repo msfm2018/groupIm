@@ -167,14 +167,14 @@ migrate_upload_reservation_schema() ->
     end.
 
 legacy_attachment_names() ->
-    case catch mnesia:dirty_foldl(
-        fun({message_attachments, _Key, FileName, _MessageId}, Acc) ->
-            sets:add_element(FileName, Acc)
-        end, sets:new(), message_attachments) of
-        Names when is_tuple(Names) ->
-            {ok, sets:to_list(Names)};
-        {'EXIT', Reason} ->
-            {error, Reason}
+    try
+        Names = mnesia:dirty_foldl(
+            fun({message_attachments, _Key, FileName, _MessageId}, Acc) ->
+                sets:add_element(FileName, Acc)
+            end, sets:new(), message_attachments),
+        {ok, sets:to_list(Names)}
+    catch
+        Class:Reason -> {error, {Class, Reason}}
     end.
 
 backfill_legacy_uploads(Items) when is_list(Items) ->
