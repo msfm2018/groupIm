@@ -13,6 +13,7 @@ chat_db_test_() ->
              ?_test(expired_token_is_removed_case()),
              ?_test(legacy_password_is_rehashed_on_login_case()),
              ?_test(friend_relationship_and_history_case()),
+             ?_test(durable_direct_delivery_ack_case()),
              ?_test(friend_request_lifecycle_case()),
              ?_test(upload_content_validation_case()),
              ?_test(private_group_authorization_case()),
@@ -102,6 +103,33 @@ friend_relationship_and_history_case() ->
         <<"[img]/files/", GroupFile/binary>>
     ),
     ?assert(chat_db:can_access_attachment(<<"carol2">>, GroupFile)).
+
+durable_direct_delivery_ack_case() ->
+    {ok, <<"deliveralice">>, _} =
+        chat_db:register(<<"deliveralice">>, <<"secret123">>, <<"Alice">>),
+    {ok, <<"deliverbob">>, _} =
+        chat_db:register(<<"deliverbob">>, <<"secret123">>, <<"Bob">>),
+    {ok, <<"delivercarol">>, _} =
+        chat_db:register(<<"delivercarol">>, <<"secret123">>, <<"Carol">>),
+    ?assertEqual(ok, chat_db:add_friend(<<"deliveralice">>, <<"deliverbob">>)),
+    {ok, Timestamp, EncodedId} =
+        chat_db:save_direct_message(
+            <<"deliveralice">>, <<"deliverbob">>, <<"offline payload">>),
+    ?assert(is_integer(Timestamp)),
+    MessageId = base64:decode(EncodedId),
+    {ok, [Pending]} = chat_db:pending_deliveries(<<"deliverbob">>, 20),
+    ?assertEqual(EncodedId, maps:get(message_id, Pending)),
+    ?assertEqual(<<"offline payload">>, maps:get(message, Pending)),
+    %% An unrelated account cannot clear another user's pending delivery.
+    ?assertEqual(ok, chat_db:ack_delivery(<<"delivercarol">>, MessageId)),
+    {ok, [_]} = chat_db:pending_deliveries(<<"deliverbob">>, 20),
+    ?assertEqual(ok, chat_db:ack_delivery(<<"deliverbob">>, MessageId)),
+    ?assertEqual({ok, []}, chat_db:pending_deliveries(<<"deliverbob">>, 20)),
+    %% ACK is idempotent and a removed friendship blocks future durable sends.
+    ?assertEqual(ok, chat_db:ack_delivery(<<"deliverbob">>, MessageId)),
+    ?assertEqual(ok, chat_db:remove_friend(<<"deliveralice">>, <<"deliverbob">>)),
+    ?assertMatch({error, _}, chat_db:save_direct_message(
+        <<"deliveralice">>, <<"deliverbob">>, <<"must not queue">>)).
 
 friend_request_lifecycle_case() ->
     {ok, <<"requester">>, _} =
@@ -363,6 +391,8 @@ secondary_indexes_exist_case() ->
     FriendIndexes = mnesia:table_info(friends, index),
     GroupMemberIndexes = mnesia:table_info(group_members, index),
     AttachmentIndexes = mnesia:table_info(message_attachments, index),
+    DeliveryIndexes = mnesia:table_info(message_deliveries, index),
+    ?assert(lists:member(3, DeliveryIndexes)),
     ?assert(lists:member(3, AttachmentIndexes)),
     ?assert(lists:member(3, MessageIndexes)),
     ?assert(lists:member(4, MessageIndexes)),
