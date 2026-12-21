@@ -1244,7 +1244,7 @@ Widget chatView() {
                     style: Theme.of(context).textTheme.labelSmall,
                   ),
                   const SizedBox(height: 4),
-                  MessageContent(item: item),
+                  MessageContent(item: item, token: chat.token.value),
                 ],
               ),
             ),
@@ -1757,23 +1757,25 @@ Widget voiceHoldButton() {
 
 class MessageContent extends StatelessWidget {
   final ChatMessage item;
-  const MessageContent({super.key, required this.item});
+  final String token;
+  const MessageContent({super.key, required this.item, required this.token});
 
   @override
   Widget build(BuildContext context) {
     switch (item.kind) {
       case MsgKind.image:
-        return ImageBubble(url: item.mediaUrl);
+        return ImageBubble(url: item.mediaUrl, token: token);
       case MsgKind.video:
-        return VideoBubble(url: item.mediaUrl);
+        return VideoBubble(url: item.mediaUrl, token: token);
       case MsgKind.file:
         return FileBubble(
           url: item.mediaUrl,
           name: item.fileName,
           size: item.fileSize,
+          token: token,
         );
       case MsgKind.voice:
-        return VoiceBubble(url: item.mediaUrl, seconds: item.voiceSeconds);
+        return VoiceBubble(url: item.mediaUrl, seconds: item.voiceSeconds, token: token);
       case MsgKind.text:
         return Text(item.message);
     }
@@ -1782,7 +1784,8 @@ class MessageContent extends StatelessWidget {
 
 class ImageBubble extends StatelessWidget {
   final String url;
-  const ImageBubble({super.key, required this.url});
+  final String token;
+  const ImageBubble({super.key, required this.url, required this.token});
 
   Widget _error() => const SizedBox(
     width: 200,
@@ -1818,6 +1821,7 @@ class ImageBubble extends StatelessWidget {
                     child: Center(
                       child: Image.network(
                         url,
+                        headers: {'Authorization': 'Bearer $token'},
                         fit: BoxFit.contain,
                         errorBuilder: (_, _, _) => _error(),
                       ),
@@ -1849,6 +1853,7 @@ class ImageBubble extends StatelessWidget {
           ),
           child: Image.network(
             url,
+            headers: {'Authorization': 'Bearer $token'},
             fit: BoxFit.contain,
             loadingBuilder: (context, child, progress) {
               if (progress == null) return child;
@@ -1875,7 +1880,8 @@ class ImageBubble extends StatelessWidget {
 
 class VideoBubble extends StatelessWidget {
   final String url;
-  const VideoBubble({super.key, required this.url});
+  final String token;
+  const VideoBubble({super.key, required this.url, required this.token});
 
   @override
   Widget build(BuildContext context) {
@@ -1885,7 +1891,7 @@ class VideoBubble extends StatelessWidget {
       onTap: () {
         showDialog(
           context: context,
-          builder: (_) => VideoPlayerDialog(url: url),
+          builder: (_) => VideoPlayerDialog(url: url, token: token),
         );
       },
       child: Container(
@@ -1913,7 +1919,8 @@ class VideoBubble extends StatelessWidget {
 
 class VideoPlayerDialog extends StatefulWidget {
   final String url;
-  const VideoPlayerDialog({super.key, required this.url});
+  final String token;
+  const VideoPlayerDialog({super.key, required this.url, required this.token});
 
   @override
   State<VideoPlayerDialog> createState() => _VideoPlayerDialogState();
@@ -1931,7 +1938,7 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
     _errorSub = _player.stream.error.listen((e) {
       if (mounted) setState(() => _error = '播放失败：$e');
     });
-    _player.open(Media(widget.url));
+    _player.open(Media(widget.url, httpHeaders: {'Authorization': 'Bearer ${widget.token}'}));
   }
 
   @override
@@ -1986,19 +1993,36 @@ class FileBubble extends StatelessWidget {
   final String url;
   final String name;
   final int size;
+  final String token;
   const FileBubble({
     super.key,
     required this.url,
     required this.name,
     required this.size,
+    required this.token,
   });
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
       onTap: () async {
-        final uri = Uri.parse('$url?name=${Uri.encodeQueryComponent(name)}');
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
+        try {
+          final response = await http.get(
+            Uri.parse(url),
+            headers: {'Authorization': 'Bearer $token'},
+          );
+          if (response.statusCode != 200) {
+            debugPrint('文件下载失败：HTTP ${response.statusCode}');
+            return;
+          }
+          await FilePicker.platform.saveFile(
+            dialogTitle: '保存文件',
+            fileName: name,
+            bytes: response.bodyBytes,
+          );
+        } catch (e) {
+          debugPrint('文件下载失败：$e');
+        }
       },
       child: SizedBox(
         width: 240,
@@ -2033,7 +2057,13 @@ class FileBubble extends StatelessWidget {
 class VoiceBubble extends StatefulWidget {
   final String url;
   final int seconds;
-  const VoiceBubble({super.key, required this.url, required this.seconds});
+  final String token;
+  const VoiceBubble({
+    super.key,
+    required this.url,
+    required this.seconds,
+    required this.token,
+  });
 
   @override
   State<VoiceBubble> createState() => _VoiceBubbleState();
@@ -2064,7 +2094,7 @@ class _VoiceBubbleState extends State<VoiceBubble> {
       if (done && mounted) setState(() => _playing = false);
     });
     _current = this;
-    await player.open(Media(widget.url));
+    await player.open(Media(widget.url, httpHeaders: {'Authorization': 'Bearer ${widget.token}'}));
     if (mounted) setState(() => _playing = true);
   }
 
