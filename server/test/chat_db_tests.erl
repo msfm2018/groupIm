@@ -310,12 +310,12 @@ upload_quota_reservation_and_cleanup_case() ->
         end),
         Results = [
             receive
-                {upload_reservation_result, Result} -> Result
+                {upload_reservation_result, Result1} -> Result1
             after 5000 ->
                 timeout
             end,
             receive
-                {upload_reservation_result, Result} -> Result
+                {upload_reservation_result, Result2} -> Result2
             after 5000 ->
                 timeout
             end
