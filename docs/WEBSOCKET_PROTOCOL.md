@@ -31,7 +31,9 @@ If no device has registered yet, a direct message is queued to the compatibility
 
 ### Durable public and private group delivery
 
-Public-lobby and private-group messages are stored with per-device pending-delivery rows in the same Mnesia transaction as the message and timeline entry. Public-lobby messages fan out to all registered accounts; private-group messages fan out only to members checked inside the persistence transaction. Each device ACKs with `message_ack` and its `room` value. On WebSocket authentication, the server replays pending group messages in cursor-based batches of 500, scoped to the authenticated device. If a recipient has no registered device, delivery is queued to `legacy_device` and moved to its first device at registration. Leaving or being removed from a private group purges that user's queued group messages; replay also rechecks membership. Group delivery is at-least-once, so clients deduplicate by `message_id`. Public-lobby fanout currently creates one durable row per recipient device and is intended for the current deployment scale; a very large public community should move to a room-log/per-device-cursor design.
+Private-group messages are persisted with per-device pending-delivery rows in the same Mnesia transaction as the message and timeline entry. They fan out only to members checked inside the transaction. On WebSocket authentication, the server replays these rows in cursor-based batches of 500, scoped to the authenticated device. If a recipient has no registered device, delivery is queued to `legacy_device` and moved to its first device at registration. Leaving or being removed from a private group purges that user's queued group messages; replay also rechecks membership. Private-group delivery is at-least-once, so clients deduplicate by `message_id`.
+
+Public-lobby messages use a different scalable path: each message is stored once in an ordered shared log, not copied into one delivery row per account/device. Each device stores its highest contiguous acknowledged sequence; out-of-order ACKs are recorded in `public_group_ack_gaps`. When a missing earlier ACK arrives, the contiguous cursor advances through any now-contiguous gaps. New public messages include `delivery_seq`; clients should return it in `message_ack`. Older clients that omit it remain supported through message-ID lookup. The sending device automatically ACKs its own public message. Newly registered devices start at the appropriate cutover/current sequence and do not receive pre-registration history; first-device migration preserves the legacy device cursor and its ACK gaps. Public-group delivery is at-least-once, so clients deduplicate by `message_id`.
 
 ### History pagination
 
@@ -72,7 +74,7 @@ The server emits messages with `room: "private_group"` and the `group_id`. The c
 {"type":"history","room":"private_group","group_id":"grp_<group-id>"}
 ```
 
-The server checks membership before sending, reading history, listing members, and retrieving private-group attachments. Removed members lose access immediately on subsequent requests. Private-group and public-lobby messages are still delivered only to currently online members; durable offline delivery currently covers direct messages only.
+The server checks membership before sending, reading history, listing members, and retrieving private-group attachments. Removed members lose access immediately on subsequent requests. Private-group offline delivery uses per-device fan-out; public-lobby offline delivery uses the shared message log and per-device ACK cursors.
 
 ## HTTP bearer authentication
 
