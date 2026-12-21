@@ -301,7 +301,7 @@ create_group_delivery_timeline_table() ->
     end.
 
 group_delivery_timeline_key(
-        {group_message_deliveries, DeliveryKey, UserId, DeviceId,
+        {group_message_deliveries, _DeliveryKey, UserId, DeviceId,
          MessageId, _Room, _ConversationId, CreatedAt}) ->
     {UserId, DeviceId, CreatedAt, MessageId}.
 
@@ -588,7 +588,7 @@ login(_, _) ->
 %% for the same account and increases contention for unrelated DB work.
 login_attempt(Username, Password, Retries) ->
     case mnesia:dirty_read(users, Username) of
-        [{users, UserId, _Name, StoredHash, Nickname}] ->
+        [{users, UserId, _Name, StoredHash, _Nickname}] ->
             case verify_password(Password, StoredHash) of
                 false ->
                     {error, <<"账号或密码错误">>};
@@ -1639,13 +1639,15 @@ register_public_group_device(UserId, DeviceId, ExistingDevices, DeviceAlreadyKno
                                   LegacyAcked}),
                     mnesia:delete({public_group_devices, LegacyKey}),
                     LegacyGaps = [
-                        Row || Row = {public_group_ack_gaps, _GapKey, UserId,
+                        Row || Row = {public_group_ack_gaps, _GapKey, GapUserId,
                                       <<"legacy_device">>, _GapSeq}
-                               <- mnesia:index_read(public_group_ack_gaps, UserId, 3)
+                               <- mnesia:index_read(public_group_ack_gaps, UserId, 3),
+                               GapUserId =:= UserId
                     ],
                     lists:foreach(
-                        fun({public_group_ack_gaps, _GapKey, UserId,
-                             <<"legacy_device">>, GapSeq}) ->
+                        fun({public_group_ack_gaps, _GapKey, GapUserId,
+                             <<"legacy_device">>, GapSeq})
+                                when GapUserId =:= UserId ->
                             mnesia:write({public_group_ack_gaps,
                                           {UserId, DeviceId, GapSeq},
                                           UserId, DeviceId, GapSeq}),
@@ -1818,13 +1820,13 @@ collect_group_deliveries(UserId, DeviceId, Cursor, Remaining, Acc) ->
     case mnesia:next(group_delivery_timeline, Cursor) of
         '$end_of_table' ->
             lists:reverse(Acc);
-        {UserId, DeviceId, _CreatedAt, _MessageId} = TimelineKey ->
+        {UserId, DeviceId, CreatedAt, MessageId} = TimelineKey ->
             case mnesia:read(group_delivery_timeline, TimelineKey, read) of
                 [{group_delivery_timeline, TimelineKey, DeliveryKey}] ->
                     case mnesia:read(group_message_deliveries, DeliveryKey, write) of
                         [Row = {group_message_deliveries, DeliveryKey, UserId,
-                                DeviceId, _MessageId, <<"private_group">>, GroupId,
-                                _CreatedAt}] ->
+                                DeviceId, MessageId, <<"private_group">>, GroupId,
+                                CreatedAt}] ->
                             case mnesia:read(group_members, {GroupId, UserId}, read) of
                                 [] ->
                                     delete_group_delivery(Row),
@@ -1935,41 +1937,56 @@ register_device(UserId, DeviceId)
         %% that registers after the per-device schema is introduced.
         LegacyRows = mnesia:index_read(message_deliveries, UserId, 3),
         lists:foreach(
-            fun({message_deliveries, {_User, MessageId}, UserId, MessageId, CreatedAt}) ->
+            fun({message_deliveries, {KeyUserId, KeyMessageId}, RowUserId,
+                 RowMessageId, CreatedAt})
+                    when KeyUserId =:= UserId, RowUserId =:= UserId,
+                         KeyMessageId =:= RowMessageId ->
                 mnesia:write({message_deliveries_v2,
-                              {UserId, DeviceId, MessageId},
-                              UserId, DeviceId, MessageId, CreatedAt}),
-                mnesia:delete({message_deliveries, {UserId, MessageId}})
+                              {UserId, DeviceId, RowMessageId},
+                              UserId, DeviceId, RowMessageId, CreatedAt}),
+                mnesia:delete({message_deliveries, {UserId, RowMessageId}})
             end, LegacyRows),
         LegacyDeviceRows = [
-            Row || Row = {message_deliveries_v2, _Key, UserId, LegacyDevice,
+            Row || Row = {message_deliveries_v2, _Key, RowUserId, RowDeviceId,
                           _MessageId, _CreatedAt}
                        <- mnesia:index_read(message_deliveries_v2, UserId, 3),
-                   LegacyDevice =:= <<"legacy_device">>,
-                   LegacyDevice =/= DeviceId
+                   RowUserId =:= UserId,
+                   RowDeviceId =:= <<"legacy_device">>,
+                   RowDeviceId =/= DeviceId
         ],
         lists:foreach(
-            fun({message_deliveries_v2, {_User, _LegacyDevice, MessageId},
-                 UserId, _LegacyDevice, MessageId, CreatedAt}) ->
+            fun({message_deliveries_v2, {KeyUserId, KeyDeviceId, KeyMessageId},
+                 RowUserId, RowDeviceId, RowMessageId, CreatedAt})
+                    when KeyUserId =:= UserId, RowUserId =:= UserId,
+                         KeyDeviceId =:= <<"legacy_device">>,
+                         RowDeviceId =:= <<"legacy_device">>,
+                         KeyMessageId =:= RowMessageId ->
                 mnesia:write({message_deliveries_v2,
-                              {UserId, DeviceId, MessageId},
-                              UserId, DeviceId, MessageId, CreatedAt}),
+                              {UserId, DeviceId, RowMessageId},
+                              UserId, DeviceId, RowMessageId, CreatedAt}),
                 mnesia:delete({message_deliveries_v2,
-                               {UserId, <<"legacy_device">>, MessageId}})
+                               {UserId, <<"legacy_device">>, RowMessageId}})
             end, LegacyDeviceRows),
         LegacyGroupRows = [
-            Row || Row = {group_message_deliveries, _Key, UserId, LegacyDevice,
+            Row || Row = {group_message_deliveries, _Key, RowUserId, RowDeviceId,
                           _MessageId, _Room, _Conversation, _CreatedAt}
                        <- mnesia:index_read(group_message_deliveries, UserId, 3),
-                   LegacyDevice =:= <<"legacy_device">>,
-                   LegacyDevice =/= DeviceId
+                   RowUserId =:= UserId,
+                   RowDeviceId =:= <<"legacy_device">>,
+                   RowDeviceId =/= DeviceId
         ],
         lists:foreach(
-            fun(Row = {group_message_deliveries, {_User, _LegacyDevice, MessageId},
-                       UserId, _LegacyDevice, MessageId, Room, ConversationId, CreatedAt}) ->
+            fun(Row = {group_message_deliveries,
+                       {KeyUserId, KeyDeviceId, KeyMessageId},
+                       RowUserId, RowDeviceId, RowMessageId,
+                       Room, ConversationId, CreatedAt})
+                    when KeyUserId =:= UserId, RowUserId =:= UserId,
+                         KeyDeviceId =:= <<"legacy_device">>,
+                         RowDeviceId =:= <<"legacy_device">>,
+                         KeyMessageId =:= RowMessageId ->
                 NewRow = {group_message_deliveries,
-                          {UserId, DeviceId, MessageId},
-                          UserId, DeviceId, MessageId, Room, ConversationId, CreatedAt},
+                          {UserId, DeviceId, RowMessageId},
+                          UserId, DeviceId, RowMessageId, Room, ConversationId, CreatedAt},
                 delete_group_delivery(Row),
                 mnesia:write(NewRow),
                 write_group_delivery_timeline(NewRow)
