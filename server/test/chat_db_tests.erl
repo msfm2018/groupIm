@@ -26,7 +26,8 @@ chat_db_test_() ->
              ?_test(attachment_index_backfill_case()),
              ?_test(group_delivery_timeline_backfill_case()),
              {timeout, 120, ?_test(history_page_performance_smoke_case())},
-             ?_test(secondary_indexes_exist_case())
+             ?_test(secondary_indexes_exist_case()),
+             {timeout, 120, ?_test(legacy_v1_database_upgrade_case())}
          ]
      end}.
 
@@ -666,3 +667,90 @@ secondary_indexes_exist_case() ->
     ?assert(lists:member(4, MessageIndexes)),
     ?assert(lists:member(3, FriendIndexes)),
     ?assert(lists:member(4, GroupMemberIndexes)).
+
+
+%% Build a database using the exact v1 table layouts, then start v2 against
+%% that on-disk schema. This is intentionally separate from the fresh-schema
+%% tests above: it exercises real table reuse and legacy-row backfills.
+legacy_v1_database_upgrade_case() ->
+    {ok, Dir} = application:get_env(mnesia, dir),
+    ok = application:stop(mnesia),
+    _ = mnesia:delete_schema([node()]),
+    ok = file:del_dir_r(Dir),
+    ok = filelib:ensure_dir(filename:join(Dir, "placeholder")),
+    ok = mnesia:create_schema([node()]),
+    {ok, _} = application:ensure_all_started(mnesia),
+
+    create_v1_table(users, [id, username, password_hash, nickname]),
+    create_v1_table(tokens, [token, user_id, created_at]),
+    create_v1_table(friends, [id, user_id, friend_id, created_at]),
+    create_v1_table(messages, [id, from_id, to_id, content, timestamp]),
+    ok = mnesia:wait_for_tables([users, tokens, friends, messages], 30000),
+
+    Alice = <<"v1alice">>,
+    Bob = <<"v1bob">>,
+    Password = <<"legacy-v1-password">>,
+    LegacyHash = crypto:hash(sha256, Password),
+    Now = erlang:system_time(millisecond),
+    Token = <<"v1-existing-session-token">>,
+    DirectId = <<16#A1:128>>,
+    PublicId = <<16#B2:128>>,
+    FileName = <<"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee.jpg">>,
+    DirectAt = Now - 2000,
+    PublicAt = Now - 1000,
+    {atomic, ok} = mnesia:transaction(fun() ->
+        mnesia:write({users, Alice, Alice, LegacyHash, <<"V1 Alice">>}),
+        mnesia:write({users, Bob, Bob, crypto:hash(sha256, <<"bob-password">>),
+                      <<"V1 Bob">>}),
+        mnesia:write({tokens, Token, Alice, Now}),
+        mnesia:write({friends, {Alice, Bob}, Alice, Bob, Now}),
+        mnesia:write({friends, {Bob, Alice}, Bob, Alice, Now}),
+        mnesia:write({messages, DirectId, Alice, Bob,
+                      <<"[img]/files/", FileName/binary>>, DirectAt}),
+        mnesia:write({messages, PublicId, Bob, <<"__group__">>,
+                      <<"legacy public lobby message">>, PublicAt}),
+        ok
+    end),
+
+    %% Start the current application DB layer over the v1 tables.
+    ok = chat_db:start(),
+
+    ?assertEqual({ok, Alice}, chat_db:authenticate(Token)),
+    ?assert(chat_db:are_friends(Alice, Bob)),
+    ?assert(chat_db:are_friends(Bob, Alice)),
+    ?assert(chat_db:can_access_attachment(Alice, FileName)),
+    ?assert(chat_db:can_access_attachment(Bob, FileName)),
+    ?assertNot(chat_db:can_access_attachment(<<"v1outsider">>, FileName)),
+
+    {ok, Alice, <<"V1 Alice">>, _NewToken} = chat_db:login(Alice, Password),
+    [{users, Alice, Alice, UpgradedHash, <<"V1 Alice">>}] =
+        mnesia:dirty_read(users, Alice),
+    ?assertMatch(<<"pbkdf2_sha256$", _/binary>>, UpgradedHash),
+
+    {ok, DirectPage} = chat_db:history_page(Alice, Bob, 20, undefined, undefined),
+    ?assertEqual(1, length(maps:get(messages, DirectPage))),
+    [DirectMessage] = maps:get(messages, DirectPage),
+    ?assertEqual(base64:encode(DirectId), maps:get(message_id, DirectMessage)),
+    {ok, PublicPage} = chat_db:history_page(
+        Alice, <<"__group__">>, 20, undefined, undefined),
+    ?assert(lists:any(
+        fun(Message) ->
+            maps:get(message, Message) =:= <<"legacy public lobby message">>
+        end, maps:get(messages, PublicPage))),
+
+    %% A second start must be idempotent and preserve the migrated rows.
+    ok = chat_db:start(),
+    ?assert(chat_db:are_friends(Alice, Bob)),
+    ?assert(chat_db:can_access_attachment(Alice, FileName)),
+    {ok, RecheckedPage} = chat_db:history_page(
+        Alice, Bob, 20, undefined, undefined),
+    ?assertEqual(1, length(maps:get(messages, RecheckedPage))).
+
+create_v1_table(Table, Attributes) ->
+    case mnesia:create_table(Table, [
+        {attributes, Attributes},
+        {disc_copies, [node()]}
+    ]) of
+        {atomic, ok} -> ok;
+        {aborted, Reason} -> erlang:error({create_v1_fixture_table_failed, Table, Reason})
+    end.
