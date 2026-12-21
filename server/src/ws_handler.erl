@@ -27,9 +27,14 @@ websocket_handle({text, Msg}, #{authenticated := false} = State) ->
     try
         Data = jsx:decode(Msg, [return_maps]),
         case Data of
-            #{<<"type">> := <<"auth">>, <<"token">> := Token}
+            #{<<"type">> := <<"auth">>, <<"token">> := Token} = Auth
                     when is_binary(Token), byte_size(Token) > 0 ->
-                authenticate_connection(Token, State);
+                DeviceId = maps:get(<<"device_id">>, Auth, <<"legacy">>),
+                case is_binary(DeviceId) andalso byte_size(DeviceId) >= 8
+                     andalso byte_size(DeviceId) =< 128 of
+                    true -> authenticate_connection(Token, DeviceId, State);
+                    false -> send_error(<<"设备 ID 格式无效">>, State)
+                end;
             _ ->
                 send_error(<<"请先完成身份认证">>, State)
         end
@@ -64,16 +69,21 @@ websocket_handle({binary, Bin}, #{authenticated := true, token := Token} = State
 websocket_handle(_Frame, State) ->
     {ok, State}.
 
-authenticate_connection(Token, State) ->
+authenticate_connection(Token, DeviceId, State) ->
     case chat_db:authenticate(Token) of
         {ok, UserId} ->
             case chat_db:get_user(UserId) of
                 {ok, User} ->
                     Nickname = maps:get(nickname, User, UserId),
+                    case chat_db:register_device(UserId, DeviceId) of
+                        ok -> ok;
+                        _ -> throw(device_registration_failed)
+                    end,
                     AuthState = State#{
                         authenticated => true,
                         token => Token,
                         user_id => UserId,
+                        device_id => DeviceId,
                         nickname => Nickname
                     },
                     chat_registry:register(UserId, Nickname),
@@ -115,7 +125,8 @@ handle_msg(
     UserId = maps:get(user_id, State),
     try
         MessageId = base64:decode(EncodedId),
-        case chat_db:ack_delivery(UserId, MessageId) of
+        DeviceId = maps:get(device_id, State, <<"legacy">>),
+        case chat_db:ack_delivery(UserId, DeviceId, MessageId) of
             ok ->
                 send_json(#{<<"type">> => <<"message_acked">>,
                             <<"message_id">> => EncodedId}, State);
@@ -651,26 +662,27 @@ websocket_info({deliver_pending, UserId},
                #{authenticated := true, user_id := UserId, token := Token} = State) ->
     case chat_db:authenticate(Token) of
         {ok, UserId} ->
-            case chat_db:pending_deliveries(UserId, 500) of
-                {ok, Messages} -> pending_delivery_reply(Messages, UserId, State);
+            DeviceId = maps:get(device_id, State, <<"legacy">>),
+            case chat_db:pending_deliveries(UserId, DeviceId, 500, undefined, undefined) of
+                {ok, Messages} -> pending_delivery_reply(Messages, UserId, DeviceId, State);
                 {error, _} -> {ok, State}
             end;
         _ -> {stop, State}
     end;
-websocket_info({deliver_pending_after, UserId, AfterTs, AfterId},
+websocket_info({deliver_pending_after, UserId, DeviceId, AfterTs, AfterId},
                #{authenticated := true, user_id := UserId, token := Token} = State) ->
     case chat_db:authenticate(Token) of
         {ok, UserId} ->
-            case chat_db:pending_deliveries(UserId, 500, AfterTs, AfterId) of
+            case chat_db:pending_deliveries(UserId, DeviceId, 500, AfterTs, AfterId) of
                 {ok, Messages} -> pending_delivery_reply(Messages, UserId, State);
                 {error, _} -> {ok, State}
             end;
         _ -> {stop, State}
     end;
-websocket_info({deliver_pending_batch, [Message | Rest], UserId},
+websocket_info({deliver_pending_batch, [Message | Rest], UserId, DeviceId},
                #{authenticated := true, user_id := UserId, token := Token} = State) ->
     case chat_db:authenticate(Token) of
-        {ok, UserId} -> pending_delivery_reply([Message | Rest], UserId, State);
+        {ok, UserId} -> pending_delivery_reply([Message | Rest], UserId, DeviceId, State);
         _ -> {stop, State}
     end;
 websocket_info({ws_send, Data}, #{authenticated := true, token := Token} = State) ->
@@ -682,16 +694,16 @@ websocket_info({ws_send, Data}, #{authenticated := true, token := Token} = State
 websocket_info(_Info, State) ->
     {ok, State}.
 
-pending_delivery_reply([], _UserId, State) ->
+pending_delivery_reply([], _UserId, _DeviceId, State) ->
     {ok, State};
-pending_delivery_reply([Message | Rest], UserId, State) ->
+pending_delivery_reply([Message | Rest], UserId, DeviceId, State) ->
     case Rest of
         [] ->
             MessageId = base64:decode(maps:get(message_id, Message)),
-            self() ! {deliver_pending_after, UserId,
+            self() ! {deliver_pending_after, UserId, DeviceId,
                       maps:get(timestamp, Message), MessageId};
         _ ->
-            self() ! {deliver_pending_batch, Rest, UserId}
+            self() ! {deliver_pending_batch, Rest, UserId, DeviceId}
     end,
     Payload = #{
         <<"type">> => <<"chat">>,
