@@ -380,6 +380,7 @@ legacy_attachment_quota_backfill_case() ->
             <<16#FF, 16#D8, 16#FF, 0>>),
         ok = application:set_env(imdemo, upload_dir, UploadDir),
         ?assertEqual(ok, upload_handler:backfill_legacy_attachment_quota()),
+        ?assertEqual(ok, upload_handler:backfill_legacy_attachment_quota()),
         ?assertMatch(
             [{uploaded_files, FileName, <<"__legacy__">>, 4, _, referenced}],
             mnesia:dirty_read(uploaded_files, FileName)),
