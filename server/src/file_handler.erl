@@ -8,34 +8,59 @@
 -export([init/2]).
 
 init(Req0, State) ->
-    Name = cowboy_req:binding(name, Req0),
-    case safe_name(Name) of
-        false ->
-            not_found(Req0, State);
-        true ->
-            Ext = filename:extension(Name),
-            Path = filename:join(upload_handler:upload_dir(), binary_to_list(Name)),
-            case {upload_handler:ext_info(Ext), file:read_file_info(Path)} of
-                {{_Kind, Mime}, {ok, #file_info{type = regular, size = Size}}}
-                        when Size > 0 ->
-                    serve(Req0, Path, Size, Mime, State);
-                _ ->
-                    not_found(Req0, State)
-            end
+    case cowboy_req:method(Req0) of
+        <<"OPTIONS">> ->
+            Headers = #{
+                <<"access-control-allow-origin">> => <<"*">>,
+                <<"access-control-allow-methods">> => <<"GET, HEAD, OPTIONS">>,
+                <<"access-control-allow-headers">> => <<"authorization, range">>
+            },
+            Req = cowboy_req:reply(204, Headers, Req0),
+            {ok, Req, State};
+        <<"GET">> ->
+            handle_get(Req0, State);
+        <<"HEAD">> ->
+            handle_get(Req0, State);
+        _ ->
+            Req = cowboy_req:reply(405, #{<<"allow">> => <<"GET, HEAD, OPTIONS">>}, Req0),
+            {ok, Req, State}
     end.
 
-%% 文件名只允许 32 位 hex + 扩展名，防止路径穿越
-safe_name(Name) when is_binary(Name) ->
-    re:run(Name, <<"^[0-9a-f]{32}\\.[a-z0-9]{2,5}$">>, [{capture, none}]) =:= match;
-safe_name(_) ->
-    false.
+handle_get(Req0, State) ->
+    Name = cowboy_req:binding(name, Req0),
+    Token = bearer_token(Req0),
+    case {safe_name(Name), chat_db:authenticate(Token)} of
+        {true, {ok, UserId}} ->
+            case chat_db:can_access_attachment(UserId, Name) of
+                true ->
+                    Ext = filename:extension(Name),
+                    Path = filename:join(upload_handler:upload_dir(), binary_to_list(Name)),
+                    case {upload_handler:ext_info(Ext), file:read_file_info(Path)} of
+                        {{_Kind, Mime}, {ok, #file_info{type = regular, size = Size}}}
+                                when Size > 0 ->
+                            serve(Req0, Path, Size, Mime, State);
+                        _ -> not_found(Req0, State)
+                    end;
+                false ->
+                    not_found(Req0, State)
+            end;
+        _ ->
+            not_found(Req0, State)
+    end.
+
+bearer_token(Req) ->
+    case cowboy_req:header(<<"authorization">>, Req) of
+        <<"Bearer ", Token/binary>> when byte_size(Token) > 0 -> Token;
+        _ -> undefined
+    end.
 
 serve(Req0, Path, Size, Mime, State) ->
     Base0 = #{
         <<"content-type">> => Mime,
         <<"accept-ranges">> => <<"bytes">>,
         <<"access-control-allow-origin">> => <<"*">>,
-        <<"cache-control">> => <<"public, max-age=31536000, immutable">>,
+        <<"access-control-expose-headers">> => <<"content-range, accept-ranges">>,
+        <<"cache-control">> => <<"private, max-age=0, must-revalidate">>,
         <<"x-content-type-options">> => <<"nosniff">>
     },
     Base = maps:merge(Base0, disposition(Req0)),
