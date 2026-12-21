@@ -186,4 +186,14 @@ private_group_authorization_case() ->
     ?assertEqual(ok, chat_db:remove_group_member(<<"owner1">>, GroupId, <<"admin1">>)),
     ?assertEqual(ok, chat_db:remove_group_member(<<"owner1">>, GroupId, <<"outsider1">>)),
     ?assertEqual(ok, chat_db:leave_group(<<"owner1">>, GroupId)),
-    ?assertEqual([], chat_db:list_groups(<<"owner1">>)).
+    ?assertEqual([], chat_db:list_groups(<<"owner1">>)),
+    {ok, GroupId2} = chat_db:create_group(<<"owner1">>, <<"Transfer Room">>),
+    ?assertEqual(ok, chat_db:invite_group_member(<<"owner1">>, GroupId2, <<"admin1">>)),
+    ?assertEqual(ok, chat_db:accept_group_invite(<<"admin1">>, GroupId2)),
+    ?assertEqual(ok, chat_db:transfer_group_ownership(
+        <<"owner1">>, GroupId2, <<"admin1">>)),
+    [Group2] = chat_db:list_groups(<<"admin1">>),
+    ?assertEqual(<<"admin1">>, maps:get(owner_id, Group2)),
+    ?assertEqual(ok, chat_db:leave_group(<<"owner1">>, GroupId2)),
+    ?assertNot(chat_db:is_group_member(<<"owner1">>, GroupId2)),
+    ?assert(chat_db:is_group_member(<<"admin1">>, GroupId2)).
