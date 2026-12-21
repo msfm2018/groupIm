@@ -33,7 +33,7 @@ export const options = {
   },
   thresholds: {
     dropped_iterations: ["count==0"],
-    login_success_rate: ["rate>=0.999"],
+    login_success_rate: ["rate==1"],
     http_req_duration: ["p(95)<10000", "p(99)<30000"],
   },
 };
