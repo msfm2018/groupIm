@@ -4,7 +4,8 @@
 %% POST /upload   Authorization: Bearer <token>，multipart/form-data，字段名 file
 %% 成功返回 {"code":0,"url":"/files/xxxx.jpg","kind":"image"|"video","size":123}
 
--export([init/2, upload_dir/0, ext_info/1, valid_content/2,\n         recover_interrupted_uploads/0, cleanup_orphan_uploads/1]).
+-export([init/2, upload_dir/0, ext_info/1, valid_content/2,
+         recover_interrupted_uploads/0, cleanup_orphan_uploads/1]).
 
 -define(MAX_SIZE, 104857600).   %% 100 MB
 
