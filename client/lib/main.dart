@@ -2003,7 +2003,7 @@ Widget voiceHoldButton() {
                               const PopupMenuItem(
                                 value: 'kick', child: Text('移出群组')),
                             ],
-                            if (chat.privateGroups.any((g) =>
+                            if (chat.privateGroups.value.any((g) =>
                                 g['group_id'] == groupId &&
                                 g['owner_id'] == chat.username.value))
                               const PopupMenuItem(
