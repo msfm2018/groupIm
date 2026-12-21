@@ -182,7 +182,7 @@ login(Username, Password)
         end
     end) of
         {atomic, Result} -> Result;
-        {aborted, Reason} -> {error, iolist_to_binary(io_lib:format("数据库错误: ~p", [Reason]))}
+        {aborted, Reason} -> {error, unicode:characters_to_binary(io_lib:format("数据库错误: ~p", [Reason]))}
     end;
 login(_, _) ->
     {error, <<"用户名或密码格式错误">>}.
@@ -212,7 +212,7 @@ register(Username, Password, Nickname)
             end) of
                 {atomic, Result} -> Result;
                 {aborted, Reason} ->
-                    {error, iolist_to_binary(io_lib:format("注册失败: ~p", [Reason]))}
+                    {error, unicode:characters_to_binary(io_lib:format("注册失败: ~p", [Reason]))}
             end
     end;
 register(_, _, _) ->
