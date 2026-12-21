@@ -10,12 +10,9 @@
 init(Req0, State) ->
     case cowboy_req:method(Req0) of
         <<"OPTIONS">> ->
-            Headers = #{
-                <<"access-control-allow-origin">> => <<"*">>,
-                <<"access-control-allow-methods">> => <<"GET, HEAD, OPTIONS">>,
-                <<"access-control-allow-headers">> => <<"authorization, range">>
-            },
-            Req = cowboy_req:reply(204, Headers, Req0),
+            Status = case http_cors:allowed(Req0) of true -> 204; false -> 403 end,
+            Req = cowboy_req:reply(Status,
+                http_cors:headers(Req0, <<"GET, HEAD, OPTIONS">>), <<>>, Req0),
             {ok, Req, State};
         <<"GET">> ->
             handle_get(Req0, State);
@@ -64,12 +61,11 @@ serve(Req0, Path, Size, Mime, State) ->
     Base0 = #{
         <<"content-type">> => Mime,
         <<"accept-ranges">> => <<"bytes">>,
-        <<"access-control-allow-origin">> => <<"*">>,
         <<"access-control-expose-headers">> => <<"content-range, accept-ranges">>,
         <<"cache-control">> => <<"private, max-age=0, must-revalidate">>,
         <<"x-content-type-options">> => <<"nosniff">>
     },
-    Base = maps:merge(Base0, disposition(Req0)),
+    Base = maps:merge(maps:merge(Base0, http_cors:headers(Req0, <<"GET, HEAD, OPTIONS">>)), disposition(Req0)),
     case parse_range(cowboy_req:header(<<"range">>, Req0), Size) of
         full ->
             Req = cowboy_req:reply(200, Base, {sendfile, 0, Size, Path}, Req0),
