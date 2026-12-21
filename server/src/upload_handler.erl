@@ -122,7 +122,7 @@ save_file(Filename, Req1, State) ->
             ok = file:close(Io),
             case Result of
                 {ok, Size, Req2} ->
-                    case valid_content(Path, Ext) of
+                    case Size > 0 andalso valid_content(Path, Ext) of
                         true ->
                             _ = file:change_mode(Path, 8#600),
                             io:format("[UPLOAD] ~s (~p bytes)~n", [Name, Size]),
@@ -171,7 +171,7 @@ valid_content(Path, Ext) ->
                 {error, _} -> <<>>
             end,
             _ = file:close(Io),
-            content_matches(Ext, Header);
+            byte_size(Header) > 0 andalso content_matches(Ext, Header);
         {error, _} ->
             false
     end.
