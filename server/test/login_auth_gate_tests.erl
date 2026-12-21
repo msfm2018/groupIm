@@ -24,12 +24,14 @@ bounded_fifo_admission_test() ->
         end),
         wait_for_queue(Gate, 100),
         ?assertEqual(#{active => 1, queued => 1, queue_slots => 1,
-                       max_active => 1, max_queue => 1},
+                       max_active => 1, max_queue => 1,
+                       admission_reserved => 2, admission_limit => 2},
                      login_auth_gate:stats()),
         ?assertEqual(overloaded, login_auth_gate:acquire()),
         First ! release_first,
         receive {second_result, ok} -> ok after 1000 -> ?assert(false) end,
         _ = Second,
+        wait_for_reservations(0, 100),
         gen_server:stop(Gate)
     after
         restore_env(login_auth_max_concurrent, PreviousActive),
@@ -43,6 +45,14 @@ wait_for_queue(Gate, Attempts) ->
     case queue:len(maps:get(waiters, State)) of
         1 -> ok;
         _ -> timer:sleep(10), wait_for_queue(Gate, Attempts - 1)
+    end.
+
+wait_for_reservations(_Expected, 0) ->
+    ?assertEqual(_Expected, maps:get(admission_reserved, login_auth_gate:stats()));
+wait_for_reservations(Expected, Attempts) ->
+    case maps:get(admission_reserved, login_auth_gate:stats()) of
+        Expected -> ok;
+        _ -> timer:sleep(10), wait_for_reservations(Expected, Attempts - 1)
     end.
 
 restore_env(Key, undefined) -> application:unset_env(imdemo, Key);
