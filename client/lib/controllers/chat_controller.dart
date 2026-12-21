@@ -335,6 +335,17 @@ class ChatController {
         'online': true,
       });
     }
+    final updatedFriends = friends.map((friend) {
+      if (friend['user_id'] != userId) return friend;
+      return {
+        ...friend,
+        if (nick.isNotEmpty) 'nickname': nick,
+        'online': online,
+      };
+    }).toList();
+    friends
+      ..clear()
+      ..addAll(updatedFriends);
   }
 
   void _removeOnlineUser(String userId) {
