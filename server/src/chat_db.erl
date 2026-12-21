@@ -29,9 +29,11 @@
     transfer_group_ownership/3,
     is_group_member/2,
     group_history/3,
+    group_history_page/5,
     are_friends/2,
     save_message/3,
-    history/3
+    history/3,
+    history_page/5
 ]).
 
 %% Mnesia 表：
@@ -762,32 +764,28 @@ can_access_attachment(UserId, FileName)
     end;
 can_access_attachment(_, _) -> false.
 
-group_history(UserId, GroupId, Limit)
+group_history(UserId, GroupId, Limit) ->
+    case group_history_page(UserId, GroupId, Limit, undefined, undefined) of
+        {ok, Page} -> {ok, maps:get(messages, Page)};
+        Error -> Error
+    end.
+
+group_history_page(UserId, GroupId, Limit, BeforeTs, BeforeId)
         when is_binary(UserId), is_binary(GroupId),
-             is_integer(Limit), Limit > 0 ->
+             is_integer(Limit), Limit > 0, Limit =< 200 ->
     case mnesia:transaction(fun() ->
         case mnesia:read(group_members, {GroupId, UserId}, read) of
             [] -> {error, permission_denied};
             [_] ->
                 Rows = mnesia:index_read(messages, GroupId, 4),
-                Sorted = lists:sort(
-                    fun({messages, _, _, _, _, A}, {messages, _, _, _, _, B}) ->
-                        A =< B
-                    end, Rows),
-                LastRows = lists:sublist(lists:reverse(Sorted), Limit),
-                {ok, [
-                    #{from_id => From, to_id => To, message => Content,
-                      timestamp => Ts}
-                    || {messages, _Id, From, To, Content, Ts}
-                       <- lists:reverse(LastRows)
-                ]}
+                {ok, paginate_messages(Rows, Limit, BeforeTs, BeforeId)}
         end
     end) of
-        {atomic, {ok, Result}} -> {ok, Result};
+        {atomic, {ok, Page}} -> {ok, Page};
         {atomic, Error} -> Error;
         {aborted, Reason} -> {error, Reason}
     end;
-group_history(_, _, _) -> {error, invalid_arguments}.
+group_history_page(_, _, _, _, _) -> {error, invalid_arguments}.
 
 can_read_message_target(UserId, <<"grp_", _/binary>> = GroupId) ->
     mnesia:read(group_members, {GroupId, UserId}, read) =/= [];
@@ -817,6 +815,15 @@ save_message(FromId, ToId, Content)
 
 history(UserId, FriendId, Limit)
         when is_integer(Limit), Limit > 0 ->
+    case history_page(UserId, FriendId, Limit, undefined, undefined) of
+        {ok, Page} -> maps:get(messages, Page);
+        _ -> []
+    end;
+history(_, _, _) -> [].
+
+history_page(UserId, FriendId, Limit, BeforeTs, BeforeId)
+        when is_binary(UserId), is_binary(FriendId),
+             is_integer(Limit), Limit > 0, Limit =< 200 ->
     case mnesia:transaction(fun() ->
         Rows = case FriendId of
             <<"__group__">> ->
@@ -834,23 +841,41 @@ history(UserId, FriendId, Limit)
                 ],
                 lists:usort(Sent ++ Received)
         end,
-        Sorted = lists:sort(
-            fun({messages, _, _, _, _, A}, {messages, _, _, _, _, B}) ->
-                A =< B
-            end, Rows),
-        LastRows = lists:sublist(lists:reverse(Sorted), Limit),
-        [
-            #{from_id => From, to_id => To, message => Content,
-              timestamp => Ts}
-            || {messages, _Id, From, To, Content, Ts}
-               <- lists:reverse(LastRows)
-        ]
+        paginate_messages(Rows, Limit, BeforeTs, BeforeId)
     end) of
-        {atomic, Result} -> Result;
+        {atomic, Page} -> {ok, Page};
         {aborted, Reason} ->
             io:format("[DB] history error: ~p~n", [Reason]),
-            []
+            {error, Reason}
     end;
+history_page(_, _, _, _, _) -> {error, invalid_arguments}.
 
-history(_, _, _) ->
-    [].
+%% Stable keyset pagination: timestamp alone is not unique, so message ID
+%% participates in ordering and in the exclusive "older than" boundary.
+paginate_messages(Rows, Limit, BeforeTs, BeforeId) ->
+    Sorted = lists:sort(
+        fun({messages, IdA, _, _, _, TsA},
+            {messages, IdB, _, _, _, TsB}) ->
+            {TsA, IdA} =< {TsB, IdB}
+        end, Rows),
+    Eligible = case {BeforeTs, BeforeId} of
+        {Ts, Id} when is_integer(Ts), is_binary(Id) ->
+            [R || {messages, MsgId, _, _, _, MsgTs} = R <- Sorted,
+                  {MsgTs, MsgId} < {Ts, Id}];
+        {undefined, undefined} -> Sorted;
+        _ -> []
+    end,
+    HasMore = length(Eligible) > Limit,
+    PageRows = lists:sublist(lists:reverse(Eligible), Limit),
+    OrderedRows = lists:reverse(PageRows),
+    Messages = [
+        #{message_id => base64:encode(Id), from_id => From, to_id => To,
+          message => Content, timestamp => Ts}
+        || {messages, Id, From, To, Content, Ts} <- OrderedRows
+    ],
+    NextCursor = case {HasMore, OrderedRows} of
+        {true, [{messages, FirstId, _, _, _, FirstTs} | _]} ->
+            #{timestamp => FirstTs, message_id => base64:encode(FirstId)};
+        _ -> null
+    end,
+    #{messages => Messages, has_more => HasMore, next_cursor => NextCursor}.
