@@ -37,7 +37,8 @@ class ChatController {
   bool _starting = false;
   bool _stopRequested = false;
 
-  // 在线用户列表（所有已登录用户，可直接私聊）
+  // 好友通讯录（包含离线好友）；在线用户仅作为状态缓存，不直接展示为联系人。
+  final friends = <Map<String, dynamic>>[].obsList;
   final onlineUsers = <Map<String, dynamic>>[].obsList;
   final pendingRequests = <Map<String, dynamic>>[].obsList;
   final privateGroups = <Map<String, dynamic>>[].obsList;
@@ -166,6 +167,7 @@ class ChatController {
 
   void requestOnlineList() {
     if (!connected.value) return;
+    _ws?.sendJson({'type': 'friend_list'});
     _ws?.sendJson({'type': 'online_list'});
     requestFriendRequests();
     requestPrivateGroups();
@@ -337,6 +339,10 @@ class ChatController {
 
   void _removeOnlineUser(String userId) {
     onlineUsers.removeWhere((u) => u['user_id'] == userId);
+    for (final friend in friends) {
+      if (friend['user_id'] == userId) friend['online'] = false;
+    }
+    friends.refresh();
   }
 
   void _incUnread(String fromId) {
@@ -411,19 +417,34 @@ class ChatController {
           break;
 
         case 'online_list':
-        case 'friend_list': // 兼容
-          onlineUsers.clear();
-          final list = (data['users'] ?? data['friends']) as List? ?? [];
-          for (final item in list) {
-            final m = Map<String, dynamic>.from(item as Map);
-            final id = m['user_id']?.toString() ?? '';
-            if (id.isNotEmpty && id != username.value) {
-              onlineUsers.add(m);
-            }
-          }
+        case 'friend_list':
+          friends
+            ..clear()
+            ..addAll((data['friends'] as List? ?? [])
+                .map((item) => Map<String, dynamic>.from(item as Map))
+                .where((friend) =>
+                    (friend['user_id']?.toString() ?? '').isNotEmpty &&
+                    friend['user_id']?.toString() != username.value));
+          onlineUsers
+            ..clear()
+            ..addAll(friends.where((friend) => friend['online'] == true));
           if (selectedFriend.value.isEmpty) {
             selectGroup();
           }
+          break;
+
+        case 'online_list':
+          // 在线状态缓存仅服务于好友状态更新；界面联系人以 friend_list 为准。
+          onlineUsers
+            ..clear()
+            ..addAll((data['users'] as List? ?? [])
+                .map((item) => Map<String, dynamic>.from(item as Map)));
+          for (final friend in friends) {
+            friend['online'] = onlineUsers.any(
+              (online) => online['user_id'] == friend['user_id'],
+            );
+          }
+          friends.refresh();
           break;
 
         case 'friend_requests':
@@ -957,6 +978,7 @@ class ChatController {
     loggedIn.value = false;
     token.value = '';
     onlineUsers.clear();
+    friends.clear();
     pendingRequests.clear();
     privateGroups.clear();
     groupInvites.clear();
