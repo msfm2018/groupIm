@@ -4,7 +4,7 @@
 
 http_register_login_logout_test_() ->
     {timeout, 30, {setup, fun setup/0, fun cleanup/1,
-                   fun http_register_login_logout/1}}.
+                   fun(State) -> fun() -> http_register_login_logout(State) end end}}.
 
 setup() ->
     PreviousMnesiaDir = application:get_env(mnesia, dir),
