@@ -378,13 +378,20 @@ public_group_single_copy_selective_ack_case() ->
         chat_db:register(<<"puboffline">>, <<"secret123">>, <<"Public Offline">>),
     OwnerDevice = <<"public-owner-device">>,
     ReaderDevice = <<"public-reader-device">>,
+    ReaderDevice2 = <<"public-reader-device-2">>,
     ?assertEqual(ok, chat_db:register_device(<<"pubowner">>, OwnerDevice)),
     ?assertEqual(ok, chat_db:register_device(<<"pubreader">>, ReaderDevice)),
+    ?assertEqual(ok, chat_db:register_device(<<"pubreader">>, ReaderDevice2)),
     {ok, _Ts1, Id1, Seq1} = chat_db:save_group_message(
         <<"pubowner">>, OwnerDevice, <<"__group__">>, <<"public one">>),
     {ok, _Ts2, Id2, Seq2} = chat_db:save_group_message(
         <<"pubowner">>, OwnerDevice, <<"__group__">>, <<"public two">>),
     ?assertEqual(Seq1 + 1, Seq2),
+    %% Each device has an independent cursor for the same account.
+    {ok, Device2Initial} = chat_db:pending_public_group_deliveries(
+        <<"pubreader">>, ReaderDevice2, 20, undefined),
+    ?assertEqual([Id1, Id2],
+        [maps:get(message_id, M) || M <- Device2Initial]),
     %% A device can ACK a later message first without advancing past the gap.
     ?assertEqual(ok, chat_db:ack_public_group_delivery(
         <<"pubreader">>, ReaderDevice, Seq2, base64:decode(Id2))),
@@ -395,6 +402,20 @@ public_group_single_copy_selective_ack_case() ->
         <<"pubreader">>, ReaderDevice, Seq1, base64:decode(Id1))),
     ?assertEqual({ok, []}, chat_db:pending_public_group_deliveries(
         <<"pubreader">>, ReaderDevice, 20, undefined)),
+    %% ACKs on the first device must not move the second device's cursor.
+    {ok, Device2StillPending} = chat_db:pending_public_group_deliveries(
+        <<"pubreader">>, ReaderDevice2, 20, undefined),
+    ?assertEqual([Id1, Id2],
+        [maps:get(message_id, M) || M <- Device2StillPending]),
+    ?assertEqual(ok, chat_db:ack_public_group_delivery(
+        <<"pubreader">>, ReaderDevice2, Seq2, base64:decode(Id2))),
+    {ok, Device2Gap} = chat_db:pending_public_group_deliveries(
+        <<"pubreader">>, ReaderDevice2, 20, undefined),
+    ?assertEqual([Id1], [maps:get(message_id, M) || M <- Device2Gap]),
+    ?assertEqual(ok, chat_db:ack_public_group_delivery(
+        <<"pubreader">>, ReaderDevice2, Seq1, base64:decode(Id1))),
+    ?assertEqual({ok, []}, chat_db:pending_public_group_deliveries(
+        <<"pubreader">>, ReaderDevice2, 20, undefined)),
     %% Older clients omit delivery_seq; the indexed message-id fallback ACKs it.
     {ok, _TsLegacyAck, LegacyAckId, _SeqLegacyAck} = chat_db:save_group_message(
         <<"pubowner">>, OwnerDevice, <<"__group__">>, <<"legacy client ack">>),
@@ -402,6 +423,14 @@ public_group_single_copy_selective_ack_case() ->
         <<"pubreader">>, ReaderDevice, base64:decode(LegacyAckId))),
     ?assertEqual({ok, []}, chat_db:pending_public_group_deliveries(
         <<"pubreader">>, ReaderDevice, 20, undefined)),
+    {ok, Device2LegacyPending} = chat_db:pending_public_group_deliveries(
+        <<"pubreader">>, ReaderDevice2, 20, undefined),
+    ?assertEqual([LegacyAckId],
+        [maps:get(message_id, M) || M <- Device2LegacyPending]),
+    ?assertEqual(ok, chat_db:ack_public_group_delivery_by_id(
+        <<"pubreader">>, ReaderDevice2, base64:decode(LegacyAckId))),
+    ?assertEqual({ok, []}, chat_db:pending_public_group_deliveries(
+        <<"pubreader">>, ReaderDevice2, 20, undefined)),
     %% The first device of a user who was offline since account creation
     %% inherits the account-level cursor and receives messages sent meanwhile.
     OfflineDevice = <<"public-offline-device">>,
