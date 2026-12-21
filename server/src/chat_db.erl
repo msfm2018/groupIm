@@ -168,11 +168,13 @@ migrate_upload_reservation_schema() ->
 
 legacy_attachment_names() ->
     try
-        Names = mnesia:dirty_foldl(
-            fun({message_attachments, _Key, FileName, _MessageId}, Acc) ->
-                sets:add_element(FileName, Acc)
-            end, sets:new(), message_attachments),
-        {ok, sets:to_list(Names)}
+        Rows = mnesia:dirty_match_object(
+            {message_attachments, '_', '_', '_'}),
+        Names = lists:usort([
+            FileName ||
+                {message_attachments, _Key, FileName, _MessageId} <- Rows
+        ]),
+        {ok, Names}
     catch
         Class:Reason -> {error, {Class, Reason}}
     end.
