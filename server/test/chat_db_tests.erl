@@ -213,7 +213,12 @@ cursor_pagination_is_stable_case() ->
         fun(N) ->
             Id = <<0:120, N:8>>,
             mnesia:dirty_write({messages, Id, <<"pagealice">>, <<"pagebob">>,
-                                integer_to_binary(N), Ts})
+                                integer_to_binary(N), Ts}),
+            mnesia:dirty_write({
+                message_timeline,
+                {{direct, <<"pagealice">>, <<"pagebob">>}, Ts, Id},
+                Id
+            })
         end, lists:seq(1, 5)),
     {ok, First} = chat_db:history_page(
         <<"pagealice">>, <<"pagebob">>, 2, undefined, undefined),
@@ -253,9 +258,15 @@ history_page_performance_smoke_case() ->
     lists:foreach(
         fun(N) ->
             Id = <<N:128>>,
+            Timestamp = 1800000000000 + N,
             mnesia:dirty_write({
                 messages, Id, <<"benchuser">>, <<"benchpeer">>,
-                <<"benchmark-message">>, 1800000000000 + N
+                <<"benchmark-message">>, Timestamp
+            }),
+            mnesia:dirty_write({
+                message_timeline,
+                {{direct, <<"benchpeer">>, <<"benchuser">>}, Timestamp, Id},
+                Id
             })
         end, lists:seq(1, Count)),
     {Micros, {ok, Page}} = timer:tc(fun() ->
@@ -269,6 +280,7 @@ history_page_performance_smoke_case() ->
         [Count, Micros / 1000]).
 
 secondary_indexes_exist_case() ->
+    ?assertEqual(ordered_set, mnesia:table_info(message_timeline, type)),
     MessageIndexes = mnesia:table_info(messages, index),
     FriendIndexes = mnesia:table_info(friends, index),
     GroupMemberIndexes = mnesia:table_info(group_members, index),
