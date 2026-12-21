@@ -362,7 +362,7 @@ class ChatController {
     if (existing != null) return existing;
     final service = WebRtcCallService(
       onChanged: () {
-        final state = service.connectionState.toLowerCase();
+        final state = _callService?.connectionState.toLowerCase() ?? '';
         if (state.contains('connected')) {
           callState.value = 'connected';
           callStatus.value = '点对点通话已连接';
