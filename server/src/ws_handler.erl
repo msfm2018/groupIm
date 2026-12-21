@@ -494,7 +494,7 @@ handle_msg(
         false ->
             send_error(<<"只能呼叫已添加的好友">>, State);
         true ->
-            case call_registry:invite(CallerId, CalleeId, CallId, Media) of
+            case call_registry:invite(CallerId, self(), CalleeId, CallId, Media) of
                 ok ->
                     send_json(#{<<"type">> => <<"call_invite_sent">>,
                                 <<"call_id">> => CallId,
@@ -511,7 +511,7 @@ handle_msg(
 handle_msg(#{<<"type">> := <<"call_accept">>,
              <<"call_id">> := CallId}, State) when is_binary(CallId) ->
     UserId = maps:get(user_id, State),
-    case call_registry:accept(UserId, CallId) of
+    case call_registry:accept(UserId, self(), CallId) of
         {ok, CallerId} ->
             send_json(#{<<"type">> => <<"call_accept_ok">>,
                         <<"call_id">> => CallId,
@@ -523,7 +523,7 @@ handle_msg(#{<<"type">> := <<"call_accept">>,
 handle_msg(#{<<"type">> := <<"call_reject">>,
              <<"call_id">> := CallId}, State) when is_binary(CallId) ->
     UserId = maps:get(user_id, State),
-    case call_registry:reject(UserId, CallId) of
+    case call_registry:reject(UserId, self(), CallId) of
         {ok, _CallerId} ->
             send_json(#{<<"type">> => <<"call_reject_ok">>,
                         <<"call_id">> => CallId}, State);
@@ -537,7 +537,7 @@ handle_msg(#{<<"type">> := <<"call_signal">>,
              <<"payload">> := Payload}, State)
         when is_binary(CallId), is_binary(SignalType), is_map(Payload) ->
     UserId = maps:get(user_id, State),
-    case call_registry:relay(UserId, CallId, SignalType, Payload) of
+    case call_registry:relay(UserId, self(), CallId, SignalType, Payload) of
         ok ->
             send_json(#{<<"type">> => <<"call_signal_sent">>,
                         <<"call_id">> => CallId,
@@ -549,7 +549,7 @@ handle_msg(#{<<"type">> := <<"call_signal">>,
 handle_msg(#{<<"type">> := <<"call_hangup">>,
              <<"call_id">> := CallId}, State) when is_binary(CallId) ->
     UserId = maps:get(user_id, State),
-    case call_registry:hangup(UserId, CallId) of
+    case call_registry:hangup(UserId, self(), CallId) of
         {ok, _PeerId} ->
             send_json(#{<<"type">> => <<"call_hangup_ok">>,
                         <<"call_id">> => CallId}, State);
@@ -963,13 +963,10 @@ public_group_delivery_reply([Message | Rest], UserId, DeviceId, State) ->
 terminate(Reason, _Req, State) ->
     case State of
         #{authenticated := true, user_id := UserId} ->
+            %% Call state is bound to the exact WebSocket session, so closing
+            %% one device cannot leave a dangling peer connection.
+            _ = call_registry:session_disconnected(UserId, self()),
             chat_registry:unregister(UserId),
-            %% A user may have several active devices. End the call only
-            %% after the final authenticated session has gone offline.
-            case chat_registry:is_online(UserId) of
-                false -> _ = call_registry:user_disconnected(UserId);
-                true -> ok
-            end,
             io:format(
                 "[WS] 用户下线: ~s, Reason=~p~n",
                 [UserId, Reason]
