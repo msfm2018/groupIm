@@ -22,8 +22,12 @@ handle_cast(_Message, State) ->
 handle_info(cleanup_uploads, State) ->
     ReservationTTL = positive_env(upload_reservation_ttl_ms, 3600000),
     OrphanTTL = positive_env(upload_orphan_ttl_ms, 86400000),
-    _ = catch upload_handler:cleanup_stale_uploads(ReservationTTL),
-    _ = catch upload_handler:cleanup_orphan_uploads(OrphanTTL),
+    _ = try upload_handler:cleanup_stale_uploads(ReservationTTL)
+        catch _:_ -> ok
+        end,
+    _ = try upload_handler:cleanup_orphan_uploads(OrphanTTL)
+        catch _:_ -> ok
+        end,
     Interval = maps:get(interval, State),
     Timer = erlang:send_after(Interval, self(), cleanup_uploads),
     {noreply, State#{timer := Timer}};
