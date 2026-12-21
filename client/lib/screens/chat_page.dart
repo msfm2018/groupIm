@@ -250,7 +250,8 @@ class _ChatPageState extends State<ChatPage> {
       if (id == groupPeerId) {
         title = '公共群聊';
       } else {
-        for (final group in chat.privateGroups.value) {
+        for (var i = 0; i < chat.privateGroups.length; i++) {
+          final group = chat.privateGroups[i];
           if (group['group_id'] == id) {
             title = (group['name'] ?? id).toString();
             isGroup = true;
@@ -258,7 +259,8 @@ class _ChatPageState extends State<ChatPage> {
           }
         }
         if (title == id) {
-          for (final user in chat.onlineUsers.value) {
+          for (var i = 0; i < chat.onlineUsers.length; i++) {
+            final user = chat.onlineUsers[i];
             if (user['user_id'] == id) {
               title = (user['nickname'] ?? id).toString();
               break;
