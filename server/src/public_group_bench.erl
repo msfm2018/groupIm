@@ -55,7 +55,8 @@ prepare_writer_devices(Count) ->
         begin
             UserId = <<"pg_writer_", (integer_to_binary(Index))/binary>>,
             DeviceId = <<"pg-writer-device-", (integer_to_binary(Index))/binary>>,
-            register_benchmark_device(UserId, DeviceId),
+            register_benchmark_account(UserId),
+            ok = chat_db:register_device(UserId, DeviceId),
             {UserId, DeviceId}
         end
         || Index <- lists:seq(1, Count)
@@ -67,17 +68,18 @@ prepare_reader_devices(Count) ->
             UserId = <<"pg_reader_", (integer_to_binary(Index))/binary>>,
             DeviceA = <<"pg-reader-device-a-", (integer_to_binary(Index))/binary>>,
             DeviceB = <<"pg-reader-device-b-", (integer_to_binary(Index))/binary>>,
-            register_benchmark_device(UserId, DeviceA),
-            register_benchmark_device(UserId, DeviceB),
+            register_benchmark_account(UserId),
+            ok = chat_db:register_device(UserId, DeviceA),
+            ok = chat_db:register_device(UserId, DeviceB),
             [{UserId, DeviceA}, {UserId, DeviceB}]
         end
         || Index <- lists:seq(1, Count)
     ]).
 
-register_benchmark_device(UserId, DeviceId) ->
+register_benchmark_account(UserId) ->
     {ok, UserId, _Nickname} =
         chat_db:register(UserId, <<"benchmark-secret-123">>, <<"Benchmark">>),
-    ok = chat_db:register_device(UserId, DeviceId).
+    ok.
 
 run_writers(Count, WriterDevices) ->
     WorkerCount = length(WriterDevices),
