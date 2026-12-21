@@ -59,6 +59,7 @@ class ChatController {
   final callMedia = 'audio'.obs;
   final callStatus = ''.obs;
   String? _activeCallId;
+  Timer? _callDisconnectTimer;
   WebRtcCallService? _callService;
   final callMicrophoneEnabled = true.obs;
   final callCameraEnabled = true.obs;
@@ -379,14 +380,27 @@ class ChatController {
       onChanged: () {
         final state = _callService?.connectionState.toLowerCase() ?? '';
         if (state.contains('connected')) {
+          _callDisconnectTimer?.cancel();
+          _callDisconnectTimer = null;
           callState.value = 'connected';
           callStatus.value = '点对点通话已连接';
-        } else if (state.contains('failed') ||
-            state.contains('disconnected') ||
-            state.contains('closed')) {
-          status.value = '点对点媒体连接中断';
-          callStatus.value = '点对点媒体连接中断';
+        } else if (state.contains('failed') || state.contains('closed')) {
+          _callDisconnectTimer?.cancel();
+          _callDisconnectTimer = null;
+          status.value = '点对点媒体连接失败';
           hangupCall();
+        } else if (state.contains('disconnected')) {
+          // ICE/peer connectivity can recover briefly after Wi-Fi or mobile
+          // network handoffs. Give it a short grace period before hanging up.
+          callStatus.value = '网络暂时中断，正在尝试恢复…';
+          _callDisconnectTimer ??= Timer(const Duration(seconds: 8), () {
+            final latest = _callService?.connectionState.toLowerCase() ?? '';
+            if (latest.contains('disconnected') &&
+                callState.value != 'idle') {
+              status.value = '网络中断，通话已结束';
+              hangupCall();
+            }
+          });
         } else if (callState.value == 'connecting') {
           callStatus.value = '通话媒体连接中…';
         }
@@ -445,6 +459,8 @@ class ChatController {
   }
 
   Future<void> _finishCall() async {
+    _callDisconnectTimer?.cancel();
+    _callDisconnectTimer = null;
     final service = _callService;
     _callService = null;
     if (service != null) {
