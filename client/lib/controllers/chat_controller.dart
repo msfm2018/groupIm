@@ -621,6 +621,13 @@ class ChatController {
           callStatus.value = '正在连接…';
           break;
 
+        case 'call_taken':
+          if (data['call_id']?.toString() == _activeCallId) {
+            callStatus.value = '此账号已在另一台设备接听';
+            unawaited(_finishCall());
+          }
+          break;
+
         case 'call_signal':
           unawaited(_handleCallSignal(data));
           break;
