@@ -120,6 +120,9 @@ handle_msg(
             %% 没有指定接收者：公共群聊
             send_group_message(Content, State);
 
+        <<"grp_", _/binary>> = GroupId ->
+            send_private_group_message(GroupId, Content, State);
+
         ToId when is_binary(ToId), byte_size(ToId) > 0 ->
             %% 指定接收者：私人单聊
             send_direct_message(ToId, Content, State);
@@ -139,6 +142,10 @@ handle_msg(
     case maps:get(<<"room">>, Data, undefined) of
         <<"group">> ->
             send_history(?GROUP_ID, <<"group">>, State);
+
+        <<"private_group">> ->
+            GroupId = maps:get(<<"group_id">>, Data, <<>>),
+            send_private_group_history(GroupId, State);
 
         _ ->
             FriendId = maps:get(<<"friend_id">>, Data, undefined),
@@ -220,6 +227,122 @@ handle_msg(
         ok -> send_json(#{<<"type">> => <<"friend_rejected">>,
                           <<"user_id">> => FromId}, State);
         _ -> send_error(<<"好友申请不存在或已处理">>, State)
+    end;
+
+%% ============================================================
+%% Private group lifecycle and role management
+%% ============================================================
+
+handle_msg(#{<<"type">> := <<"group_create">>, <<"name">> := Name}, State)
+        when is_binary(Name) ->
+    UserId = maps:get(user_id, State),
+    case chat_db:create_group(UserId, Name) of
+        {ok, GroupId} ->
+            send_json(#{<<"type">> => <<"group_created">>,
+                        <<"group_id">> => GroupId, <<"name">> => Name}, State);
+        {error, user_not_found} -> send_error(<<"用户不存在">>, State);
+        _ -> send_error(<<"群名称无效或创建失败">>, State)
+    end;
+
+handle_msg(#{<<"type">> := <<"group_list">>}, State) ->
+    Groups = [
+        #{<<"group_id">> => maps:get(group_id, G),
+          <<"name">> => maps:get(name, G),
+          <<"owner_id">> => maps:get(owner_id, G)}
+        || G <- chat_db:list_groups(maps:get(user_id, State))
+    ],
+    send_json(#{<<"type">> => <<"group_list">>, <<"groups">> => Groups}, State);
+
+handle_msg(#{<<"type">> := <<"group_invite_list">>}, State) ->
+    Invites = [
+        #{<<"group_id">> => maps:get(group_id, I),
+          <<"name">> => maps:get(name, I),
+          <<"from_id">> => maps:get(from_id, I)}
+        || I <- chat_db:pending_group_invites(maps:get(user_id, State))
+    ],
+    send_json(#{<<"type">> => <<"group_invite_list">>,
+                <<"invites">> => Invites}, State);
+
+handle_msg(#{<<"type">> := <<"group_invite">>,
+             <<"group_id">> := GroupId, <<"user_id">> := TargetId}, State)
+        when is_binary(GroupId), is_binary(TargetId) ->
+    ActorId = maps:get(user_id, State),
+    case chat_db:invite_group_member(ActorId, GroupId, TargetId) of
+        ok ->
+            _ = chat_registry:send_to(TargetId, #{
+                <<"type">> => <<"group_invite_received">>,
+                <<"group_id">> => GroupId
+            }),
+            send_json(#{<<"type">> => <<"group_invited">>,
+                        <<"group_id">> => GroupId,
+                        <<"user_id">> => TargetId}, State);
+        {error, permission_denied} -> send_error(<<"只有群主或管理员可以邀请成员">>, State);
+        {error, not_group_member} -> send_error(<<"你不是该群成员">>, State);
+        {error, already_member} -> send_error(<<"对方已经是群成员">>, State);
+        {error, user_not_found} -> send_error(<<"用户不存在">>, State);
+        _ -> send_error(<<"邀请失败">>, State)
+    end;
+
+handle_msg(#{<<"type">> := <<"group_invite_accept">>,
+             <<"group_id">> := GroupId}, State)
+        when is_binary(GroupId) ->
+    case chat_db:accept_group_invite(maps:get(user_id, State), GroupId) of
+        ok ->
+            send_json(#{<<"type">> => <<"group_joined">>,
+                        <<"group_id">> => GroupId}, State);
+        _ -> send_error(<<"群邀请不存在或已处理">>, State)
+    end;
+
+handle_msg(#{<<"type">> := <<"group_members">>,
+             <<"group_id">> := GroupId}, State)
+        when is_binary(GroupId) ->
+    case chat_db:group_members(GroupId, maps:get(user_id, State)) of
+        {ok, Members} ->
+            Rows = [#{<<"user_id">> => maps:get(user_id, M),
+                      <<"nickname">> => maps:get(nickname, M),
+                      <<"role">> => atom_to_binary(maps:get(role, M), utf8)}
+                    || M <- Members],
+            send_json(#{<<"type">> => <<"group_members">>,
+                        <<"group_id">> => GroupId, <<"members">> => Rows}, State);
+        _ -> send_error(<<"无权查看群成员">>, State)
+    end;
+
+handle_msg(#{<<"type">> := <<"group_leave">>,
+             <<"group_id">> := GroupId}, State)
+        when is_binary(GroupId) ->
+    case chat_db:leave_group(maps:get(user_id, State), GroupId) of
+        ok -> send_json(#{<<"type">> => <<"group_left">>,
+                          <<"group_id">> => GroupId}, State);
+        {error, owner_must_transfer_ownership} ->
+            send_error(<<"群主需先转让群主身份或解散仅剩自己的群">>, State);
+        _ -> send_error(<<"你不是该群成员">>, State)
+    end;
+
+handle_msg(#{<<"type">> := <<"group_kick">>,
+             <<"group_id">> := GroupId, <<"user_id">> := TargetId}, State)
+        when is_binary(GroupId), is_binary(TargetId) ->
+    case chat_db:remove_group_member(maps:get(user_id, State), GroupId, TargetId) of
+        ok -> send_json(#{<<"type">> => <<"group_member_removed">>,
+                          <<"group_id">> => GroupId,
+                          <<"user_id">> => TargetId}, State);
+        {error, permission_denied} -> send_error(<<"无权移除此成员">>, State);
+        {error, cannot_remove_owner} -> send_error(<<"不能移除群主">>, State);
+        _ -> send_error(<<"成员移除失败">>, State)
+    end;
+
+handle_msg(#{<<"type">> := <<"group_set_role">>,
+             <<"group_id">> := GroupId, <<"user_id">> := TargetId,
+             <<"role">> := RoleBin}, State)
+        when is_binary(GroupId), is_binary(TargetId),
+             (RoleBin =:= <<"admin">> orelse RoleBin =:= <<"member">>) ->
+    Role = case RoleBin of <<"admin">> -> admin; _ -> member end,
+    case chat_db:set_group_role(maps:get(user_id, State),
+                                GroupId, TargetId, Role) of
+        ok -> send_json(#{<<"type">> => <<"group_role_updated">>,
+                          <<"group_id">> => GroupId,
+                          <<"user_id">> => TargetId,
+                          <<"role">> => RoleBin}, State);
+        _ -> send_error(<<"只有群主可以调整成员角色">>, State)
     end;
 
 %% ============================================================
