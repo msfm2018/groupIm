@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:rxflare/rxflare.dart';
 import 'package:rxws/rxws.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:record/record.dart'
     show AudioRecorder, RecordConfig, AudioEncoder;
 
@@ -53,6 +55,7 @@ class ChatController {
   final unread = <String, int>{}.obs;
 
   WsClient? _ws;
+  String? _deviceId;
 
   StreamSubscription? _messageSub;
   StreamSubscription? _openSub;
@@ -110,9 +113,14 @@ class ChatController {
 
       _messageSub = client.onMessage.listen(_onMessage);
 
-      _openSub = client.onOpen.listen((_) {
+      _openSub = client.onOpen.listen((_) async {
         status.value = 'WebSocket 已连接，正在认证...';
-        client.sendJson({'type': 'auth', 'token': token.value});
+        final deviceId = await _getOrCreateDeviceId();
+        client.sendJson({
+          'type': 'auth',
+          'token': token.value,
+          'device_id': deviceId,
+        });
       });
 
       _closeSub = client.onClose.listen((_) {
@@ -134,6 +142,26 @@ class ChatController {
       connected.value = false;
       status.value = 'WebSocket 连接失败：$e';
     }
+  }
+
+  Future<String> _getOrCreateDeviceId() async {
+    final cached = _deviceId;
+    if (cached != null && cached.isNotEmpty) return cached;
+
+    final preferences = await SharedPreferences.getInstance();
+    const key = 'groupim.device_id';
+    final stored = preferences.getString(key);
+    if (stored != null && stored.length >= 16) {
+      _deviceId = stored;
+      return stored;
+    }
+
+    final random = Random.secure();
+    final bytes = List<int>.generate(24, (_) => random.nextInt(256));
+    final generated = base64UrlEncode(bytes).replaceAll('=', '');
+    await preferences.setString(key, generated);
+    _deviceId = generated;
+    return generated;
   }
 
   void requestOnlineList() {
