@@ -18,6 +18,7 @@ chat_db_test_() ->
              ?_test(friend_request_lifecycle_case()),
              ?_test(upload_content_validation_case()),
              ?_test(private_group_authorization_case()),
+             ?_test(durable_group_delivery_device_ack_case()),
              ?_test(cursor_pagination_is_stable_case()),
              ?_test(message_timeline_backfill_case()),
              ?_test(attachment_index_backfill_case()),
@@ -290,6 +291,55 @@ private_group_authorization_case() ->
     ?assertEqual(ok, chat_db:leave_group(<<"owner1">>, GroupId2)),
     ?assertNot(chat_db:is_group_member(<<"owner1">>, GroupId2)),
     ?assert(chat_db:is_group_member(<<"admin1">>, GroupId2)).
+
+durable_group_delivery_device_ack_case() ->
+    {ok, <<"gowner">>, _} =
+        chat_db:register(<<"gowner">>, <<"secret123">>, <<"Owner">>),
+    {ok, <<"gmember">>, _} =
+        chat_db:register(<<"gmember">>, <<"secret123">>, <<"Member">>),
+    {ok, <<"goutsider">>, _} =
+        chat_db:register(<<"goutsider">>, <<"secret123">>, <<"Outsider">>),
+    OwnerDevice = <<"owner-device-123456">>,
+    DeviceA = <<"member-device-a-123">>,
+    DeviceB = <<"member-device-b-123">>,
+    ?assertEqual(ok, chat_db:register_device(<<"gowner">>, OwnerDevice)),
+    ?assertEqual(ok, chat_db:register_device(<<"gmember">>, DeviceA)),
+    ?assertEqual(ok, chat_db:register_device(<<"gmember">>, DeviceB)),
+    {ok, GroupId} = chat_db:create_group(<<"gowner">>, <<"Offline Group">>),
+    ?assertEqual(ok, chat_db:invite_group_member(<<"gowner">>, GroupId, <<"gmember">>)),
+    ?assertEqual(ok, chat_db:accept_group_invite(<<"gmember">>, GroupId)),
+    {ok, _Timestamp, EncodedId} = chat_db:save_group_message(
+        <<"gowner">>, OwnerDevice, GroupId, <<"private offline message">>),
+    MessageId = base64:decode(EncodedId),
+    {ok, [PendingA]} = chat_db:pending_group_deliveries(
+        <<"gmember">>, DeviceA, 20, undefined, undefined),
+    {ok, [PendingB]} = chat_db:pending_group_deliveries(
+        <<"gmember">>, DeviceB, 20, undefined, undefined),
+    ?assertEqual(EncodedId, maps:get(message_id, PendingA)),
+    ?assertEqual(<<"private_group">>, maps:get(room, PendingA)),
+    ?assertEqual(EncodedId, maps:get(message_id, PendingB)),
+    ?assertEqual(ok, chat_db:ack_group_delivery(<<"gmember">>, DeviceA, MessageId)),
+    ?assertEqual({ok, []}, chat_db:pending_group_deliveries(
+        <<"gmember">>, DeviceA, 20, undefined, undefined)),
+    {ok, [_StillPendingB]} = chat_db:pending_group_deliveries(
+        <<"gmember">>, DeviceB, 20, undefined, undefined),
+    %% Removing the member purges every device's queued private-group messages.
+    ?assertEqual(ok, chat_db:remove_group_member(<<"gowner">>, GroupId, <<"gmember">>)),
+    ?assertEqual({ok, []}, chat_db:pending_group_deliveries(
+        <<"gmember">>, DeviceB, 20, undefined, undefined)),
+    ?assertMatch({error, _}, chat_db:save_group_message(
+        <<"gmember">>, DeviceB, GroupId, <<"not allowed">>)),
+    %% Public-lobby messages are queued for registered users as well.
+    {ok, _PublicTs, PublicId} = chat_db:save_group_message(
+        <<"gowner">>, OwnerDevice, <<"__group__">>, <<"public offline message">>),
+    {ok, [PublicPending]} = chat_db:pending_group_deliveries(
+        <<"goutsider">>, <<"legacy_device">>, 20, undefined, undefined),
+    ?assertEqual(PublicId, maps:get(message_id, PublicPending)),
+    ?assertEqual(<<"group">>, maps:get(room, PublicPending)),
+    ?assertEqual(ok, chat_db:ack_group_delivery(
+        <<"goutsider">>, <<"legacy_device">>, base64:decode(PublicId))),
+    ?assertEqual({ok, []}, chat_db:pending_group_deliveries(
+        <<"goutsider">>, <<"legacy_device">>, 20, undefined, undefined)).
 
 cursor_pagination_is_stable_case() ->
     {ok, <<"pagealice">>, _} =
