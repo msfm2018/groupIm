@@ -150,6 +150,21 @@ http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
                 filename:join(UploadDir, binary_to_list(FileName))),
             SavedBytes
         end),
+    InvalidMultipartBody = <<
+        "--", Boundary/binary, "\r\n",
+        "Content-Disposition: form-data; name=\"file\"; filename=\"invalid.jpg\"\r\n",
+        "Content-Type: image/jpeg\r\n\r\n",
+        "not-a-jpeg",
+        "\r\n--", Boundary/binary, "--\r\n"
+    >>,
+    {ok, {{_, 415, _}, _, _}} =
+        httpc:request(post,
+            {url(Port, "/upload"),
+             [{"authorization", "Bearer " ++ binary_to_list(Token)}],
+             MultipartType, InvalidMultipartBody},
+            [{timeout, 5000}], [{body_format, binary}]),
+    {ok, StoredFiles} = file:list_dir(UploadDir),
+    ?assertEqual([binary_to_list(FileName)], StoredFiles),
     FileUrl = url(Port, binary_to_list(UploadUrl)),
     {ok, {{_, 404, _}, _, _}} =
         httpc:request(get, {FileUrl, []}, [{timeout, 5000}], [{body_format, binary}]),
@@ -159,6 +174,10 @@ http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
         chat_db:register(RecipientUsername, Password, <<"Upload Recipient">>),
     {ok, _OtherUserId, _OtherNickname, RecipientToken} =
         chat_db:login(RecipientUsername, Password),
+    {ok, <<"uploadoutsider">>, _} =
+        chat_db:register(<<"uploadoutsider">>, Password, <<"Upload Outsider">>),
+    {ok, _OutsiderId, _OutsiderNickname, OutsiderToken} =
+        chat_db:login(<<"uploadoutsider">>, Password),
     ?assertEqual(ok, chat_db:add_friend(Username, RecipientUsername)),
     {ok, _} = chat_db:save_message(
         Username, RecipientUsername, <<"[img]/files/", FileName/binary>>),
@@ -167,6 +186,10 @@ http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
         httpc:request(get, {FileUrl, AuthHeaders},
             [{timeout, 5000}], [{body_format, binary}]),
     ?assertEqual(FileBytes, DownloadBytes),
+    OutsiderHeaders = [{"authorization", "Bearer " ++ binary_to_list(OutsiderToken)}],
+    {ok, {{_, 404, _}, _, _}} =
+        httpc:request(get, {FileUrl, OutsiderHeaders},
+            [{timeout, 5000}], [{body_format, binary}]),
     {ok, {{_, 200, _}, _, _}} =
         httpc:request(head, {FileUrl, AuthHeaders},
             [{timeout, 5000}], [{body_format, binary}]),
