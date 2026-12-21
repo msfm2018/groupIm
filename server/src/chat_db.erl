@@ -102,15 +102,16 @@ create_tables() ->
     ],
     lists:foreach(fun create_table/1, Tables),
     create_message_timeline_table(),
+    create_group_delivery_timeline_table(),
     case mnesia:wait_for_tables(
         [users, tokens, friends, friend_requests, groups, group_members,
          group_invites, messages, message_attachments, message_deliveries, user_devices, message_deliveries_v2, group_message_deliveries,
-         schema_migrations,
-         message_timeline], 30000) of
+         schema_migrations, message_timeline, group_delivery_timeline], 30000) of
         ok ->
             ensure_indexes(),
             backfill_message_timeline(),
             backfill_message_attachments(),
+            backfill_group_delivery_timeline(),
             maybe_seed(),
             ok;
         {timeout, BadTables} ->
@@ -132,6 +133,62 @@ create_message_timeline_table() ->
         {aborted, Reason} ->
             erlang:error({create_table_failed, message_timeline, Reason})
     end.
+
+%% Ordered per-device index for bounded group-delivery pagination.
+%% Key order is {UserId, DeviceId, CreatedAt, MessageId}.
+create_group_delivery_timeline_table() ->
+    case mnesia:create_table(group_delivery_timeline, [
+        {attributes, [key, delivery_key]},
+        {type, ordered_set},
+        {disc_copies, [node()]}
+    ]) of
+        {atomic, ok} -> ok;
+        {aborted, {already_exists, group_delivery_timeline}} -> ok;
+        {aborted, Reason} ->
+            erlang:error({create_table_failed, group_delivery_timeline, Reason})
+    end.
+
+group_delivery_timeline_key(
+        {group_message_deliveries, DeliveryKey, UserId, DeviceId,
+         MessageId, _Room, _ConversationId, CreatedAt}) ->
+    {UserId, DeviceId, CreatedAt, MessageId}.
+
+write_group_delivery_timeline(Row) ->
+    {group_message_deliveries, DeliveryKey, _UserId, _DeviceId,
+     _MessageId, _Room, _ConversationId, _CreatedAt} = Row,
+    mnesia:write({group_delivery_timeline,
+                  group_delivery_timeline_key(Row), DeliveryKey}).
+
+delete_group_delivery(Row) ->
+    {group_message_deliveries, DeliveryKey, _UserId, _DeviceId,
+     _MessageId, _Room, _ConversationId, _CreatedAt} = Row,
+    mnesia:delete({group_message_deliveries, DeliveryKey}),
+    mnesia:delete({group_delivery_timeline, group_delivery_timeline_key(Row)}).
+
+%% One-time, restart-safe backfill for the ordered delivery index.
+backfill_group_delivery_timeline() ->
+    case mnesia:dirty_read(schema_migrations, group_delivery_timeline_v1) of
+        [_] -> ok;
+        [] ->
+            backfill_group_delivery_rows(mnesia:dirty_first(group_message_deliveries)),
+            mnesia:dirty_write({
+                schema_migrations, group_delivery_timeline_v1,
+                erlang:system_time(millisecond)
+            }),
+            ok
+    end.
+
+backfill_group_delivery_rows('$end_of_table') ->
+    ok;
+backfill_group_delivery_rows(Key) ->
+    case mnesia:dirty_read(group_message_deliveries, Key) of
+        [Row] ->
+            mnesia:dirty_write({
+                group_delivery_timeline, group_delivery_timeline_key(Row), Key
+            });
+        [] -> ok
+    end,
+    backfill_group_delivery_rows(mnesia:dirty_next(group_message_deliveries, Key)).
 
 %% One-time, restart-safe migration for messages written before the timeline
 %% table existed. Dirty writes are idempotent; the marker is written last.
@@ -775,9 +832,9 @@ is_group_member(_, _) -> false.
 delete_group_deliveries(UserId, GroupId) ->
     Rows = mnesia:index_read(group_message_deliveries, UserId, 3),
     lists:foreach(
-        fun({group_message_deliveries, Key, UserId, _Device, _MessageId,
-             <<"private_group">>, GroupId, _Created}) ->
-                mnesia:delete({group_message_deliveries, Key});
+        fun(Row = {group_message_deliveries, _Key, UserId, _Device, _MessageId,
+                   <<"private_group">>, GroupId, _Created}) ->
+                delete_group_delivery(Row);
            (_) -> ok
         end, Rows),
     ok.
@@ -1045,9 +1102,11 @@ save_group_message(FromId, FromDeviceId, GroupId, Content)
                             true -> ok;
                             false ->
                                 Key = {RecipientId, DeviceId, Id},
-                                mnesia:write({group_message_deliveries, Key,
-                                              RecipientId, DeviceId, Id, Room,
-                                              GroupId, Timestamp})
+                                DeliveryRow = {group_message_deliveries, Key,
+                                               RecipientId, DeviceId, Id, Room,
+                                               GroupId, Timestamp},
+                                mnesia:write(DeliveryRow),
+                                write_group_delivery_timeline(DeliveryRow)
                         end
                     end, DeviceIds)
             end, lists:usort(RecipientIds)),
@@ -1066,32 +1125,11 @@ pending_group_deliveries(UserId, DeviceId, Limit, AfterTs, AfterId)
               (is_integer(AfterTs) andalso is_binary(AfterId) andalso
                byte_size(AfterId) =:= 16)) ->
     case mnesia:transaction(fun() ->
-        Rows = mnesia:index_read(group_message_deliveries, DeviceId, 4),
-        DeviceRows0 = [Row || Row = {group_message_deliveries, _Key, User,
-                                      Device, _MessageId, _Room, _Conversation, _Created}
-                                  <- Rows,
-                              User =:= UserId, Device =:= DeviceId],
-        DeviceRows = lists:filter(
-            fun({group_message_deliveries, Key, _User, _Device, _MessageId,
-                 <<"private_group">>, GroupId, _Created}) ->
-                    case mnesia:read(group_members, {GroupId, UserId}, read) of
-                        [] -> mnesia:delete({group_message_deliveries, Key}), false;
-                        [_] -> true
-                    end;
-               (_) -> true
-            end, DeviceRows0),
-        Ordered = lists:sort(
-            fun(A, B) ->
-                {element(8, A), element(5, A)} =< {element(8, B), element(5, B)}
-            end, DeviceRows),
-        Eligible = case {AfterTs, AfterId} of
-            {undefined, undefined} -> Ordered;
-            {Ts, Id} ->
-                [Row || Row = {group_message_deliveries, _Key, _User, _Device,
-                               MessageId, _Room, _Conversation, Created} <- Ordered,
-                        Created > Ts orelse (Created =:= Ts andalso MessageId > Id)]
+        StartKey = case {AfterTs, AfterId} of
+            {undefined, undefined} -> {UserId, DeviceId, -1, <<>>};
+            {Ts, Id} -> {UserId, DeviceId, Ts, Id}
         end,
-        Selected = lists:sublist(Eligible, Limit),
+        Selected = collect_group_deliveries(UserId, DeviceId, StartKey, Limit, []),
         [begin
             [{messages, MessageId, FromId, ToId, Content, Timestamp}] =
                 mnesia:read(messages, MessageId, read),
@@ -1107,6 +1145,48 @@ pending_group_deliveries(UserId, DeviceId, Limit, AfterTs, AfterId)
 pending_group_deliveries(_, _, _, _, _) ->
     {error, invalid_arguments}.
 
+%% Walk only one user's one device's ordered key range. A cursor need not
+%% still exist: ACK may have deleted it between two pagination requests.
+collect_group_deliveries(_UserId, _DeviceId, _Cursor, 0, Acc) ->
+    lists:reverse(Acc);
+collect_group_deliveries(UserId, DeviceId, Cursor, Remaining, Acc) ->
+    case mnesia:next(group_delivery_timeline, Cursor) of
+        '$end_of_table' ->
+            lists:reverse(Acc);
+        {UserId, DeviceId, _CreatedAt, _MessageId} = TimelineKey ->
+            case mnesia:read(group_delivery_timeline, TimelineKey, read) of
+                [{group_delivery_timeline, TimelineKey, DeliveryKey}] ->
+                    case mnesia:read(group_message_deliveries, DeliveryKey, write) of
+                        [Row = {group_message_deliveries, DeliveryKey, UserId,
+                                DeviceId, _MessageId, <<"private_group">>, GroupId,
+                                _CreatedAt}] ->
+                            case mnesia:read(group_members, {GroupId, UserId}, read) of
+                                [] ->
+                                    delete_group_delivery(Row),
+                                    collect_group_deliveries(
+                                        UserId, DeviceId, TimelineKey, Remaining, Acc);
+                                [_] ->
+                                    collect_group_deliveries(
+                                        UserId, DeviceId, TimelineKey, Remaining - 1,
+                                        [Row | Acc])
+                            end;
+                        [Row] ->
+                            collect_group_deliveries(
+                                UserId, DeviceId, TimelineKey, Remaining - 1,
+                                [Row | Acc]);
+                        [] ->
+                            mnesia:delete({group_delivery_timeline, TimelineKey}),
+                            collect_group_deliveries(
+                                UserId, DeviceId, TimelineKey, Remaining, Acc)
+                    end;
+                [] ->
+                    collect_group_deliveries(
+                        UserId, DeviceId, TimelineKey, Remaining, Acc)
+            end;
+        _OtherUserOrDevice ->
+            lists:reverse(Acc)
+    end.
+
 ack_group_delivery(UserId, DeviceId, MessageId)
         when is_binary(UserId), is_binary(DeviceId),
              is_binary(MessageId), byte_size(MessageId) =:= 16 ->
@@ -1114,7 +1194,7 @@ ack_group_delivery(UserId, DeviceId, MessageId)
         Key = {UserId, DeviceId, MessageId},
         case mnesia:read(group_message_deliveries, Key, write) of
             [] -> already_acknowledged;
-            [_] -> mnesia:delete({group_message_deliveries, Key}), acknowledged
+            [Row] -> delete_group_delivery(Row), acknowledged
         end
     end) of
         {atomic, _} -> ok;
@@ -1215,13 +1295,14 @@ register_device(UserId, DeviceId)
                    LegacyDevice =/= DeviceId
         ],
         lists:foreach(
-            fun({group_message_deliveries, {_User, _LegacyDevice, MessageId},
-                 UserId, _LegacyDevice, MessageId, Room, ConversationId, CreatedAt}) ->
-                mnesia:write({group_message_deliveries,
-                              {UserId, DeviceId, MessageId},
-                              UserId, DeviceId, MessageId, Room, ConversationId, CreatedAt}),
-                mnesia:delete({group_message_deliveries,
-                               {UserId, <<"legacy_device">>, MessageId}})
+            fun(Row = {group_message_deliveries, {_User, _LegacyDevice, MessageId},
+                       UserId, _LegacyDevice, MessageId, Room, ConversationId, CreatedAt}) ->
+                NewRow = {group_message_deliveries,
+                          {UserId, DeviceId, MessageId},
+                          UserId, DeviceId, MessageId, Room, ConversationId, CreatedAt},
+                delete_group_delivery(Row),
+                mnesia:write(NewRow),
+                write_group_delivery_timeline(NewRow)
             end, LegacyGroupRows),
         ok
     end) of
