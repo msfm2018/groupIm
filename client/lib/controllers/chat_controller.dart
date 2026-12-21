@@ -15,6 +15,7 @@ import 'package:record/record.dart'
 import '../core/app_config.dart';
 import '../models/chat_message.dart';
 import '../services/auth_service.dart';
+import '../services/webrtc_call_service.dart';
 
 class ChatController {
   final AuthService _authService = AuthService();
@@ -51,6 +52,14 @@ class ChatController {
   Map<String, dynamic>? _historyCursor;
   bool _loadingOlderHistory = false;
   final selectedFriend = ''.obs;
+
+  // One-to-one WebRTC call state.
+  final callState = 'idle'.obs; // idle, outgoing, incoming, connecting, connected
+  final callPeerId = ''.obs;
+  final callMedia = 'audio'.obs;
+  final callStatus = ''.obs;
+  String? _activeCallId;
+  WebRtcCallService? _callService;
 
   /// 私聊未读数量：userId -> count
   final unread = <String, int>{}.obs;
@@ -266,6 +275,140 @@ class ChatController {
     _ws?.sendJson({'type': 'friend_reject', 'friend_id': friendId});
   }
 
+  String _newCallId() {
+    final bytes = List<int>.generate(24, (_) => Random.secure().nextInt(256));
+    return base64UrlEncode(bytes).replaceAll('=', '');
+  }
+
+  Future<void> startCall(String peerId, {bool video = false}) async {
+    if (!connected.value || peerId.isEmpty || peerId == username.value ||
+        peerId.startsWith('grp_') || peerId == groupPeerId) {
+      callStatus.value = '当前无法发起通话';
+      return;
+    }
+    if (!friends.any((friend) => friend['user_id'] == peerId)) {
+      callStatus.value = '只能呼叫已添加的好友';
+      return;
+    }
+    if (callState.value != 'idle') {
+      callStatus.value = '当前已有通话';
+      return;
+    }
+
+    final id = _newCallId();
+    _activeCallId = id;
+    callPeerId.value = peerId;
+    callMedia.value = video ? 'video' : 'audio';
+    callState.value = 'outgoing';
+    callStatus.value = '正在呼叫…';
+    _ws?.sendJson({
+      'type': 'call_invite',
+      'call_id': id,
+      'callee_id': peerId,
+      'media': callMedia.value,
+    });
+  }
+
+  Future<void> acceptIncomingCall() async {
+    final id = _activeCallId;
+    if (id == null || callState.value != 'incoming') return;
+    try {
+      final service = _createCallService(id);
+      await service.acceptIncoming(video: callMedia.value == 'video');
+      callState.value = 'connecting';
+      callStatus.value = '正在连接…';
+      _ws?.sendJson({'type': 'call_accept', 'call_id': id});
+    } catch (error) {
+      callStatus.value = '无法启用麦克风或摄像头：$error';
+      await _finishCall();
+    }
+  }
+
+  void rejectIncomingCall() {
+    final id = _activeCallId;
+    if (id == null) return;
+    _ws?.sendJson({'type': 'call_reject', 'call_id': id});
+    unawaited(_finishCall());
+  }
+
+  void hangupCall() {
+    final id = _activeCallId;
+    if (id != null) {
+      _ws?.sendJson({'type': 'call_hangup', 'call_id': id});
+    }
+    unawaited(_finishCall());
+  }
+
+  WebRtcCallService _createCallService(String callId) {
+    final existing = _callService;
+    if (existing != null) return existing;
+    final service = WebRtcCallService(
+      onChanged: () {
+        if (callState.value == 'connecting') {
+          callStatus.value = '通话媒体连接中…';
+        }
+      },
+      onSignal: (type, payload) {
+        if (_activeCallId != callId || !connected.value) return;
+        _ws?.sendJson({
+          'type': 'call_signal',
+          'call_id': callId,
+          'signal_type': type,
+          'payload': payload,
+        });
+      },
+      onError: (error) {
+        callStatus.value = '通话媒体错误：$error';
+      },
+    );
+    _callService = service;
+    return service;
+  }
+
+  Future<void> _startOutgoingMedia() async {
+    final id = _activeCallId;
+    if (id == null) return;
+    try {
+      final service = _createCallService(id);
+      await service.startOutgoing(video: callMedia.value == 'video');
+      callState.value = 'connecting';
+      callStatus.value = '正在建立点对点媒体连接…';
+    } catch (error) {
+      callStatus.value = '无法启动麦克风或摄像头：$error';
+      hangupCall();
+    }
+  }
+
+  Future<void> _handleCallSignal(Map<String, dynamic> data) async {
+    final id = data['call_id']?.toString() ?? '';
+    final type = data['signal_type']?.toString() ?? '';
+    final payload = data['payload'];
+    if (id != _activeCallId || payload is! Map) return;
+    final service = _callService;
+    if (service == null) {
+      callStatus.value = '收到媒体信令，但本地通话尚未准备好';
+      return;
+    }
+    await service.handleSignal(type, Map<String, dynamic>.from(payload));
+  }
+
+  Future<void> _finishCall() async {
+    final service = _callService;
+    _callService = null;
+    if (service != null) {
+      try {
+        await service.close();
+      } catch (error) {
+        debugPrint('释放通话媒体资源失败：$error');
+      }
+    }
+    _activeCallId = null;
+    callState.value = 'idle';
+    callPeerId.value = '';
+    callMedia.value = 'audio';
+    callStatus.value = '';
+  }
+
   void selectFriend(String friendId) {
     selectedFriend.value = friendId;
     messages.clear();
@@ -424,6 +567,62 @@ class ChatController {
       final data = jsonDecode(raw) as Map<String, dynamic>;
 
       switch (data['type']) {
+        case 'call_invite':
+          if (callState.value != 'idle') {
+            final callId = data['call_id']?.toString() ?? '';
+            if (callId.isNotEmpty) {
+              _ws?.sendJson({'type': 'call_reject', 'call_id': callId});
+            }
+            break;
+          }
+          _activeCallId = data['call_id']?.toString();
+          callPeerId.value = data['from_user_id']?.toString() ?? '';
+          callMedia.value = data['media']?.toString() == 'video'
+              ? 'video' : 'audio';
+          callState.value = 'incoming';
+          callStatus.value = callMedia.value == 'video'
+              ? '收到视频通话邀请' : '收到语音通话邀请';
+          break;
+
+        case 'call_invite_sent':
+          callStatus.value = '正在等待好友接听…';
+          break;
+
+        case 'call_accepted':
+          callState.value = 'connecting';
+          callStatus.value = '好友已接听，正在建立媒体连接…';
+          unawaited(_startOutgoingMedia());
+          break;
+
+        case 'call_accept_ok':
+          callState.value = 'connecting';
+          callStatus.value = '正在连接…';
+          break;
+
+        case 'call_signal':
+          unawaited(_handleCallSignal(data));
+          break;
+
+        case 'call_rejected':
+          callStatus.value = '对方已拒绝通话';
+          unawaited(_finishCall());
+          break;
+
+        case 'call_timeout':
+          callStatus.value = '无人接听，通话已结束';
+          unawaited(_finishCall());
+          break;
+
+        case 'call_hangup':
+        case 'call_peer_disconnected':
+          callStatus.value = '对方已结束通话';
+          unawaited(_finishCall());
+          break;
+
+        case 'call_hangup_ok':
+          unawaited(_finishCall());
+          break;
+
         case 'welcome':
           connected.value = true;
           status.value = '连接成功';
@@ -992,6 +1191,11 @@ class ChatController {
   }
 
   Future<void> disconnect() async {
+    final activeCallId = _activeCallId;
+    if (activeCallId != null) {
+      _ws?.sendJson({'type': 'call_hangup', 'call_id': activeCallId});
+    }
+    await _finishCall();
     final currentToken = token.value;
     if (currentToken.isNotEmpty) {
       try {
