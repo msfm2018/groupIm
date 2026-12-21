@@ -971,16 +971,21 @@ save_direct_message(FromId, ToId, Content)
     Id = crypto:strong_rand_bytes(16),
     Timestamp = erlang:system_time(millisecond),
     case mnesia:transaction(fun() ->
-        mnesia:write({messages, Id, FromId, ToId, Content, Timestamp}),
-        Conversation = conversation_key(FromId, ToId),
-        mnesia:write({message_timeline, {Conversation, Timestamp, Id}, Id}),
-        case extract_attachment_filename(Content) of
-            {ok, FileName} ->
-                mnesia:write({message_attachments, {FileName, Id}, FileName, Id});
-            none -> ok
-        end,
-        mnesia:write({message_deliveries, {ToId, Id}, ToId, Id, Timestamp}),
-        Timestamp
+        case mnesia:read(friends, {FromId, ToId}, read) of
+            [] ->
+                mnesia:abort(not_friends);
+            [_] ->
+                mnesia:write({messages, Id, FromId, ToId, Content, Timestamp}),
+                Conversation = conversation_key(FromId, ToId),
+                mnesia:write({message_timeline, {Conversation, Timestamp, Id}, Id}),
+                case extract_attachment_filename(Content) of
+                    {ok, FileName} ->
+                        mnesia:write({message_attachments, {FileName, Id}, FileName, Id});
+                    none -> ok
+                end,
+                mnesia:write({message_deliveries, {ToId, Id}, ToId, Id, Timestamp}),
+                Timestamp
+        end
     end) of
         {atomic, SavedAt} -> {ok, SavedAt, base64:encode(Id)};
         {aborted, Reason} -> {error, Reason}
