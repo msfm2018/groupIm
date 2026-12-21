@@ -14,10 +14,20 @@ Only after a `welcome` response may the client send business messages. The serve
 
 - `{"type":"ping"}` — heartbeat; response: `pong`.
 - `{"type":"online_list"}` — returns online friends only.
-- `{"type":"history","room":"group"}` — retrieves the public lobby history.
-- `{"type":"history","friend_id":"<user-id>"}` — retrieves direct history; both users must still be friends.
+- `{"type":"history","room":"group"}` — retrieves the newest page of public-lobby history (100 messages by default).
+- `{"type":"history","friend_id":"<user-id>"}` — retrieves the newest page of direct history; both users must still be friends.
 - `{"type":"chat","message":"..."}` — sends to the public lobby.
 - `{"type":"chat","to":"<user-id>","message":"..."}` — sends a direct message; the server checks the bidirectional friend relationship.
+
+### History pagination
+
+History responses contain `message_id` on each message, plus `has_more` and `next_cursor`. The first request omits `cursor` and returns the newest page (100 messages). To fetch an older page, send the exact `next_cursor` object from the previous response:
+
+```json
+{"type":"history","friend_id":"alice","cursor":{"timestamp":1700000000000,"message_id":"<base64-message-id>"}}
+```
+
+The same cursor field works with `room: "group"` and `room: "private_group"` requests. The cursor is an exclusive `(timestamp, message_id)` boundary; the unique message ID breaks timestamp ties so messages sharing a millisecond are not skipped or repeated. Continue while `has_more` is true. `next_cursor` is `null` when there are no older messages. The server caps page size at 200 (the current WebSocket endpoint uses 100).
 
 ## Private groups
 
