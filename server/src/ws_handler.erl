@@ -141,11 +141,11 @@ handle_msg(
 ) ->
     case maps:get(<<"room">>, Data, undefined) of
         <<"group">> ->
-            send_history(?GROUP_ID, <<"group">>, State);
+            send_history(?GROUP_ID, <<"group">>, Data, State);
 
         <<"private_group">> ->
             GroupId = maps:get(<<"group_id">>, Data, <<>>),
-            send_private_group_history(GroupId, State);
+            send_private_group_history(GroupId, Data, State);
 
         _ ->
             FriendId = maps:get(<<"friend_id">>, Data, undefined),
@@ -155,7 +155,7 @@ handle_msg(
                     MyId = maps:get(user_id, State),
                     case chat_db:are_friends(MyId, Friend) of
                         true ->
-                            send_history(Friend, <<"direct">>, State);
+                            send_history(Friend, <<"direct">>, Data, State);
                         false ->
                             send_error(<<"无权查看该会话记录">>, State)
                     end;
@@ -489,23 +489,20 @@ send_private_group_message(GroupId, Content, State) ->
             end
     end.
 
-send_private_group_history(GroupId, State)
+send_private_group_history(GroupId, Data, State)
         when is_binary(GroupId), byte_size(GroupId) > 0 ->
     UserId = maps:get(user_id, State),
-    case chat_db:group_history(UserId, GroupId, 100) of
-        {ok, Rows} ->
-            Messages = [#{<<"from">> => maps:get(from_id, M),
-                          <<"to">> => maps:get(to_id, M),
-                          <<"message">> => maps:get(message, M),
-                          <<"timestamp">> => maps:get(timestamp, M)}
-                        || M <- Rows],
-            send_json(#{<<"type">> => <<"history">>,
-                        <<"room">> => <<"private_group">>,
-                        <<"group_id">> => GroupId,
-                        <<"messages">> => Messages}, State);
-        _ -> send_error(<<"无权查看该群聊天记录">>, State)
+    case parse_history_cursor(Data) of
+        {ok, BeforeTs, BeforeId} ->
+            case chat_db:group_history_page(UserId, GroupId, 100, BeforeTs, BeforeId) of
+                {ok, Page} ->
+                    send_history_page(Page, <<"private_group">>,
+                                      #{<<"group_id">> => GroupId}, State);
+                _ -> send_error(<<"无权查看该群聊天记录">>, State)
+            end;
+        error -> send_error(<<"历史记录游标无效">>, State)
     end;
-send_private_group_history(_, State) ->
+send_private_group_history(_, _Data, State) ->
     send_error(<<"群组 ID 无效">>, State).
 
 %% ============================================================
@@ -570,25 +567,48 @@ save_and_send_direct(ToId, Content, State) ->
 %% 查询聊天历史
 %% ============================================================
 
-send_history(PeerId, Room, State) ->
+send_history(PeerId, Room, Data, State) ->
     UserId = maps:get(user_id, State),
+    case parse_history_cursor(Data) of
+        {ok, BeforeTs, BeforeId} ->
+            case chat_db:history_page(UserId, PeerId, 100, BeforeTs, BeforeId) of
+                {ok, Page} -> send_history_page(Page, Room, #{}, State);
+                _ -> send_error(<<"历史记录读取失败">>, State)
+            end;
+        error -> send_error(<<"历史记录游标无效">>, State)
+    end.
 
-    Rows = chat_db:history(UserId, PeerId, 100),
+parse_history_cursor(Data) ->
+    case maps:get(<<"cursor">>, Data, undefined) of
+        undefined -> {ok, undefined, undefined};
+        null -> {ok, undefined, undefined};
+        #{<<"timestamp">> := Ts, <<"message_id">> := Encoded}
+                when is_integer(Ts), is_binary(Encoded) ->
+            try
+                Id = base64:decode(Encoded),
+                case byte_size(Id) of
+                    16 -> {ok, Ts, Id};
+                    _ -> error
+                end
+            catch _:_ -> error end;
+        _ -> error
+    end.
+
+send_history_page(Page, Room, Extra, State) ->
     Messages = [
-        #{
-            <<"from">> => maps:get(from_id, M),
-            <<"to">> => maps:get(to_id, M),
-            <<"message">> => maps:get(message, M),
-            <<"timestamp">> => maps:get(timestamp, M)
-        }
-        || M <- Rows
+        #{<<"message_id">> => maps:get(message_id, M),
+          <<"from">> => maps:get(from_id, M),
+          <<"to">> => maps:get(to_id, M),
+          <<"message">> => maps:get(message, M),
+          <<"timestamp">> => maps:get(timestamp, M)}
+        || M <- maps:get(messages, Page)
     ],
-
-    send_json(#{
-        <<"type">> => <<"history">>,
-        <<"room">> => Room,
-        <<"messages">> => Messages
-    }, State).
+    Base = #{<<"type">> => <<"history">>,
+             <<"room">> => Room,
+             <<"messages">> => Messages,
+             <<"has_more">> => maps:get(has_more, Page),
+             <<"next_cursor">> => maps:get(next_cursor, Page)},
+    send_json(maps:merge(Base, Extra), State).
 
 %% ============================================================
 %% JSON 回复
