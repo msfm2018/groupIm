@@ -58,8 +58,7 @@ handle_register(Req0, State) ->
                         }, State)
                 end
             catch
-                _->
-            
+                _:_ ->
                     reply(Req1, 400, #{
                         <<"code">> => 1,
                         <<"msg">> => <<"注册参数错误 wrong"/utf8>>
