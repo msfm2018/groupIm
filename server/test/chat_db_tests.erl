@@ -80,7 +80,21 @@ friend_relationship_and_history_case() ->
     {ok, _} = chat_db:save_message(<<"alice2">>, <<"bob2">>, <<"private">>),
     History = chat_db:history(<<"alice2">>, <<"bob2">>, 100),
     ?assertEqual(1, length(History)),
-    ?assertEqual([], chat_db:history(<<"alice2">>, <<"carol2">>, 100)).
+    ?assertEqual([], chat_db:history(<<"alice2">>, <<"carol2">>, 100)),
+    DirectFile = <<"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg">>,
+    {ok, _} = chat_db:save_message(
+        <<"alice2">>, <<"bob2">>,
+        <<"[img]/files/", DirectFile/binary>>
+    ),
+    ?assert(chat_db:can_access_attachment(<<"alice2">>, DirectFile)),
+    ?assert(chat_db:can_access_attachment(<<"bob2">>, DirectFile)),
+    ?assertNot(chat_db:can_access_attachment(<<"carol2">>, DirectFile)),
+    GroupFile = <<"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.jpg">>,
+    {ok, _} = chat_db:save_message(
+        <<"alice2">>, <<"__group__">>,
+        <<"[img]/files/", GroupFile/binary>>
+    ),
+    ?assert(chat_db:can_access_attachment(<<"carol2">>, GroupFile)).
 
 friend_request_lifecycle_case() ->
     {ok, <<"requester">>, _} =
