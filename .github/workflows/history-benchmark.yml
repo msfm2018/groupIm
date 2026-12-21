@@ -27,7 +27,7 @@ permissions:
 
 jobs:
   history-benchmark:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-scale-bench]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-scale-bench')
     name: Isolated Mnesia history and write benchmark
     runs-on: ubuntu-latest
     timeout-minutes: 360
