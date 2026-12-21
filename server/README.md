@@ -1,9 +1,31 @@
-imdemo
-=====
+# groupIm Erlang 服务端
 
-An OTP application
+基于 Erlang/OTP、Cowboy、Mnesia 的即时通讯服务端。
 
-Build
------
+## 构建与运行
 
-    $ rebar3 compile
+```bash
+rebar3 compile
+rebar3 shell
+```
+
+默认监听 HTTP 8080，路由：
+
+- `POST /register`：注册。
+- `POST /login`：登录并签发 Token。
+- `POST /logout`：使用 Authorization Bearer 请求头撤销当前 Token。
+- `POST /upload`：使用 Authorization Bearer 请求头上传文件。
+- `GET /files/:name`：使用 Authorization Bearer 请求头下载文件，服务端根据消息引用及会话参与关系授权。
+- `/ws`：WebSocket 连接；连接后的首帧必须为 `{"type":"auth","token":"..."}`。
+
+Token 默认 7 天过期；WebSocket 收到业务消息和推送消息时会重新验证 Token。好友申请/接受/拒绝和私聊关系由服务端校验。
+
+## 测试
+
+```bash
+rebar3 eunit
+```
+
+## 传输安全
+
+本项目按部署约束保留 HTTP + `ws://`。传输内容明文可见，Token 也可能被同一网络中的监听者截获；应用层认证不能替代 TLS。请仅在可信局域网/私有网络中使用。
