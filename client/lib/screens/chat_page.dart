@@ -860,9 +860,191 @@ Widget voiceHoldButton() {
     });
   }
 
+  Widget _desktopProfileHeader() {
+    return Obx(() {
+      final nickname = chat.nickname.value.trim().isEmpty
+          ? chat.username.value
+          : chat.nickname.value;
+      final userId = chat.username.value;
+      final initial = nickname.isNotEmpty ? nickname.characters.first : '?';
+
+      return Material(
+        color: const Color(0xFFF7F8FA),
+        child: InkWell(
+          onTap: _showProfileDialog,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+            child: Row(
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    CircleAvatar(
+                      radius: 23,
+                      backgroundColor: const Color(0xFFDCEFE4),
+                      child: Text(
+                        initial,
+                        style: const TextStyle(
+                          color: Color(0xFF16864A),
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: -1,
+                      bottom: -1,
+                      child: Container(
+                        width: 13,
+                        height: 13,
+                        decoration: BoxDecoration(
+                          color: chat.connected.value
+                              ? const Color(0xFF07C160)
+                              : Colors.orange,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: const Color(0xFFF7F8FA),
+                            width: 2,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        nickname,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF202632),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        userId.isEmpty ? '账号信息' : '账号：$userId',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF8993A3),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: '个人资料',
+                  onPressed: _showProfileDialog,
+                  icon: const Icon(
+                    Icons.expand_more_rounded,
+                    color: Color(0xFF8993A3),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    });
+  }
+
+  void _showProfileDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Obx(() {
+        final nickname = chat.nickname.value.trim().isEmpty
+            ? chat.username.value
+            : chat.nickname.value;
+        return AlertDialog(
+          title: const Text('个人资料'),
+          content: SizedBox(
+            width: 340,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircleAvatar(
+                  radius: 34,
+                  backgroundColor: const Color(0xFFDCEFE4),
+                  child: Text(
+                    nickname.isNotEmpty ? nickname.characters.first : '?',
+                    style: const TextStyle(
+                      color: Color(0xFF16864A),
+                      fontSize: 28,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  nickname,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                _profileInfoRow('用户 ID', chat.username.value),
+                _profileInfoRow(
+                  '连接状态',
+                  chat.connected.value ? '在线 · 已连接' : '未连接',
+                ),
+                _profileInfoRow('账号类型', '普通账号'),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: chat.username.value));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('用户 ID 已复制')),
+                );
+              },
+              child: const Text('复制用户 ID'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('关闭'),
+            ),
+          ],
+        );
+      }),
+    );
+  }
+
+  Widget _profileInfoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 76,
+            child: Text(
+              label,
+              style: const TextStyle(color: Color(0xFF8993A3), fontSize: 13),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value.isEmpty ? '—' : value,
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget friendPanel() {
     return Column(
       children: [
+        _desktopProfileHeader(),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 6, 8),
           child: Row(
