@@ -19,7 +19,7 @@ acquire() ->
                     try gen_server:call(?MODULE, {acquire, Counter}, infinity)
                     catch
                         exit:Reason ->
-                            _ = atomics:sub_get(Counter, 1),
+                            _ = atomics:sub_get(Counter, 1, 1),
                             exit(Reason)
                     end;
                 false ->
@@ -58,7 +58,9 @@ handle_call(stats, _From, State) ->
               queued => maps:get(queued, State),
               queue_slots => maps:get(queue_slots, State),
               max_active => maps:get(max_active, State),
-              max_queue => maps:get(max_queue, State)}, State};
+              max_queue => maps:get(max_queue, State),
+              admission_reserved => atomics:get(maps:get(admission_counter, State), 1),
+              admission_limit => maps:get(max_active, State) + maps:get(max_queue, State)}, State};
 handle_call({acquire, Counter}, From = {Pid, _Tag}, State) ->
     Active = maps:get(active, State),
     case map_size(Active) < maps:get(max_active, State) of
@@ -166,7 +168,13 @@ positive_env(Key, Default) ->
         _ -> Default
     end.
 
-terminate(_Reason, _State) ->
+terminate(_Reason, State) ->
+    case persistent_term:get({?MODULE, admission}, undefined) of
+        {Counter, _Limit} when Counter =:= maps:get(admission_counter, State) ->
+            persistent_term:erase({?MODULE, admission});
+        _ ->
+            ok
+    end,
     ok.
 
 code_change(_OldVersion, State, _Extra) ->
