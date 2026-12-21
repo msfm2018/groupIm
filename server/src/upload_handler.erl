@@ -5,7 +5,7 @@
 %% 成功返回 {"code":0,"url":"/files/xxxx.jpg","kind":"image"|"video","size":123}
 
 -export([init/2, upload_dir/0, ext_info/1, valid_content/2,
-         recover_interrupted_uploads/0, cleanup_orphan_uploads/1]).
+         recover_interrupted_uploads/0, cleanup_stale_uploads/1, cleanup_orphan_uploads/1]).
 
 -define(MAX_SIZE, 104857600).   %% 100 MB
 
@@ -35,6 +35,14 @@ delete_recovered_uploads([FileName | Rest]) ->
         ok -> delete_recovered_uploads(Rest);
         {error, enoent} -> delete_recovered_uploads(Rest);
         {error, Reason} -> {error, {partial_upload_cleanup_failed, FileName, Reason}}
+    end.
+
+cleanup_stale_uploads(TTLms) ->
+    case chat_db:recover_stale_upload_reservations(TTLms) of
+        {ok, FileNames} ->
+            delete_recovered_uploads(FileNames);
+        {error, Reason} ->
+            {error, {stale_upload_cleanup_failed, Reason}}
     end.
 
 cleanup_orphan_uploads(TTLms) ->
