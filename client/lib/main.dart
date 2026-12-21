@@ -145,6 +145,8 @@ class ChatController {
   // 在线用户列表（所有已登录用户，可直接私聊）
   final onlineUsers = <Map<String, dynamic>>[].obsList;
   final pendingRequests = <Map<String, dynamic>>[].obsList;
+  final privateGroups = <Map<String, dynamic>>[].obsList;
+  final groupInvites = <Map<String, dynamic>>[].obsList;
   final messages = <ChatMessage>[].obsList;
   final selectedFriend = ''.obs;
 
@@ -257,6 +259,46 @@ class ChatController {
     if (!connected.value) return;
     _ws?.sendJson({'type': 'online_list'});
     requestFriendRequests();
+    requestPrivateGroups();
+    requestGroupInvites();
+  }
+
+  void requestPrivateGroups() {
+    if (!connected.value) return;
+    _ws?.sendJson({'type': 'group_list'});
+  }
+
+  void requestGroupInvites() {
+    if (!connected.value) return;
+    _ws?.sendJson({'type': 'group_invite_list'});
+  }
+
+  void createPrivateGroup(String name) {
+    final value = name.trim();
+    if (connected.value && value.isNotEmpty) {
+      _ws?.sendJson({'type': 'group_create', 'name': value});
+    }
+  }
+
+  void inviteToGroup(String groupId, String userId) {
+    final value = userId.trim();
+    if (connected.value && value.isNotEmpty) {
+      _ws?.sendJson({
+        'type': 'group_invite', 'group_id': groupId, 'user_id': value,
+      });
+    }
+  }
+
+  void acceptGroupInvite(String groupId) {
+    if (connected.value) {
+      _ws?.sendJson({'type': 'group_invite_accept', 'group_id': groupId});
+    }
+  }
+
+  void leavePrivateGroup(String groupId) {
+    if (connected.value) {
+      _ws?.sendJson({'type': 'group_leave', 'group_id': groupId});
+    }
   }
 
   void requestFriendRequests() {
@@ -295,6 +337,10 @@ class ChatController {
 
     if (friendId == groupPeerId) {
       _ws?.sendJson({'type': 'history', 'room': 'group'});
+    } else if (friendId.startsWith('grp_')) {
+      _ws?.sendJson({
+        'type': 'history', 'room': 'private_group', 'group_id': friendId,
+      });
     } else {
       _ws?.sendJson({'type': 'history', 'friend_id': friendId});
     }
@@ -349,6 +395,8 @@ class ChatController {
           connected.value = true;
           status.value = '连接成功';
           requestOnlineList();
+          requestPrivateGroups();
+          requestGroupInvites();
           break;
 
         case 'online_list':
@@ -397,6 +445,55 @@ class ChatController {
           status.value = '已拒绝好友申请';
           break;
 
+        case 'group_list':
+          privateGroups
+            ..clear()
+            ..addAll((data['groups'] as List? ?? [])
+                .map((item) => Map<String, dynamic>.from(item as Map)));
+          break;
+
+        case 'group_invite_list':
+          groupInvites
+            ..clear()
+            ..addAll((data['invites'] as List? ?? [])
+                .map((item) => Map<String, dynamic>.from(item as Map)));
+          break;
+
+        case 'group_invite_received':
+          requestGroupInvites();
+          status.value = '收到新的群组邀请';
+          break;
+
+        case 'group_created':
+          status.value = '私有群组已创建';
+          requestPrivateGroups();
+          break;
+
+        case 'group_joined':
+          final groupId = data['group_id']?.toString() ?? '';
+          groupInvites.removeWhere((item) => item['group_id'] == groupId);
+          requestPrivateGroups();
+          selectFriend(groupId);
+          status.value = '已加入私有群组';
+          break;
+
+        case 'group_left':
+          final groupId = data['group_id']?.toString() ?? '';
+          privateGroups.removeWhere((item) => item['group_id'] == groupId);
+          if (selectedFriend.value == groupId) selectGroup();
+          requestPrivateGroups();
+          status.value = '已退出私有群组';
+          break;
+
+        case 'group_invited':
+          status.value = '群组邀请已发送';
+          break;
+
+        case 'group_member_removed':
+        case 'group_role_updated':
+          requestPrivateGroups();
+          break;
+
         case 'user_online':
         case 'friend_online':
           _upsertOnlineUser(
@@ -415,11 +512,15 @@ class ChatController {
           final from = (data['from'] ?? '').toString();
           final to = (data['to'] ?? '').toString();
           final room = (data['room'] ?? '').toString();
-          final isGroup = room == 'group' || to == groupPeerId;
+          final isPrivateGroup = room == 'private_group';
+          final isPublicGroup = room == 'group' || to == groupPeerId;
+          final isGroup = isPrivateGroup || isPublicGroup;
 
-          final peerId = isGroup
-              ? groupPeerId
-              : (from == username.value ? to : from);
+          final peerId = isPrivateGroup
+              ? (data['group_id'] ?? to).toString()
+              : isPublicGroup
+                  ? groupPeerId
+                  : (from == username.value ? to : from);
 
           messages.add(
             ChatMessage(
@@ -450,15 +551,20 @@ class ChatController {
         case 'history':
           final list = data['messages'] as List? ?? [];
           final room = (data['room'] ?? '').toString();
-          final isGroupHistory = room == 'group';
+          final isGroupHistory = room == 'group' || room == 'private_group';
+          final groupHistoryId = room == 'private_group'
+              ? (data['group_id'] ?? '').toString()
+              : groupPeerId;
 
           for (final item in list) {
             final row = Map<String, dynamic>.from(item as Map);
             final from = row['from'].toString();
             final to = row['to'].toString();
-            final peerId = isGroupHistory || to == groupPeerId
-                ? groupPeerId
-                : (from == username.value ? to : from);
+            final peerId = room == 'private_group'
+                ? groupHistoryId
+                : isGroupHistory || to == groupPeerId
+                    ? groupPeerId
+                    : (from == username.value ? to : from);
 
             messages.add(
               ChatMessage(
@@ -508,13 +614,13 @@ class ChatController {
       return false;
     }
 
-    final isGroup = friendId == groupPeerId;
+    final isPublicGroup = friendId == groupPeerId;
+    final isPrivateGroup = friendId.startsWith('grp_');
 
-    if (isGroup) {
-      // 公共群聊：不传 to，后端广播给所有在线用户
+    if (isPublicGroup) {
       _ws?.sendJson({'type': 'chat', 'message': content});
     } else {
-      // 私聊：指定接收者
+      // 私聊和私有群组均由服务端按会话成员权限校验。
       _ws?.sendJson({'type': 'chat', 'to': friendId, 'message': content});
     }
 
@@ -522,7 +628,7 @@ class ChatController {
     messages.add(
       ChatMessage(
         from: username.value,
-        to: isGroup ? groupPeerId : friendId,
+        to: isPublicGroup ? groupPeerId : friendId,
         peerId: friendId,
         message: content,
         timestamp: DateTime.now().millisecondsSinceEpoch,
