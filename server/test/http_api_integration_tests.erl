@@ -315,6 +315,29 @@ http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
         httpc:request(post,
             {url(Port, "/login"), [], "application/json", OtherLoginBody},
             [{timeout, 5000}], [{body_format, binary}]),
+
+    %% Exhaust the source-IP/account upload bucket and verify the HTTP handler
+    %% rejects the next upload before creating another file.
+    lists:foreach(
+        fun(_) ->
+            ?assertEqual(ok,
+                upload_rate_limiter:allow_attempt({127, 0, 0, 1}, Username))
+        end,
+        lists:seq(1, 6)),
+    {ok, {{_, 429, _}, UploadRateHeaders, _}} =
+        httpc:request(post,
+            {url(Port, "/upload"),
+             [{"authorization", "Bearer " ++ binary_to_list(Token)}],
+             MultipartType, MultipartBody},
+            [{timeout, 5000}], [{body_format, binary}]),
+    ?assertNotEqual(undefined,
+        proplists:get_value("retry-after", UploadRateHeaders)),
+    {ok, FilesAfterUploadRateLimit} = file:list_dir(UploadDir),
+    ?assertEqual([binary_to_list(FileName)], FilesAfterUploadRateLimit),
+    ?assertEqual(ok,
+        upload_rate_limiter:allow_attempt({127, 0, 0, 1}, RecipientUsername)),
+    ?assertEqual(ok,
+        upload_rate_limiter:allow_attempt({203, 0, 113, 77}, Username)),
     assert_websocket_origin_rejected(Port),
     ok.
 
