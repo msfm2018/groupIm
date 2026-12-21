@@ -17,7 +17,16 @@ Only after a `welcome` response may the client send business messages. The serve
 - `{"type":"history","room":"group"}` — retrieves the newest page of public-lobby history (100 messages by default).
 - `{"type":"history","friend_id":"<user-id>"}` — retrieves the newest page of direct history; both users must still be friends.
 - `{"type":"chat","message":"..."}` — sends to the public lobby.
-- `{"type":"chat","to":"<user-id>","message":"..."}` — sends a direct message; the server checks the bidirectional friend relationship.
+- `{"type":"chat","to":"<user-id>","message":"..."}` — sends a direct message; the server checks the bidirectional friend relationship and atomically stores a pending-delivery record.
+- `{"type":"message_ack","message_id":"<base64-message-id>"}` — acknowledges a received direct message. Only the authenticated recipient can clear its pending-delivery record; repeated ACKs are safe.
+- `{"type":"message_acked","message_id":"..."}` — server acknowledgement that the delivery record has been cleared.
+- `chat_sent` and `chat_queued` responses include the stable `message_id`. These indicate server persistence/online handoff, not recipient acknowledgement.
+
+### Durable direct-message delivery
+
+Each new direct message and its recipient's pending-delivery row are committed in the same Mnesia transaction. The server pushes the message immediately when the recipient is online; otherwise it returns `chat_queued`. Pending direct messages are replayed after the recipient authenticates on a WebSocket connection. The client deduplicates messages by stable `message_id` and sends `message_ack`; the server removes the pending row only for that authenticated recipient. If an ACK is lost, the message may be delivered again, so this is **at-least-once**, not exactly-once, delivery.
+
+Delivery acknowledgement is currently account-level, not per-device: the first authenticated device to ACK clears the account's pending row. Messages remain in conversation history, so other devices can still retrieve them through history, but independent per-device read/delivery cursors are not implemented. Offline queueing for public/private groups and local offline outgoing-send queues are also not implemented.
 
 ### History pagination
 
@@ -58,7 +67,7 @@ The server emits messages with `room: "private_group"` and the `group_id`. The c
 {"type":"history","room":"private_group","group_id":"grp_<group-id>"}
 ```
 
-The server checks membership before sending, reading history, listing members, and retrieving private-group attachments. Removed members lose access immediately on subsequent requests. Group messages are delivered to currently online members; offline delivery and multi-device synchronization remain future work.
+The server checks membership before sending, reading history, listing members, and retrieving private-group attachments. Removed members lose access immediately on subsequent requests. Private-group and public-lobby messages are still delivered only to currently online members; durable offline delivery currently covers direct messages only.
 
 ## HTTP bearer authentication
 
