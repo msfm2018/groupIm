@@ -3,12 +3,12 @@
 
 -export([
     start_link/0,
-    invite/4,
-    accept/2,
-    reject/2,
-    relay/4,
-    hangup/2,
-    user_disconnected/1
+    invite/5,
+    accept/3,
+    reject/3,
+    relay/5,
+    hangup/3,
+    session_disconnected/2
 ]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2,
          terminate/2, code_change/3]).
@@ -19,29 +19,32 @@
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
-invite(CallerId, CalleeId, CallId, Media) ->
-    gen_server:call(?MODULE, {invite, CallerId, CalleeId, CallId, Media}).
+invite(CallerId, CallerPid, CalleeId, CallId, Media) ->
+    gen_server:call(?MODULE,
+        {invite, CallerId, CallerPid, CalleeId, CallId, Media}).
 
-accept(UserId, CallId) ->
-    gen_server:call(?MODULE, {accept, UserId, CallId}).
+accept(UserId, SessionPid, CallId) ->
+    gen_server:call(?MODULE, {accept, UserId, SessionPid, CallId}).
 
-reject(UserId, CallId) ->
-    gen_server:call(?MODULE, {reject, UserId, CallId}).
+reject(UserId, SessionPid, CallId) ->
+    gen_server:call(?MODULE, {reject, UserId, SessionPid, CallId}).
 
-relay(UserId, CallId, SignalType, Payload) ->
-    gen_server:call(?MODULE, {relay, UserId, CallId, SignalType, Payload}).
+relay(UserId, SessionPid, CallId, SignalType, Payload) ->
+    gen_server:call(?MODULE,
+        {relay, UserId, SessionPid, CallId, SignalType, Payload}).
 
-hangup(UserId, CallId) ->
-    gen_server:call(?MODULE, {hangup, UserId, CallId}).
+hangup(UserId, SessionPid, CallId) ->
+    gen_server:call(?MODULE, {hangup, UserId, SessionPid, CallId}).
 
-user_disconnected(UserId) ->
-    gen_server:call(?MODULE, {user_disconnected, UserId}).
+session_disconnected(UserId, SessionPid) ->
+    gen_server:call(?MODULE, {session_disconnected, UserId, SessionPid}).
 
 init([]) ->
     {ok, #{calls => #{}, users => #{}}}.
 
-handle_call({invite, Caller, Callee, CallId, Media}, _From, State)
-        when is_binary(Caller), is_binary(Callee), is_binary(CallId),
+handle_call({invite, Caller, CallerPid, Callee, CallId, Media}, _From, State)
+        when is_binary(Caller), is_pid(CallerPid), is_binary(Callee),
+             is_binary(CallId),
              (Media =:= <<"audio">> orelse Media =:= <<"video">>) ->
     Users = maps:get(users, State),
     Calls = maps:get(calls, State),
@@ -60,7 +63,8 @@ handle_call({invite, Caller, Callee, CallId, Media}, _From, State)
                 true ->
                     Timer = erlang:send_after(?RING_TIMEOUT_MS, self(),
                                               {ring_timeout, CallId}),
-                    Call = #{caller => Caller, callee => Callee,
+                    Call = #{caller => Caller, caller_pid => CallerPid,
+                             callee => Callee, callee_pid => undefined,
                              media => Media, status => ringing, timer => Timer},
                     NewState = State#{
                         calls := Calls#{CallId => Call},
@@ -75,18 +79,27 @@ handle_call({invite, Caller, Callee, CallId, Media}, _From, State)
                     {reply, ok, NewState}
             end
     end;
-handle_call({accept, UserId, CallId}, _From, State) ->
+
+handle_call({accept, UserId, SessionPid, CallId}, _From, State) ->
     with_call(CallId, State,
         fun(Call, NewState) ->
             case {maps:get(callee, Call), maps:get(status, Call)} of
                 {UserId, ringing} ->
                     cancel_timer(Call),
-                    Updated = Call#{status := accepted, timer := undefined},
+                    Updated = Call#{status := accepted,
+                                    callee_pid := SessionPid,
+                                    timer := undefined},
                     Calls = maps:get(calls, NewState),
-                    _ = chat_registry:send_to(maps:get(caller, Call), #{
+                    send_pid(maps:get(caller_pid, Call), #{
                         <<"type">> => <<"call_accepted">>,
                         <<"call_id">> => CallId,
                         <<"from_user_id">> => UserId
+                    }),
+                    %% Other devices ringing for the same account must dismiss
+                    %% their incoming-call UI after one device accepts.
+                    _ = chat_registry:send_to_except(UserId, SessionPid, #{
+                        <<"type">> => <<"call_taken">>,
+                        <<"call_id">> => CallId
                     }),
                     {reply, {ok, maps:get(caller, Call)},
                      NewState#{calls := Calls#{CallId := Updated}}};
@@ -94,34 +107,41 @@ handle_call({accept, UserId, CallId}, _From, State) ->
                     {reply, {error, forbidden_or_invalid_state}, NewState}
             end
         end);
-handle_call({reject, UserId, CallId}, _From, State) ->
+
+handle_call({reject, UserId, SessionPid, CallId}, _From, State) ->
     with_call(CallId, State,
         fun(Call, NewState) ->
             case maps:get(callee, Call) =:= UserId andalso
                  maps:get(status, Call) =:= ringing of
                 true ->
-                    Peer = maps:get(caller, Call),
-                    _ = chat_registry:send_to(Peer, #{
+                    send_pid(maps:get(caller_pid, Call), #{
                         <<"type">> => <<"call_rejected">>,
                         <<"call_id">> => CallId,
                         <<"from_user_id">> => UserId
                     }),
-                    {reply, {ok, Peer}, remove_call(CallId, Call, NewState)};
+                    _ = chat_registry:send_to_except(UserId, SessionPid, #{
+                        <<"type">> => <<"call_taken">>,
+                        <<"call_id">> => CallId
+                    }),
+                    {reply, {ok, maps:get(caller, Call)},
+                     remove_call(CallId, Call, NewState)};
                 false ->
                     {reply, {error, forbidden_or_invalid_state}, NewState}
             end
         end);
-handle_call({relay, UserId, CallId, SignalType, Payload}, _From, State)
+
+handle_call({relay, UserId, SessionPid, CallId, SignalType, Payload}, _From, State)
         when is_map(Payload) ->
     with_call(CallId, State,
         fun(Call, NewState) ->
-            Caller = maps:get(caller, Call),
-            Callee = maps:get(callee, Call),
-            IsCaller = UserId =:= Caller,
-            IsParticipant = IsCaller orelse UserId =:= Callee,
+            CallerSession = SessionPid =:= maps:get(caller_pid, Call),
+            CalleeSession = SessionPid =:= maps:get(callee_pid, Call),
+            IsParticipant = (UserId =:= maps:get(caller, Call) andalso CallerSession)
+                            orelse
+                            (UserId =:= maps:get(callee, Call) andalso CalleeSession),
             AllowedRole = case SignalType of
-                <<"offer">> -> IsCaller;
-                <<"answer">> -> not IsCaller andalso UserId =:= Callee;
+                <<"offer">> -> UserId =:= maps:get(caller, Call) andalso CallerSession;
+                <<"answer">> -> UserId =:= maps:get(callee, Call) andalso CalleeSession;
                 <<"ice">> -> IsParticipant;
                 _ -> false
             end,
@@ -130,8 +150,11 @@ handle_call({relay, UserId, CallId, SignalType, Payload}, _From, State)
                  maps:get(status, Call) =:= accepted andalso
                  EncodedSize > 0 andalso EncodedSize =< ?MAX_SIGNAL_BYTES of
                 true ->
-                    Peer = case IsCaller of true -> Callee; false -> Caller end,
-                    _ = chat_registry:send_to(Peer, #{
+                    PeerPid = case CallerSession of
+                        true -> maps:get(callee_pid, Call);
+                        false -> maps:get(caller_pid, Call)
+                    end,
+                    send_pid(PeerPid, #{
                         <<"type">> => <<"call_signal">>,
                         <<"call_id">> => CallId,
                         <<"from_user_id">> => UserId,
@@ -143,41 +166,61 @@ handle_call({relay, UserId, CallId, SignalType, Payload}, _From, State)
                     {reply, {error, invalid_signal_or_forbidden}, NewState}
             end
         end);
-handle_call({hangup, UserId, CallId}, _From, State) ->
+
+handle_call({hangup, UserId, SessionPid, CallId}, _From, State) ->
     with_call(CallId, State,
         fun(Call, NewState) ->
-            Caller = maps:get(caller, Call),
-            Callee = maps:get(callee, Call),
-            case UserId =:= Caller orelse UserId =:= Callee of
+            CallerSession = UserId =:= maps:get(caller, Call) andalso
+                            SessionPid =:= maps:get(caller_pid, Call),
+            CalleeSession = UserId =:= maps:get(callee, Call) andalso
+                            SessionPid =:= maps:get(callee_pid, Call),
+            case CallerSession orelse CalleeSession of
                 true ->
-                    Peer = case UserId =:= Caller of true -> Callee; false -> Caller end,
-                    _ = chat_registry:send_to(Peer, #{
+                    PeerPid = case CallerSession of
+                        true -> maps:get(callee_pid, Call);
+                        false -> maps:get(caller_pid, Call)
+                    end,
+                    send_pid(PeerPid, #{
                         <<"type">> => <<"call_hangup">>,
                         <<"call_id">> => CallId,
                         <<"from_user_id">> => UserId
                     }),
-                    {reply, {ok, Peer}, remove_call(CallId, Call, NewState)};
+                    {reply, ok, remove_call(CallId, Call, NewState)};
                 false ->
                     {reply, {error, forbidden}, NewState}
             end
         end);
-handle_call({user_disconnected, UserId}, _From, State) ->
+
+handle_call({session_disconnected, UserId, SessionPid}, _From, State) ->
     case maps:find(UserId, maps:get(users, State)) of
         error ->
             {reply, ok, State};
         {ok, CallId} ->
             Call = maps:get(CallId, maps:get(calls, State)),
-            Peer = case UserId =:= maps:get(caller, Call) of
-                true -> maps:get(callee, Call);
-                false -> maps:get(caller, Call)
-            end,
-            _ = chat_registry:send_to(Peer, #{
-                <<"type">> => <<"call_peer_disconnected">>,
-                <<"call_id">> => CallId,
-                <<"from_user_id">> => UserId
-            }),
-            {reply, ok, remove_call(CallId, Call, State)}
+            CallerSession = UserId =:= maps:get(caller, Call) andalso
+                            SessionPid =:= maps:get(caller_pid, Call),
+            CalleeSession = UserId =:= maps:get(callee, Call) andalso
+                            SessionPid =:= maps:get(callee_pid, Call),
+            case CallerSession orelse CalleeSession of
+                false ->
+                    {reply, ok, State};
+                true ->
+                    PeerPid = case CallerSession of
+                        true -> case maps:get(callee_pid, Call) of
+                            undefined -> undefined;
+                            Pid -> Pid
+                        end;
+                        false -> maps:get(caller_pid, Call)
+                    end,
+                    send_pid(PeerPid, #{
+                        <<"type">> => <<"call_peer_disconnected">>,
+                        <<"call_id">> => CallId,
+                        <<"from_user_id">> => UserId
+                    }),
+                    {reply, ok, remove_call(CallId, Call, State)}
+            end
     end;
+
 handle_call(_Request, _From, State) ->
     {reply, {error, invalid_request}, State}.
 
@@ -189,7 +232,7 @@ handle_info({ring_timeout, CallId}, State) ->
         {ok, Call} when map_get(status, Call) =:= ringing ->
             Payload = #{<<"type">> => <<"call_timeout">>,
                         <<"call_id">> => CallId},
-            _ = chat_registry:send_to(maps:get(caller, Call), Payload),
+            send_pid(maps:get(caller_pid, Call), Payload),
             _ = chat_registry:send_to(maps:get(callee, Call), Payload),
             {noreply, remove_call(CallId, Call, State)};
         _ ->
@@ -219,3 +262,9 @@ cancel_timer(#{timer := Timer}) when is_reference(Timer) ->
     _ = erlang:cancel_timer(Timer),
     ok;
 cancel_timer(_) -> ok.
+
+send_pid(Pid, Data) when is_pid(Pid), is_map(Data) ->
+    Pid ! {ws_send, Data},
+    ok;
+send_pid(_, _) ->
+    ok.
