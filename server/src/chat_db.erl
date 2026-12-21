@@ -120,7 +120,9 @@ create_tables() ->
     create_public_group_tables(),
     case mnesia:wait_for_tables(
         [users, tokens, friends, friend_requests, groups, group_members,
-         group_invites, messages, message_attachments, message_deliveries, user_devices, message_deliveries_v2, group_message_deliveries,
+         group_invites, messages, message_attachments, upload_usage,
+         upload_reservations, uploaded_files, message_deliveries, user_devices,
+         message_deliveries_v2, group_message_deliveries,
          schema_migrations, message_timeline, group_delivery_timeline,
          public_group_messages, public_group_devices, public_group_ack_gaps], 30000) of
         ok ->
@@ -1336,6 +1338,7 @@ save_message(FromId, ToId, Content)
     Id = crypto:strong_rand_bytes(16),
     Timestamp = erlang:system_time(millisecond),
     case mnesia:transaction(fun() ->
+        link_uploaded_attachment(FromId, Content),
         mnesia:write({messages, Id, FromId, ToId, Content, Timestamp}),
         Conversation = conversation_key(FromId, ToId),
         TimelineKey = {Conversation, Timestamp, Id},
@@ -1381,6 +1384,7 @@ save_group_message(FromId, FromDeviceId, GroupId, Content)
                             end, [], group_members)
                 end
         end,
+        link_uploaded_attachment(FromId, Content),
         mnesia:write({messages, Id, FromId, GroupId, Content, Timestamp}),
         mnesia:write({message_timeline,
                       {conversation_key(FromId, GroupId), Timestamp, Id}, Id}),
@@ -1731,6 +1735,7 @@ save_direct_message(FromId, ToId, Content)
             [] ->
                 mnesia:abort(not_friends);
             [_] ->
+                link_uploaded_attachment(FromId, Content),
                 mnesia:write({messages, Id, FromId, ToId, Content, Timestamp}),
                 Conversation = conversation_key(FromId, ToId),
                 mnesia:write({message_timeline, {Conversation, Timestamp, Id}, Id}),
