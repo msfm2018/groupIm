@@ -12,9 +12,8 @@ supervised_runtime_lifecycle() ->
         {ok, Sup} = imdemo_sup:start_link(),
         unlink(Sup),
         ?assert(is_pid(whereis(pg))),
-        ?assert(is_reference(ets:info(imdemo_online_users))),
-        ListenerPid = whereis(ranch_sup),
-        ?assert(is_pid(ListenerPid)),
+        ?assert(ets:info(imdemo_online_users) =/= undefined),
+        ?assertMatch({ok, _}, ranch:get_addr(http_listener)),
         Monitor = erlang:monitor(process, Sup),
         exit(Sup, shutdown),
         receive
