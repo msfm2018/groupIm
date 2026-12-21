@@ -543,7 +543,7 @@ class ChatController {
           }
 
           if (_loadingOlderHistory) {
-            final existingMessages = messages.toList();
+            final existingMessages = List<ChatMessage>.from(messages.value);
             messages
               ..clear()
               ..addAll([...olderMessages, ...existingMessages]);
