@@ -22,6 +22,7 @@ chat_db_test_() ->
              ?_test(legacy_attachment_quota_backfill_case()),
              ?_test(private_group_authorization_case()),
              ?_test(durable_group_delivery_device_ack_case()),
+             ?_test(per_device_delivery_ack_isolated_case()),
              ?_test(public_group_single_copy_selective_ack_case()),
              ?_test(public_group_device_schema_migration_case()),
              ?_test(cursor_pagination_is_stable_case()),
