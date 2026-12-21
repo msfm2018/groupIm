@@ -182,6 +182,153 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Widget _desktopNavRail() {
+    return Container(
+      width: 72,
+      color: const Color(0xFF252A32),
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            const SizedBox(height: 18),
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: const Color(0xFF07C160),
+                borderRadius: BorderRadius.circular(13),
+              ),
+              child: const Icon(Icons.forum_rounded,
+                  color: Colors.white, size: 25),
+            ),
+            const SizedBox(height: 34),
+            _railButton(Icons.chat_bubble_rounded, '消息', true, () {
+              chat.selectGroup();
+            }),
+            _railButton(Icons.person_add_alt_1_rounded, '添加好友', false,
+                _showAddFriendDialog),
+            const Spacer(),
+            _railButton(Icons.logout_rounded, '退出登录', false, chat.disconnect),
+            const SizedBox(height: 18),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _railButton(
+    IconData icon,
+    String tooltip,
+    bool selected,
+    VoidCallback onPressed,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 13),
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        style: IconButton.styleFrom(
+          fixedSize: const Size(48, 48),
+          backgroundColor:
+              selected ? const Color(0xFF34433F) : Colors.transparent,
+          foregroundColor:
+              selected ? const Color(0xFF20D477) : const Color(0xFFB8C0CC),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
+        icon: Icon(icon, size: 23),
+      ),
+    );
+  }
+
+  Widget _desktopChatHeader() {
+    return Obx(() {
+      final id = chat.selectedFriend.value;
+      var isGroup = id == groupPeerId;
+      var title = id.isEmpty ? '选择一个会话' : id;
+      if (id == groupPeerId) {
+        title = '公共群聊';
+      } else {
+        for (final group in chat.privateGroups.value) {
+          if (group['group_id'] == id) {
+            title = (group['name'] ?? id).toString();
+            isGroup = true;
+            break;
+          }
+        }
+        if (title == id) {
+          for (final user in chat.onlineUsers) {
+            if (user['user_id'] == id) {
+              title = (user['nickname'] ?? id).toString();
+              break;
+            }
+          }
+        }
+      }
+
+      return Container(
+        height: 76,
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        decoration: const BoxDecoration(
+          color: Color(0xFFFAFBFC),
+          border: Border(
+            bottom: BorderSide(color: Color(0xFFE7EAF0)),
+          ),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF202632),
+                      )),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Icon(Icons.circle, size: 7,
+                          color: chat.connected.value
+                              ? const Color(0xFF07C160)
+                              : Colors.orange),
+                      const SizedBox(width: 6),
+                      Text(
+                        chat.connected.value
+                            ? (isGroup ? '群聊 · 已连接' : '已连接')
+                            : '正在连接…',
+                        style: const TextStyle(
+                          color: Color(0xFF8993A3),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: '刷新在线列表',
+              onPressed: chat.requestOnlineList,
+              icon: const Icon(Icons.refresh_rounded,
+                  color: Color(0xFF7D8795)),
+            ),
+            IconButton(
+              tooltip: '创建私有群组',
+              onPressed: _showCreateGroupDialog,
+              icon: const Icon(Icons.group_add_outlined,
+                  color: Color(0xFF7D8795)),
+            ),
+          ],
+        ),
+      );
+    });
+  }
+
 Widget chatView() {
   final isWide = _isWide;
 
