@@ -49,20 +49,26 @@ release_recovered_upload(UserId, FileName, Rest) ->
 backfill_legacy_attachment_quota() ->
     case chat_db:legacy_attachment_names() of
         {ok, FileNames} ->
-            Items = lists:filtermap(
-                fun(FileName) ->
-                    Path = filename:join(upload_dir(), binary_to_list(FileName)),
-                    case file:read_file_info(Path) of
-                        {ok, Info} ->
-                            {true, {FileName, Info#file_info.size}};
-                        {error, _Reason} ->
-                            false
-                    end
-                end,
-                FileNames),
-            chat_db:backfill_legacy_uploads(Items);
+            case collect_legacy_upload_items(FileNames, []) of
+                {ok, Items} -> chat_db:backfill_legacy_uploads(Items);
+                {error, Reason} -> {error, {legacy_upload_stat_failed, Reason}}
+            end;
         {error, Reason} ->
             {error, {legacy_attachment_scan_failed, Reason}}
+    end.
+
+collect_legacy_upload_items([], Acc) ->
+    {ok, lists:reverse(Acc)};
+collect_legacy_upload_items([FileName | Rest], Acc) ->
+    Path = filename:join(upload_dir(), binary_to_list(FileName)),
+    case file:read_file_info(Path) of
+        {ok, Info} ->
+            collect_legacy_upload_items(
+                Rest, [{FileName, Info#file_info.size} | Acc]);
+        {error, enoent} ->
+            collect_legacy_upload_items(Rest, Acc);
+        {error, Reason} ->
+            {error, {FileName, Reason}}
     end.
 
 cleanup_stale_uploads(TTLms) ->
