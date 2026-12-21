@@ -6,12 +6,23 @@
 init(Req0, State) ->
     case cowboy_req:method(Req0) of
         <<"POST">> ->
-            handle_logout(Req0, State);
+            Token = bearer_token(Req0),
+            case chat_db:authenticate(Token) of
+                {ok, _UserId} ->
+                    case chat_db:revoke_token(Token) of
+                        ok -> reply(Req0, 200, #{<<"code">> => 0,
+                                                <<"msg">> => <<"已退出登录"/utf8>>}, State);
+                        _ -> reply(Req0, 400, #{<<"code">> => 1,
+                                                <<"msg">> => <<"注销失败"/utf8>>}, State)
+                    end;
+                _ -> reply(Req0, 401, #{<<"code">> => 1,
+                                        <<"msg">> => <<"Token 无效或已过期"/utf8>>}, State)
+            end;
         <<"OPTIONS">> ->
             Headers = #{
                 <<"access-control-allow-origin">> => <<"*">>,
                 <<"access-control-allow-methods">> => <<"POST, OPTIONS">>,
-                <<"access-control-allow-headers">> => <<"content-type">>
+                <<"access-control-allow-headers">> => <<"authorization, content-type">>
             },
             Req = cowboy_req:reply(204, Headers, Req0),
             {ok, Req, State};
@@ -20,28 +31,10 @@ init(Req0, State) ->
                                <<"msg">> => <<"Method Not Allowed">>}, State)
     end.
 
-handle_logout(Req0, State) ->
-    case cowboy_req:read_body(Req0) of
-        {ok, Body, Req1} ->
-            try jsx:decode(Body, [return_maps]) of
-                Data ->
-                    Token = maps:get(<<"token">>, Data, undefined),
-                    case chat_db:revoke_token(Token) of
-                        ok ->
-                            reply(Req1, 200, #{<<"code">> => 0,
-                                               <<"msg">> => <<"已退出登录"/utf8>>}, State);
-                        _ ->
-                            reply(Req1, 400, #{<<"code">> => 1,
-                                               <<"msg">> => <<"Token 格式错误">>}, State)
-                    end
-            catch
-                _:_ ->
-                    reply(Req1, 400, #{<<"code">> => 1,
-                                       <<"msg">> => <<"请求参数错误"/utf8>>}, State)
-            end;
-        {more, _PartialBody, Req1} ->
-            reply(Req1, 413, #{<<"code">> => 1,
-                               <<"msg">> => <<"请求内容过大"/utf8>>}, State)
+bearer_token(Req) ->
+    case cowboy_req:header(<<"authorization">>, Req) of
+        <<"Bearer ", Token/binary>> when byte_size(Token) > 0 -> Token;
+        _ -> undefined
     end.
 
 reply(Req, Status, Map, State) ->
