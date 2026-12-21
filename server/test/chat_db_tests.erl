@@ -294,7 +294,38 @@ upload_quota_reservation_and_cleanup_case() ->
         ?assertEqual(ok, chat_db:reserve_upload_bytes(<<"quotaowner">>, File5, 10)),
         {ok, [{File5, <<"quotaowner">>}]} =
             chat_db:recover_stale_upload_reservations(0),
-        ?assertEqual(ok, chat_db:release_upload(<<"quotaowner">>, File5))
+        ?assertEqual(ok, chat_db:release_upload(<<"quotaowner">>, File5)),
+        File6 = <<"66666666666666666666666666666666.jpg">>,
+        File7 = <<"77777777777777777777777777777777.jpg">>,
+        ?assertEqual(ok, chat_db:begin_upload(<<"quotaowner">>, File6)),
+        ?assertEqual(ok, chat_db:begin_upload(<<"quotaowner">>, File7)),
+        Parent = self(),
+        _ = spawn(fun() ->
+            Parent ! {upload_reservation_result,
+                chat_db:reserve_upload_bytes(<<"quotaowner">>, File6, 30)}
+        end),
+        _ = spawn(fun() ->
+            Parent ! {upload_reservation_result,
+                chat_db:reserve_upload_bytes(<<"quotaowner">>, File7, 30)}
+        end),
+        Results = [
+            receive
+                {upload_reservation_result, Result} -> Result
+            after 5000 ->
+                timeout
+            end,
+            receive
+                {upload_reservation_result, Result} -> Result
+            after 5000 ->
+                timeout
+            end
+        ],
+        ?assertEqual(1, length([ok || ok <- Results])),
+        ?assertEqual(1, length([
+            quota_exceeded || {error, quota_exceeded} <- Results
+        ])),
+        ?assertEqual(ok, chat_db:release_upload(<<"quotaowner">>, File6)),
+        ?assertEqual(ok, chat_db:release_upload(<<"quotaowner">>, File7))
     after
         restore_test_env(upload_user_quota_bytes, PreviousQuota),
         restore_test_env(upload_user_max_concurrent, PreviousConcurrent)
