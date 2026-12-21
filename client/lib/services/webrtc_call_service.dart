@@ -58,21 +58,71 @@ class WebRtcCallService {
     _renderersInitialized = true;
   }
 
-  /// Opens the local camera without creating a peer connection or starting a call.
-  /// Used by Settings > Camera preview to verify device access independently.
-  Future<void> startPreview() async {
+  /// Enumerates camera inputs exposed by the platform media backend.
+  Future<List<MediaDeviceInfo>> listCameras() async {
+    final devices = await navigator.mediaDevices.enumerateDevices();
+    return devices.where((device) => device.kind == 'videoinput').toList();
+  }
+
+  /// Requests camera permission once when needed so Windows can reveal device
+  /// names/IDs, then enumerates again. The temporary stream is always released.
+  Future<List<MediaDeviceInfo>> detectCameras() async {
+    var cameras = await listCameras();
+    if (cameras.isEmpty || cameras.every((camera) =>
+        camera.deviceId.isEmpty || camera.label.trim().isEmpty)) {
+      MediaStream? probe;
+      try {
+        probe = await navigator.mediaDevices.getUserMedia({
+          'audio': false,
+          'video': true,
+        });
+      } catch (error) {
+        debugPrint('Camera permission probe failed: $error');
+      } finally {
+        if (probe != null) {
+          for (final track in probe.getTracks()) {
+            await track.stop();
+          }
+          await probe.dispose();
+        }
+      }
+      cameras = await listCameras();
+    }
+    return cameras;
+  }
+
+  /// Opens a selected local camera without creating a peer connection.
+  Future<void> startPreview({String? deviceId}) async {
     if (_closed) throw StateError('通话服务已关闭');
     await initialize();
+    if (_localStream != null) await stopPreview();
     _videoEnabled = true;
-    _localStream ??= await navigator.mediaDevices.getUserMedia({
+    final videoConstraints = <String, dynamic>{
+      'width': {'ideal': 1280},
+      'height': {'ideal': 720},
+      'frameRate': {'ideal': 30, 'max': 30},
+      if (deviceId != null && deviceId.isNotEmpty) 'deviceId': deviceId,
+    };
+    _localStream = await navigator.mediaDevices.getUserMedia({
       'audio': false,
-      'video': {
-        'facingMode': 'user',
-        'width': {'ideal': 1280},
-        'height': {'ideal': 720},
-      },
+      'video': videoConstraints,
     });
     localRenderer.srcObject = _localStream;
+    onChanged?.call();
+  }
+
+  /// Releases the active preview while keeping renderers available for another
+  /// device selection attempt.
+  Future<void> stopPreview() async {
+    final local = _localStream;
+    _localStream = null;
+    localRenderer.srcObject = null;
+    if (local != null) {
+      for (final track in local.getTracks()) {
+        await track.stop();
+      }
+      await local.dispose();
+    }
     onChanged?.call();
   }
 
