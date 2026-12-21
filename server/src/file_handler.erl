@@ -54,6 +54,12 @@ bearer_token(Req) ->
         _ -> undefined
     end.
 
+%% 文件名只允许 32 位 hex + 扩展名，防止路径穿越
+safe_name(Name) when is_binary(Name) ->
+    re:run(Name, <<"^[0-9a-f]{32}\\.[a-z0-9]{2,5}$">>, [{capture, none}]) =:= match;
+safe_name(_) ->
+    false.
+
 serve(Req0, Path, Size, Mime, State) ->
     Base0 = #{
         <<"content-type">> => Mime,
