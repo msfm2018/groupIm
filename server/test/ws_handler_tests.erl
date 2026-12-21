@@ -12,6 +12,7 @@ private_group_protocol_authorization_test_() ->
              ?_test(direct_message_reconnect_delivery_and_ack_case()),
              ?_test(private_group_reconnect_delivery_and_ack_case()),
              ?_test(public_group_reconnect_delivery_and_ack_case()),
+             ?_test(non_friend_cannot_start_call_case()),
              ?_test(oversized_chat_message_is_rejected_case())
          ]
      end}.
@@ -206,6 +207,25 @@ non_member_cannot_send_or_read_private_group_case() ->
     ?assertEqual(<<"error">>, maps:get(<<"type">>, HistoryData)),
     ?assertEqual([], mnesia:dirty_index_read(messages, GroupId, 4)).
 
+
+non_friend_cannot_start_call_case() ->
+    {ok, <<"callrequester">>, _} =
+        chat_db:register(<<"callrequester">>, <<"secret123">>, <<"Caller">>),
+    {ok, <<"callstranger">>, _} =
+        chat_db:register(<<"callstranger">>, <<"secret123">>, <<"Stranger">>),
+    {ok, <<"callrequester">>, _, Token} =
+        chat_db:login(<<"callrequester">>, <<"secret123">>),
+    State = #{authenticated => true, token => Token,
+              user_id => <<"callrequester">>, nickname => <<"Caller">>},
+    Invite = #{<<"type">> => <<"call_invite">>,
+               <<"call_id">> => <<"call-id-0123456789abcdef">>,
+               <<"callee_id">> => <<"callstranger">>,
+               <<"media">> => <<"audio">>},
+    {reply, {text, Reply}, _} =
+        ws_handler:websocket_handle({text, jsx:encode(Invite)}, State),
+    Data = jsx:decode(Reply, [return_maps]),
+    ?assertEqual(<<"error">>, maps:get(<<"type">>, Data)),
+    ?assertEqual(<<"只能呼叫已添加的好友">>, maps:get(<<"msg">>, Data)).
 
 oversized_chat_message_is_rejected_case() ->
     {ok, <<"limituser">>, _} =
