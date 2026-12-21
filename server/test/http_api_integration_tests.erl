@@ -109,7 +109,26 @@ http_register_login_logout(#{port := Port}) ->
              jsx:encode(#{<<"username">> => Username,
                           <<"password">> => <<"wrong-password">>})},
             [{timeout, 5000}], [{body_format, binary}]),
+    assert_websocket_origin_rejected(Port),
     ok.
+
+assert_websocket_origin_rejected(Port) ->
+    {ok, Socket} = gen_tcp:connect(
+        {127, 0, 0, 1}, Port, [binary, {active, false}], 5000),
+    Request = [
+        "GET /ws HTTP/1.1\\r\\n",
+        "Host: 127.0.0.1:", integer_to_list(Port), "\\r\\n",
+        "Upgrade: websocket\\r\\n",
+        "Connection: Upgrade\\r\\n",
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\\r\\n",
+        "Sec-WebSocket-Version: 13\\r\\n",
+        "Origin: https://attacker.example\\r\\n",
+        "\\r\\n"
+    ],
+    ok = gen_tcp:send(Socket, Request),
+    {ok, Response} = gen_tcp:recv(Socket, 0, 5000),
+    ok = gen_tcp:close(Socket),
+    ?assertMatch({match, _}, re:run(Response, <<"^HTTP/1\\.1 403">>)).
 
 url(Port, Path) ->
     "http://127.0.0.1:" ++ integer_to_list(Port) ++ Path.
