@@ -132,6 +132,36 @@ durable_direct_delivery_ack_case() ->
     ?assertMatch({error, _}, chat_db:save_direct_message(
         <<"deliveralice">>, <<"deliverbob">>, <<"must not queue">>)).
 
+per_device_delivery_ack_isolated_case() ->
+    {ok, <<"devicealice">>, _} =
+        chat_db:register(<<"devicealice">>, <<"secret123">>, <<"Alice">>),
+    {ok, <<"devicebob">>, _} =
+        chat_db:register(<<"devicebob">>, <<"secret123">>, <<"Bob">>),
+    ?assertEqual(ok, chat_db:add_friend(<<"devicealice">>, <<"devicebob">>)),
+    DeviceA = <<"device-a-0123456789">>,
+    DeviceB = <<"device-b-0123456789">>,
+    ?assertEqual(ok, chat_db:register_device(<<"devicebob">>, DeviceA)),
+    ?assertEqual(ok, chat_db:register_device(<<"devicebob">>, DeviceB)),
+    {ok, _Timestamp, EncodedId} =
+        chat_db:save_direct_message(
+            <<"devicealice">>, <<"devicebob">>, <<"multi-device payload">>),
+    MessageId = base64:decode(EncodedId),
+    {ok, [PendingA]} = chat_db:pending_deliveries(
+        <<"devicebob">>, DeviceA, 20, undefined, undefined),
+    {ok, [PendingB]} = chat_db:pending_deliveries(
+        <<"devicebob">>, DeviceB, 20, undefined, undefined),
+    ?assertEqual(EncodedId, maps:get(message_id, PendingA)),
+    ?assertEqual(EncodedId, maps:get(message_id, PendingB)),
+    ?assertEqual(ok, chat_db:ack_delivery(<<"devicebob">>, DeviceA, MessageId)),
+    ?assertEqual({ok, []}, chat_db:pending_deliveries(
+        <<"devicebob">>, DeviceA, 20, undefined, undefined)),
+    {ok, [StillPendingB]} = chat_db:pending_deliveries(
+        <<"devicebob">>, DeviceB, 20, undefined, undefined),
+    ?assertEqual(EncodedId, maps:get(message_id, StillPendingB)),
+    ?assertEqual(ok, chat_db:ack_delivery(<<"devicebob">>, DeviceB, MessageId)),
+    ?assertEqual({ok, []}, chat_db:pending_deliveries(
+        <<"devicebob">>, DeviceB, 20, undefined, undefined)).
+
 pending_delivery_cursor_pagination_case() ->
     {ok, <<"batchsender">>, _} =
         chat_db:register(<<"batchsender">>, <<"secret123">>, <<"Sender">>),
