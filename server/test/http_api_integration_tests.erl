@@ -7,6 +7,8 @@ http_register_login_logout_test_() ->
                    fun http_register_login_logout/1}}.
 
 setup() ->
+    PreviousMnesiaDir = application:get_env(mnesia, dir),
+    PreviousPort = application:get_env(imdemo, http_port),
     _ = application:stop(mnesia),
     Dir = filename:join(
         "/tmp",
@@ -22,9 +24,13 @@ setup() ->
     unlink(Sup),
     {{_, _, _, _}, Port} = ranch:get_addr(http_listener),
     #{dir => Dir, port => Port, supervisor => Sup,
-      started_apps => StartedApps ++ CowboyApps}.
+      started_apps => StartedApps ++ CowboyApps,
+      previous_mnesia_dir => PreviousMnesiaDir,
+      previous_port => PreviousPort}.
 
-cleanup(#{dir := Dir, supervisor := Sup, started_apps := StartedApps}) ->
+cleanup(#{dir := Dir, supervisor := Sup, started_apps := StartedApps,
+          previous_mnesia_dir := PreviousMnesiaDir,
+          previous_port := PreviousPort}) ->
     _ = catch supervisor:terminate_child(Sup, http_listener),
     _ = catch supervisor:terminate_child(Sup, pg),
     _ = catch gen_server:stop(Sup, normal, 15000),
@@ -33,8 +39,12 @@ cleanup(#{dir := Dir, supervisor := Sup, started_apps := StartedApps}) ->
     _ = application:stop(mnesia),
     _ = mnesia:delete_schema([node()]),
     _ = file:del_dir_r(Dir),
-    _ = application:unset_env(imdemo, http_port),
+    restore_env(mnesia, dir, PreviousMnesiaDir),
+    restore_env(imdemo, http_port, PreviousPort),
     ok.
+
+restore_env(App, Key, {ok, Value}) -> application:set_env(App, Key, Value);
+restore_env(App, Key, undefined) -> application:unset_env(App, Key).
 
 http_register_login_logout(#{port := Port}) ->
     Suffix = integer_to_binary(erlang:unique_integer([positive])),
