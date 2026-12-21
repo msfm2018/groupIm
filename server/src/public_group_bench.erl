@@ -39,6 +39,10 @@ run(Count, Writers, Readers, PageSize)
             true -> ok;
             false -> erlang:error({public_group_row_count_mismatch, Count, Stored})
         end,
+        %% One sender device catches up through every other sender's message.
+        %% Its own interleaved messages are represented by ACK-gap rows and
+        %% must be consumed as the contiguous cursor advances.
+        verify_writer_gap_catch_up(hd(WriterDevices), PageSize),
         Pages = read_first_pages(ReaderDevices, PageSize, Count),
         verify_and_ack_pages(Pages, PageSize, Count),
         ok
@@ -131,6 +135,46 @@ write_public_rows(Remaining, UserId, DeviceId, Errors) ->
         _ -> Errors + 1
     end,
     write_public_rows(Remaining - 1, UserId, DeviceId, NextErrors).
+
+verify_writer_gap_catch_up({UserId, DeviceId}, PageSize) ->
+    Started = erlang:monotonic_time(microsecond),
+    Acknowledged = catch_up_writer(UserId, DeviceId, PageSize, 0),
+    Elapsed = erlang:monotonic_time(microsecond) - Started,
+    [{public_group_devices, {UserId, DeviceId}, UserId, DeviceId, AckedSeq}] =
+        mnesia:dirty_read(public_group_devices, {UserId, DeviceId}),
+    [{schema_migrations, public_group_sequence, CurrentSeq}] =
+        mnesia:dirty_read(schema_migrations, public_group_sequence),
+    GapRows = mnesia:dirty_index_read(public_group_ack_gaps, UserId, 3),
+    DeviceGapRows = length([
+        Row || Row = {public_group_ack_gaps, _Key, UserId0, DeviceId0, _Seq}
+                   <- GapRows,
+               UserId0 =:= UserId, DeviceId0 =:= DeviceId
+    ]),
+    case {AckedSeq =:= CurrentSeq, DeviceGapRows} of
+        {true, 0} -> ok;
+        Other -> erlang:error({public_group_gap_catch_up_incomplete,
+                               UserId, DeviceId, CurrentSeq, AckedSeq,
+                               DeviceGapRows, Other})
+    end,
+    Seconds = Elapsed / 1000000,
+    Rate = Acknowledged / max(0.000001, Seconds),
+    io:format(
+        "PUBLIC_GAP_CATCHUP user=~s device=~s acked_messages=~p elapsed_s=~.3f ack_msg_s=~.1f cursor=~p device_gap_rows=~p all_gap_rows_remaining=~p~n",
+        [UserId, DeviceId, Acknowledged, Seconds, Rate, AckedSeq,
+         DeviceGapRows, mnesia:table_info(public_group_ack_gaps, size)]).
+
+catch_up_writer(UserId, DeviceId, PageSize, TotalAcked) ->
+    case chat_db:pending_public_group_deliveries(
+            UserId, DeviceId, PageSize, undefined) of
+        {ok, []} ->
+            TotalAcked;
+        {ok, Messages} ->
+            ok = acknowledge_page(UserId, DeviceId, Messages),
+            catch_up_writer(
+                UserId, DeviceId, PageSize, TotalAcked + length(Messages));
+        {error, Reason} ->
+            erlang:error({public_group_writer_catch_up_failed, Reason})
+    end.
 
 read_first_pages(ReaderDevices, PageSize, Count) ->
     Expected = min(PageSize, Count),
