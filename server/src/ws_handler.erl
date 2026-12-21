@@ -330,6 +330,18 @@ handle_msg(#{<<"type">> := <<"group_kick">>,
         _ -> send_error(<<"成员移除失败">>, State)
     end;
 
+handle_msg(#{<<"type">> := <<"group_transfer_owner">>,
+             <<"group_id">> := GroupId, <<"user_id">> := TargetId}, State)
+        when is_binary(GroupId), is_binary(TargetId) ->
+    case chat_db:transfer_group_ownership(
+            maps:get(user_id, State), GroupId, TargetId) of
+        ok -> send_json(#{<<"type">> => <<"group_owner_transferred">>,
+                          <<"group_id">> => GroupId,
+                          <<"user_id">> => TargetId}, State);
+        {error, target_not_member} -> send_error(<<"新群主必须是现有群成员">>, State);
+        _ -> send_error(<<"只有当前群主可以转让群主身份">>, State)
+    end;
+
 handle_msg(#{<<"type">> := <<"group_set_role">>,
              <<"group_id">> := GroupId, <<"user_id">> := TargetId,
              <<"role">> := RoleBin}, State)
