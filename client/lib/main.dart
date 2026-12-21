@@ -31,12 +31,17 @@ void main() async{
   runApp(const MyApp());
 }
 
-// Android 模拟器访问电脑本机：10.0.2.2
-// 真机请改成电脑的局域网 IP。
-// const String httpBase = 'http://127.0.0.1:8080';
-// const String wsBase = 'ws://127.0.0.1:8080/ws';
-const String httpBase = 'http://8.140.51.191:8080';
-const String wsBase = 'ws://8.140.51.191:8080/ws';
+// Configure endpoints per build; production deployments must use HTTPS/WSS.
+// Android emulator: use http://10.0.2.2:8080 and ws://10.0.2.2:8080/ws.
+// Physical devices: pass the server LAN/domain address via --dart-define.
+const String httpBase = String.fromEnvironment(
+  'GROUPIM_HTTP_BASE',
+  defaultValue: 'http://127.0.0.1:8080',
+);
+const String wsBase = String.fromEnvironment(
+  'GROUPIM_WS_BASE',
+  defaultValue: 'ws://127.0.0.1:8080/ws',
+);
 
 /// 公共群聊的特殊 ID（与后端 __group__ 对应）
 const String groupPeerId = '__group__';
@@ -775,8 +780,8 @@ class _ChatPageState extends State<ChatPage> {
   final chat = ChatController();
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  final usernameController = TextEditingController(text: 'admin');
-  final passwordController = TextEditingController(text: '123456');
+  final usernameController = TextEditingController();
+  final passwordController = TextEditingController();
   final nicknameController = TextEditingController();
   bool registerMode = false;
   final messageController = TextEditingController();
