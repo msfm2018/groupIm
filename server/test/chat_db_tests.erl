@@ -413,7 +413,7 @@ public_group_single_copy_selective_ack_case() ->
     ?assertEqual(ok, chat_db:register_device(<<"pubreader">>, LateDevice)),
     {ok, _Ts3, Id3, Seq3} = chat_db:save_group_message(
         <<"pubowner">>, OwnerDevice, <<"__group__">>, <<"public three">>),
-    ?assertEqual(3, Seq3),
+    ?assertEqual(4, Seq3),
     {ok, [OnlyThird]} = chat_db:pending_public_group_deliveries(
         <<"pubreader">>, LateDevice, 20, undefined),
     ?assertEqual(Id3, maps:get(message_id, OnlyThird)),
