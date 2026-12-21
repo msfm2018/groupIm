@@ -19,12 +19,9 @@ init(Req0, State) ->
                                         <<"msg">> => <<"Token 无效或已过期"/utf8>>}, State)
             end;
         <<"OPTIONS">> ->
-            Headers = #{
-                <<"access-control-allow-origin">> => <<"*">>,
-                <<"access-control-allow-methods">> => <<"POST, OPTIONS">>,
-                <<"access-control-allow-headers">> => <<"authorization, content-type">>
-            },
-            Req = cowboy_req:reply(204, Headers, Req0),
+            Status = case http_cors:allowed(Req0) of true -> 204; false -> 403 end,
+            Req = cowboy_req:reply(Status,
+                http_cors:headers(Req0, <<"POST, OPTIONS">>), <<>>, Req0),
             {ok, Req, State};
         _ ->
             reply(Req0, 405, #{<<"code">> => 1,
@@ -38,9 +35,8 @@ bearer_token(Req) ->
     end.
 
 reply(Req, Status, Map, State) ->
-    Headers = #{
-        <<"content-type">> => <<"application/json; charset=utf-8">>,
-        <<"access-control-allow-origin">> => <<"*">>
-    },
+    Headers = maps:merge(http_cors:headers(Req, <<"POST, OPTIONS">>), #{
+        <<"content-type">> => <<"application/json; charset=utf-8">>
+    }),
     Req1 = cowboy_req:reply(Status, Headers, jsx:encode(Map), Req),
     {ok, Req1, State}.
