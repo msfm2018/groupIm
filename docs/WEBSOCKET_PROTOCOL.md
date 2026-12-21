@@ -18,7 +18,7 @@ The client should persist a stable `device_id` (8–128 bytes) and send it in th
 - `{"type":"history","friend_id":"<user-id>"}` — retrieves the newest page of direct history; both users must still be friends.
 - `{"type":"chat","message":"..."}` — sends to the public lobby.
 - `{"type":"chat","to":"<user-id>","message":"..."}` — sends a direct message; the server checks the bidirectional friend relationship and atomically stores a pending-delivery record.
-- `{"type":"message_ack","message_id":"<base64-message-id>"}` — acknowledges a received direct message. Only the authenticated recipient can clear its pending-delivery record; repeated ACKs are safe.
+- `{"type":"message_ack","room":"direct","message_id":"<base64-message-id>"}` — acknowledges a direct message. Use `room: "group"` or `room: "private_group"` for group messages. ACKs are scoped to the authenticated user and device; repeated ACKs are safe.
 - `{"type":"message_acked","message_id":"..."}` — server acknowledgement that the delivery record has been cleared.
 - `chat_sent` and `chat_queued` responses include the stable `message_id`. These indicate server persistence/online handoff, not recipient acknowledgement.
 
@@ -26,7 +26,12 @@ The client should persist a stable `device_id` (8–128 bytes) and send it in th
 
 Each new direct message and one pending-delivery row per registered recipient device are committed in the same Mnesia transaction. The server pushes the message immediately when the recipient is online; otherwise it returns `chat_queued`. Pending direct messages are replayed only to the authenticated device whose `device_id` owns the pending row. The client deduplicates messages by stable `message_id` and sends `message_ack`; the server removes only that device's pending row. An ACK from device A does not clear device B's pending copy. If an ACK is lost, the message may be delivered again, so this is **at-least-once**, not exactly-once, delivery.
 
-If no device has registered yet, the message is queued to the compatibility device `legacy_device`. Existing account-level pending rows are moved to the first device that registers after the upgrade. Independent per-device read receipts are not implemented. Offline queueing for public/private groups and local offline outgoing-send queues are also not implemented.
+If no device has registered yet, a direct message is queued to the compatibility device `legacy_device`. Existing account-level pending rows are moved to the first device that registers after the upgrade. Independent per-device read receipts are not implemented.
+
+
+### Durable public and private group delivery
+
+Public-lobby and private-group messages are stored with per-device pending-delivery rows in the same Mnesia transaction as the message and timeline entry. Public-lobby messages fan out to all registered accounts; private-group messages fan out only to members checked inside the persistence transaction. Each device ACKs with `message_ack` and its `room` value. On WebSocket authentication, the server replays pending group messages in cursor-based batches of 500, scoped to the authenticated device. If a recipient has no registered device, delivery is queued to `legacy_device` and moved to its first device at registration. Leaving or being removed from a private group purges that user's queued group messages; replay also rechecks membership. Group delivery is at-least-once, so clients deduplicate by `message_id`. Public-lobby fanout currently creates one durable row per recipient device and is intended for the current deployment scale; a very large public community should move to a room-log/per-device-cursor design.
 
 ### History pagination
 
