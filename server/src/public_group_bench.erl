@@ -99,10 +99,8 @@ run_writers(Count, WriterDevices) ->
     ],
     collect_writers(Workers, 0, 0).
 
-collect_writers([], Written, 0) ->
-    case Written of
-        N when N >= 0 -> ok
-    end;
+collect_writers([], _Written, 0) ->
+    ok;
 collect_writers([], Written, Errors) ->
     erlang:error({public_group_benchmark_write_errors, Written, Errors});
 collect_writers(Workers, Written, Errors) ->
@@ -164,7 +162,7 @@ verify_and_ack_pages(
     {AckMicrosA, ok} = timer:tc(fun() -> acknowledge_page(UserId, DeviceA, PageA) end),
     {ok, StillPendingB} = chat_db:pending_public_group_deliveries(
         UserId, DeviceB, PageSize, undefined),
-    ?assert_same_message_ids(PageB, StillPendingB),
+    assert_same_message_ids(PageB, StillPendingB),
     {AckMicrosB, ok} = timer:tc(fun() -> acknowledge_page(UserId, DeviceB, PageB) end),
     {ok, NextPageA} = chat_db:pending_public_group_deliveries(
         UserId, DeviceA, PageSize, undefined),
@@ -222,7 +220,7 @@ acknowledge_one(UserId, DeviceId, Message) ->
         maps:get(delivery_seq, Message),
         base64:decode(maps:get(message_id, Message))).
 
-?assert_same_message_ids(Expected, Actual) ->
+assert_same_message_ids(Expected, Actual) ->
     ExpectedIds = [maps:get(message_id, Message) || Message <- Expected],
     ActualIds = [maps:get(message_id, Message) || Message <- Actual],
     case ExpectedIds =:= ActualIds of
