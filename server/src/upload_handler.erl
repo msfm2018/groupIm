@@ -152,7 +152,16 @@ handle_upload(Req0, State) ->
     case chat_db:authenticate(Token) of
         {ok, UserId} ->
             try
-                receive_file(Req0, UserId, State)
+                case upload_rate_limiter:allow_attempt(peer_ip(Req0), UserId) of
+                    ok ->
+                        receive_file(Req0, UserId, State);
+                    {error, RetryAfter} ->
+                        reply_with_headers(Req0, 429, #{
+                            <<"code">> => 1,
+                            <<"msg">> => <<"上传请求过于频繁，请稍后重试"/utf8>>,
+                            <<"retry_after">> => RetryAfter
+                        }, #{<<"retry-after">> => integer_to_binary(RetryAfter)}, State)
+                end
             catch
                 Class:Reason ->
                     io:format("[UPLOAD] 异常: ~p:~p~n", [Class, Reason]),
@@ -361,8 +370,19 @@ bearer_token(Req) ->
         _ -> undefined
     end.
 
+peer_ip(Req) ->
+    case cowboy_req:peer(Req) of
+        {IP, _Port} -> IP;
+        _ -> unknown
+    end.
+
 reply(Req, Status, Map, State) ->
-    Req2 = cowboy_req:reply(Status, maps:merge(http_cors:headers(Req, <<"POST, OPTIONS">>), #{
+    reply_with_headers(Req, Status, Map, #{}, State).
+
+reply_with_headers(Req, Status, Map, ExtraHeaders, State) ->
+    BaseHeaders = maps:merge(http_cors:headers(Req, <<"POST, OPTIONS">>), #{
         <<"content-type">> => <<"application/json; charset=utf-8">>
-    }), jsx:encode(Map), Req),
+    }),
+    Headers = maps:merge(BaseHeaders, ExtraHeaders),
+    Req2 = cowboy_req:reply(Status, Headers, jsx:encode(Map), Req),
     {ok, Req2, State}.
