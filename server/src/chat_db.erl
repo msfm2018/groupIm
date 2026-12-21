@@ -1187,7 +1187,7 @@ recover_upload_reservations() ->
     end.
 
 recover_stale_upload_reservations(TTLms)
-        when is_integer(TTLms), TTLms > 0 ->
+        when is_integer(TTLms), TTLms >= 0 ->
     Cutoff = erlang:system_time(millisecond) - TTLms,
     case mnesia:transaction(fun() ->
         mnesia:foldl(
