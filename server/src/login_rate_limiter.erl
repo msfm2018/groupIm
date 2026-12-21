@@ -1,7 +1,7 @@
 -module(login_rate_limiter).
 -behaviour(gen_server).
 
--export([start_link/0, allow_attempt/2, reset_account/2]).
+-export([start_link/0, allow_attempt/2, reset_account/2, allow_registration/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2,
          terminate/2, code_change/3]).
 
@@ -21,16 +21,24 @@ allow_attempt(IP, Username) ->
 reset_account(IP, Username) ->
     gen_server:call(?MODULE, {reset_account, IP, account_key(Username)}).
 
+allow_registration(IP) ->
+    gen_server:call(?MODULE, {allow_registration, IP}).
+
 init([]) ->
     WindowMs = positive_env(login_rate_limit_window_ms, 60000),
     PairLimit = positive_env(login_rate_limit_pair_max, 5),
     IpLimit = positive_env(login_rate_limit_ip_max, 30),
+    RegistrationWindowMs = positive_env(registration_rate_limit_window_ms, 60000),
+    RegistrationIpLimit = positive_env(registration_rate_limit_ip_max, 5),
     CleanupRef = erlang:send_after(WindowMs, self(), ?CLEANUP_MESSAGE),
     {ok, #{window_ms => WindowMs,
            pair_limit => PairLimit,
            ip_limit => IpLimit,
            pair_attempts => #{},
            ip_attempts => #{},
+           registration_window_ms => RegistrationWindowMs,
+           registration_ip_limit => RegistrationIpLimit,
+           registration_attempts => #{},
            cleanup_ref => CleanupRef}}.
 
 handle_call({allow_attempt, IP, AccountKey}, _From, State) ->
@@ -61,6 +69,24 @@ handle_call({allow_attempt, IP, AccountKey}, _From, State) ->
 handle_call({reset_account, IP, AccountKey}, _From, State) ->
     PairAttempts = maps:remove({IP, AccountKey}, maps:get(pair_attempts, State)),
     {reply, ok, State#{pair_attempts := PairAttempts}};
+handle_call({allow_registration, IP}, _From, State) ->
+    Now = erlang:monotonic_time(millisecond),
+    WindowMs = maps:get(registration_window_ms, State),
+    Cutoff = Now - WindowMs,
+    Attempts0 = maps:get(registration_attempts, State),
+    {Recent, RetryMs} = bucket_status(
+        maps:get(IP, Attempts0, []),
+        maps:get(registration_ip_limit, State), Cutoff, Now, WindowMs),
+    Attempts = put_or_remove(IP, Recent, Attempts0),
+    case RetryMs of
+        0 ->
+            {reply, ok,
+             State#{registration_attempts := Attempts#{IP => [Now | Recent]}}};
+        _ ->
+            RetrySeconds = erlang:max(1, (RetryMs + 999) div 1000),
+            {reply, {error, RetrySeconds},
+             State#{registration_attempts := Attempts}}
+    end;
 handle_call(_Request, _From, State) ->
     {reply, {error, bad_request}, State}.
 
@@ -72,10 +98,14 @@ handle_info(?CLEANUP_MESSAGE, State) ->
     Cutoff = Now - maps:get(window_ms, State),
     PairAttempts = prune_map(maps:get(pair_attempts, State), Cutoff),
     IpAttempts = prune_map(maps:get(ip_attempts, State), Cutoff),
+    RegistrationCutoff = Now - maps:get(registration_window_ms, State),
+    RegistrationAttempts = prune_map(
+        maps:get(registration_attempts, State), RegistrationCutoff),
     WindowMs = maps:get(window_ms, State),
     CleanupRef = erlang:send_after(WindowMs, self(), ?CLEANUP_MESSAGE),
     {noreply, State#{pair_attempts := PairAttempts,
                      ip_attempts := IpAttempts,
+                     registration_attempts := RegistrationAttempts,
                      cleanup_ref := CleanupRef}};
 handle_info(_Info, State) ->
     {noreply, State}.
