@@ -1,7 +1,3 @@
-import 'dart:async';
-import 'dart:math' as math;
-
-
 import 'package:flutter/foundation.dart';
 // Flutter's current stable SDK marks this compatibility import deprecated.
 // Keep Material widgets while the app's UI migration is staged.
@@ -9,6 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
+
+import 'screens/chat_page.dart';
 
 void main() async{
   WidgetsFlutterBinding.ensureInitialized();
