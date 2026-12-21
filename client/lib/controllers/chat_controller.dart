@@ -645,9 +645,10 @@ class ChatController {
             _incUnread(from);
             if (selectedFriend.value != from) {
               String who = from;
-              for (final u in onlineUsers.value) {
-                if (u['user_id']?.toString() == from) {
-                  who = (u['nickname'] ?? from).toString();
+              for (var i = 0; i < onlineUsers.length; i++) {
+                final user = onlineUsers[i];
+                if (user['user_id']?.toString() == from) {
+                  who = (user['nickname'] ?? from).toString();
                   break;
                 }
               }
