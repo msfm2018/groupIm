@@ -144,6 +144,7 @@ class ChatController {
 
   // 在线用户列表（所有已登录用户，可直接私聊）
   final onlineUsers = <Map<String, dynamic>>[].obsList;
+  final pendingRequests = <Map<String, dynamic>>[].obsList;
   final messages = <ChatMessage>[].obsList;
   final selectedFriend = ''.obs;
 
@@ -255,6 +256,28 @@ class ChatController {
   void requestOnlineList() {
     if (!connected.value) return;
     _ws?.sendJson({'type': 'online_list'});
+    requestFriendRequests();
+  }
+
+  void requestFriendRequests() {
+    if (!connected.value) return;
+    _ws?.sendJson({'type': 'friend_requests'});
+  }
+
+  void sendFriendRequest(String friendId) {
+    final id = friendId.trim();
+    if (!connected.value || id.isEmpty) return;
+    _ws?.sendJson({'type': 'friend_request', 'friend_id': id});
+  }
+
+  void acceptFriendRequest(String friendId) {
+    if (!connected.value) return;
+    _ws?.sendJson({'type': 'friend_accept', 'friend_id': friendId});
+  }
+
+  void rejectFriendRequest(String friendId) {
+    if (!connected.value) return;
+    _ws?.sendJson({'type': 'friend_reject', 'friend_id': friendId});
   }
 
   void selectFriend(String friendId) {
@@ -342,6 +365,36 @@ class ChatController {
           if (selectedFriend.value.isEmpty) {
             selectGroup();
           }
+          break;
+
+        case 'friend_requests':
+          pendingRequests.clear();
+          final requests = data['requests'] as List? ?? [];
+          for (final item in requests) {
+            pendingRequests.add(Map<String, dynamic>.from(item as Map));
+          }
+          break;
+
+        case 'friend_request_received':
+          requestFriendRequests();
+          status.value = '收到新的好友申请';
+          break;
+
+        case 'friend_request_sent':
+          status.value = '好友申请已发送';
+          break;
+
+        case 'friend_added':
+          final friendId = data['user_id']?.toString() ?? '';
+          pendingRequests.removeWhere((item) => item['user_id'] == friendId);
+          status.value = '好友关系已建立';
+          requestOnlineList();
+          break;
+
+        case 'friend_rejected':
+          final rejectedId = data['user_id']?.toString() ?? '';
+          pendingRequests.removeWhere((item) => item['user_id'] == rejectedId);
+          status.value = '已拒绝好友申请';
           break;
 
         case 'user_online':
@@ -1461,9 +1514,14 @@ Widget voiceHoldButton() {
             children: [
               const Expanded(
                 child: Text(
-                  '在线用户',
+                  '好友与在线用户',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
+              ),
+              IconButton(
+                tooltip: '添加好友',
+                onPressed: _showAddFriendDialog,
+                icon: const Icon(Icons.person_add_alt_1),
               ),
               IconButton(
                 tooltip: '刷新在线列表',
@@ -1482,6 +1540,40 @@ Widget voiceHoldButton() {
 
             return ListView(
               children: [
+                if (chat.pendingRequests.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Text(
+                      '好友申请（${chat.pendingRequests.length}）',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  ...chat.pendingRequests.map((request) {
+                    final id = request['user_id'].toString();
+                    final name = (request['nickname'] ?? id).toString();
+                    return ListTile(
+                      dense: true,
+                      title: Text(name),
+                      subtitle: Text(id),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: '接受',
+                            onPressed: () => chat.acceptFriendRequest(id),
+                            icon: const Icon(Icons.check_circle_outline),
+                          ),
+                          IconButton(
+                            tooltip: '拒绝',
+                            onPressed: () => chat.rejectFriendRequest(id),
+                            icon: const Icon(Icons.cancel_outlined),
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                  const Divider(height: 1),
+                ],
                 // 公共群聊
                 _chatTargetTile(
                   context: context,
@@ -1543,6 +1635,41 @@ Widget voiceHoldButton() {
         ),
       ],
     );
+  }
+
+  void _showAddFriendDialog() {
+    final controller = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('添加好友'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: '对方用户 ID',
+            hintText: '输入对方注册时使用的用户名',
+          ),
+          onSubmitted: (_) {
+            chat.sendFriendRequest(controller.text);
+            Navigator.of(dialogContext).pop();
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              chat.sendFriendRequest(controller.text);
+              Navigator.of(dialogContext).pop();
+            },
+            child: const Text('发送申请'),
+          ),
+        ],
+      ),
+    ).whenComplete(controller.dispose);
   }
 
   /// 右侧聊天对象：选中时左侧色条 + 背景高亮 + 勾选
