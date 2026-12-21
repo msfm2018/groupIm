@@ -63,7 +63,7 @@ create_tables() ->
     lists:foreach(fun create_table/1, Tables),
     case mnesia:wait_for_tables([users, tokens, friends, messages], 30000) of
         ok ->
-            seed(),
+            maybe_seed(),
             ok;
         {timeout, BadTables} ->
             {error, {mnesia_tables_timeout, BadTables}};
@@ -82,6 +82,13 @@ create_table({Table, Attributes}) ->
             ok;
         {aborted, Reason} ->
             erlang:error({create_table_failed, Table, Reason})
+    end.
+
+%% Demo accounts are opt-in and must never be created by default.
+maybe_seed() ->
+    case application:get_env(imdemo, seed_demo_data, false) of
+        true -> seed();
+        _ -> ok
     end.
 
 seed() ->
