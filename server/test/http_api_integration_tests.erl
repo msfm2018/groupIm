@@ -170,7 +170,7 @@ http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
         httpc:request(get, {FileUrl, []}, [{timeout, 5000}], [{body_format, binary}]),
 
     RecipientUsername = <<"recipient", Suffix/binary>>,
-    {ok, OtherUsername, _} =
+    {ok, RecipientUsername, _} =
         chat_db:register(RecipientUsername, Password, <<"Upload Recipient">>),
     {ok, _OtherUserId, _OtherNickname, RecipientToken} =
         chat_db:login(RecipientUsername, Password),
