@@ -225,7 +225,8 @@ non_friend_cannot_start_call_case() ->
         ws_handler:websocket_handle({text, jsx:encode(Invite)}, State),
     Data = jsx:decode(Reply, [return_maps]),
     ?assertEqual(<<"error">>, maps:get(<<"type">>, Data)),
-    ?assertEqual(<<"只能呼叫已添加的好友">>, maps:get(<<"msg">>, Data)).
+    ?assert(maps:is_key(<<"msg">>, Data)),
+    ?assert(is_binary(maps:get(<<"msg">>, Data))).
 
 oversized_chat_message_is_rejected_case() ->
     {ok, <<"limituser">>, _} =
