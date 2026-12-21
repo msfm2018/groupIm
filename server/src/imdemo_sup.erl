@@ -29,6 +29,6 @@ init([]) ->
         }
     ],
     {ok, {
-        #{strategy => one_for_one, intensity => 5, period => 10},
+        #{strategy => rest_for_one, intensity => 5, period => 10},
         Children
     }}.
