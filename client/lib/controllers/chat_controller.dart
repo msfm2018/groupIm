@@ -43,6 +43,10 @@ class ChatController {
   final groupMemberRows = <Map<String, dynamic>>[].obsList;
   final groupMembersGroupId = ''.obs;
   final messages = <ChatMessage>[].obsList;
+  final historyHasMore = false.obs;
+  final historyLoading = false.obs;
+  Map<String, dynamic>? _historyCursor;
+  bool _loadingOlderHistory = false;
   final selectedFriend = ''.obs;
 
   /// 私聊未读数量：userId -> count
@@ -235,6 +239,10 @@ class ChatController {
   void selectFriend(String friendId) {
     selectedFriend.value = friendId;
     messages.clear();
+    _historyCursor = null;
+    historyHasMore.value = false;
+    historyLoading.value = false;
+    _loadingOlderHistory = false;
 
     // 打开该会话时清零未读
     if (friendId != groupPeerId && unread.value.containsKey(friendId)) {
@@ -243,17 +251,32 @@ class ChatController {
       unread.value = next;
     }
 
-    if (!connected.value) return;
+    _requestHistory();
+  }
 
+  void _requestHistory({Map<String, dynamic>? cursor}) {
+    if (!connected.value) return;
+    final friendId = selectedFriend.value;
+    final data = <String, dynamic>{'type': 'history'};
     if (friendId == groupPeerId) {
-      _ws?.sendJson({'type': 'history', 'room': 'group'});
+      data['room'] = 'group';
     } else if (friendId.startsWith('grp_')) {
-      _ws?.sendJson({
-        'type': 'history', 'room': 'private_group', 'group_id': friendId,
-      });
+      data['room'] = 'private_group';
+      data['group_id'] = friendId;
     } else {
-      _ws?.sendJson({'type': 'history', 'friend_id': friendId});
+      data['friend_id'] = friendId;
     }
+    if (cursor != null) data['cursor'] = cursor;
+    _ws?.sendJson(data);
+  }
+
+  /// 在聊天列表顶部加载更早的消息。
+  void loadOlderHistory() {
+    if (!connected.value || !historyHasMore.value ||
+        historyLoading.value || _historyCursor == null) return;
+    historyLoading.value = true;
+    _loadingOlderHistory = true;
+    _requestHistory(cursor: _historyCursor);
   }
 
   /// 选择公共群聊
@@ -496,6 +519,7 @@ class ChatController {
           final groupHistoryId = room == 'private_group'
               ? (data['group_id'] ?? '').toString()
               : groupPeerId;
+          final olderMessages = <ChatMessage>[];
 
           for (final item in list) {
             final row = Map<String, dynamic>.from(item as Map);
@@ -507,16 +531,26 @@ class ChatController {
                     ? groupPeerId
                     : (from == username.value ? to : from);
 
-            messages.add(
-              ChatMessage(
-                from: from,
-                to: to,
-                peerId: peerId,
-                message: row['message'].toString(),
-                timestamp: (row['timestamp'] ?? 0) as int,
-              ),
-            );
+            olderMessages.add(ChatMessage(
+              from: from,
+              to: to,
+              peerId: peerId,
+              message: row['message'].toString(),
+              timestamp: (row['timestamp'] ?? 0) as int,
+            ));
           }
+
+          if (_loadingOlderHistory) {
+            messages.insertAll(0, olderMessages);
+          } else {
+            messages.addAll(olderMessages);
+          }
+          _historyCursor = data['next_cursor'] is Map
+              ? Map<String, dynamic>.from(data['next_cursor'] as Map)
+              : null;
+          historyHasMore.value = data['has_more'] == true;
+          historyLoading.value = false;
+          _loadingOlderHistory = false;
           break;
 
         case 'chat_sent':
@@ -829,6 +863,10 @@ class ChatController {
     groupMemberRows.clear();
     selectedFriend.value = '';
     messages.clear();
+    _historyCursor = null;
+    historyHasMore.value = false;
+    historyLoading.value = false;
+    _loadingOlderHistory = false;
     unread.value = {};
     status.value = '已退出';
   }
