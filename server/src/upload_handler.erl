@@ -278,6 +278,13 @@ finish_upload_result({quota_exceeded, Req2}, Path, Name, UserId, _Kind, _Ext, St
     reply(Req2, 413, #{
         <<"code">> => 1,
         <<"msg">> => <<"用户附件存储额度不足"/utf8>>
+    }, State);
+finish_upload_result({global_quota_exceeded, Req2}, Path, Name, UserId, _Kind, _Ext, State) ->
+    _ = file:delete(Path),
+    _ = chat_db:release_upload(UserId, Name),
+    reply(Req2, 507, #{
+        <<"code">> => 1,
+        <<"msg">> => <<"服务器附件存储空间不足"/utf8>>
     }, State).
 %% 流式写盘，不把整个文件放进内存
 stream_part(Req0, Io, Size0, UserId, FileName) ->
