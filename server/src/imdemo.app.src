@@ -9,7 +9,10 @@
       cowboy,
       mysql
     ]},
-    {env, [{http_port, 8080}, {upload_dir, "uploads"}, {cors_allowed_origins, []},\n           {login_rate_limit_window_ms, 60000},\n           {login_rate_limit_pair_max, 5},\n           {login_rate_limit_ip_max, 30}]},
+    {env, [{http_port, 8080}, {upload_dir, "uploads"}, {cors_allowed_origins, []},
+           {login_rate_limit_window_ms, 60000},
+           {login_rate_limit_pair_max, 5},
+           {login_rate_limit_ip_max, 30}]},
     {modules, []},
     {licenses, ["Apache-2.0"]},
     {links, []}
