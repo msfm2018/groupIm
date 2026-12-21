@@ -188,7 +188,7 @@ save_file(Filename, Req1, UserId, State) ->
         {Kind, _Mime} ->
             Name = <<(random_hex())/binary, Ext/binary>>,
             Path = filename:join(upload_dir(), binary_to_list(Name)),
-            case file:open(Path, [write, binary, raw]) of
+            case file:open(Path, [write, binary, raw, exclusive]) of
                 {ok, Io} ->
                     case chat_db:begin_upload(UserId, Name) of
                         ok ->
