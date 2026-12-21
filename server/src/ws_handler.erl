@@ -426,6 +426,62 @@ send_group_message(Content, State) ->
     end.
 
 %% ============================================================
+%% Send and read private group messages
+%% ============================================================
+
+send_private_group_message(GroupId, Content, State) ->
+    UserId = maps:get(user_id, State),
+    case chat_db:is_group_member(UserId, GroupId) of
+        false -> send_error(<<"你不是该群成员，无权发送消息">>, State);
+        true ->
+            case chat_db:save_message(UserId, GroupId, Content) of
+                {ok, Timestamp} ->
+                    Payload = #{<<"type">> => <<"chat">>,
+                                <<"room">> => <<"private_group">>,
+                                <<"group_id">> => GroupId,
+                                <<"from">> => UserId, <<"to">> => GroupId,
+                                <<"message">> => Content,
+                                <<"timestamp">> => Timestamp},
+                    case chat_db:group_members(GroupId, UserId) of
+                        {ok, Members} ->
+                            lists:foreach(
+                                fun(M) ->
+                                    MemberId = maps:get(user_id, M),
+                                    case MemberId =:= UserId of
+                                        true -> ok;
+                                        false -> chat_registry:send_to(MemberId, Payload)
+                                    end
+                                end, Members),
+                            send_json(#{<<"type">> => <<"chat_sent">>,
+                                        <<"room">> => <<"private_group">>,
+                                        <<"group_id">> => GroupId,
+                                        <<"timestamp">> => Timestamp}, State);
+                        _ -> send_error(<<"群成员列表读取失败">>, State)
+                    end;
+                _ -> send_error(<<"群聊消息保存失败">>, State)
+            end
+    end.
+
+send_private_group_history(GroupId, State)
+        when is_binary(GroupId), byte_size(GroupId) > 0 ->
+    UserId = maps:get(user_id, State),
+    case chat_db:group_history(UserId, GroupId, 100) of
+        {ok, Rows} ->
+            Messages = [#{<<"from">> => maps:get(from_id, M),
+                          <<"to">> => maps:get(to_id, M),
+                          <<"message">> => maps:get(message, M),
+                          <<"timestamp">> => maps:get(timestamp, M)}
+                        || M <- Rows],
+            send_json(#{<<"type">> => <<"history">>,
+                        <<"room">> => <<"private_group">>,
+                        <<"group_id">> => GroupId,
+                        <<"messages">> => Messages}, State);
+        _ -> send_error(<<"无权查看该群聊天记录">>, State)
+    end;
+send_private_group_history(_, State) ->
+    send_error(<<"群组 ID 无效">>, State).
+
+%% ============================================================
 %% 发送私人单聊消息
 %% ============================================================
 
