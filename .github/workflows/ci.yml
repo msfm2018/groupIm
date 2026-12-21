@@ -47,3 +47,30 @@ jobs:
         run: rebar3 compile
       - name: EUnit
         run: rebar3 eunit
+
+  android-release-build:
+    name: Android release APK smoke build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Build release APK (debug-signed smoke artifact)
+        run: >-
+          flutter build apk --release
+          --dart-define=GROUPIM_HTTP_BASE=http://127.0.0.1:8080
+          --dart-define=GROUPIM_WS_BASE=ws://127.0.0.1:8080/ws
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: groupim-android-release-smoke
+          path: client/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
