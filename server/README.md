@@ -10,7 +10,11 @@ rebar3 eunit
 rebar3 shell
 ```
 
-默认监听 HTTP 8080，路由：
+生产启动应使用 OTP release/service manager 启动 `imdemo` 应用，不要直接单独启动 handler 或 Cowboy listener。
+
+默认监听 HTTP 8080（可通过应用环境变量 `imdemo.http_port` 修改）。Cowboy HTTP/WebSocket listener 与 OTP `pg` 进程由 `imdemo_sup` 监督；在线用户 ETS 表由 supervisor 持有，应用停止或 supervisor 重启时会随生命周期清理/重建。
+
+路由：
 
 - `POST /register`：注册。
 - `POST /login`：登录并签发 Token。
