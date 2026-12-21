@@ -39,6 +39,9 @@
     pending_deliveries/5,
     ack_delivery/2,
     ack_delivery/3,
+    save_group_message/4,
+    pending_group_deliveries/5,
+    ack_group_delivery/3,
     history/3,
     history_page/5
 ]).
@@ -94,13 +97,14 @@ create_tables() ->
         {message_deliveries, [id, user_id, message_id, created_at]},
         {user_devices, [id, user_id, device_id, created_at, last_seen]},
         {message_deliveries_v2, [id, user_id, device_id, message_id, created_at]},
+        {group_message_deliveries, [id, user_id, device_id, message_id, room, conversation_id, created_at]},
         {schema_migrations, [version, applied_at]}
     ],
     lists:foreach(fun create_table/1, Tables),
     create_message_timeline_table(),
     case mnesia:wait_for_tables(
         [users, tokens, friends, friend_requests, groups, group_members,
-         group_invites, messages, message_attachments, message_deliveries, user_devices, message_deliveries_v2,
+         group_invites, messages, message_attachments, message_deliveries, user_devices, message_deliveries_v2, group_message_deliveries,
          schema_migrations,
          message_timeline], 30000) of
         ok ->
@@ -249,6 +253,8 @@ ensure_indexes() ->
             {user_devices, user_id},
             {message_deliveries_v2, user_id},
             {message_deliveries_v2, device_id}
+            ,{group_message_deliveries, user_id}
+            ,{group_message_deliveries, device_id}
         ]
     ).
 
@@ -972,6 +978,127 @@ save_message(FromId, ToId, Content)
         {aborted, Reason} -> {error, Reason}
     end.
 
+
+%% Persist public/private group messages and fan out durable per-device rows atomically.
+%% Public lobby recipients are all registered accounts; private-group recipients
+%% are read under the same transaction that verifies the sender's membership.
+save_group_message(FromId, FromDeviceId, GroupId, Content)
+        when is_binary(FromId), is_binary(FromDeviceId),
+             is_binary(GroupId), is_binary(Content) ->
+    Id = crypto:strong_rand_bytes(16),
+    Timestamp = erlang:system_time(millisecond),
+    Room = case GroupId of
+        <<"__group__">> -> <<"group">>;
+        _ -> <<"private_group">>
+    end,
+    case mnesia:transaction(fun() ->
+        RecipientIds = case Room of
+            <<"group">> ->
+                mnesia:foldl(
+                    fun({users, UserId, _Username, _Hash, _Nickname}, Acc) ->
+                        [UserId | Acc]
+                    end, [], users);
+            <<"private_group">> ->
+                case mnesia:read(group_members, {GroupId, FromId}, read) of
+                    [] -> mnesia:abort(not_group_member);
+                    [_] ->
+                        mnesia:foldl(
+                            fun({group_members, _Key, Gid, UserId, _Role, _Joined}, Acc)
+                                    when Gid =:= GroupId -> [UserId | Acc];
+                               (_, Acc) -> Acc
+                            end, [], group_members)
+                end
+        end,
+        mnesia:write({messages, Id, FromId, GroupId, Content, Timestamp}),
+        mnesia:write({message_timeline,
+                      {{group, GroupId}, Timestamp, Id}, Id}),
+        case extract_attachment_filename(Content) of
+            {ok, FileName} ->
+                mnesia:write({message_attachments, {FileName, Id}, FileName, Id});
+            none -> ok
+        end,
+        lists:foreach(
+            fun(RecipientId) ->
+                DeviceRows = mnesia:index_read(user_devices, RecipientId, 3),
+                DeviceIds = case DeviceRows of
+                    [] -> [<<"legacy_device">>];
+                    _ -> [Device || {user_devices, _Key, _User, Device, _Created, _Seen}
+                                      <- DeviceRows]
+                end,
+                lists:foreach(
+                    fun(DeviceId) ->
+                        case RecipientId =:= FromId andalso DeviceId =:= FromDeviceId of
+                            true -> ok;
+                            false ->
+                                Key = {RecipientId, DeviceId, Id},
+                                mnesia:write({group_message_deliveries, Key,
+                                              RecipientId, DeviceId, Id, Room,
+                                              GroupId, Timestamp})
+                        end
+                    end, DeviceIds)
+            end, lists:usort(RecipientIds)),
+        Timestamp
+    end) of
+        {atomic, SavedAt} -> {ok, SavedAt, base64:encode(Id)};
+        {aborted, Reason} -> {error, Reason}
+    end;
+save_group_message(_, _, _, _) ->
+    {error, invalid_arguments}.
+
+pending_group_deliveries(UserId, DeviceId, Limit, AfterTs, AfterId)
+        when is_binary(UserId), is_binary(DeviceId),
+             is_integer(Limit), Limit > 0, Limit =< 500,
+             ((AfterTs =:= undefined andalso AfterId =:= undefined) orelse
+              (is_integer(AfterTs) andalso is_binary(AfterId) andalso
+               byte_size(AfterId) =:= 16)) ->
+    case mnesia:transaction(fun() ->
+        Rows = mnesia:index_read(group_message_deliveries, DeviceId, 4),
+        DeviceRows = [Row || Row = {group_message_deliveries, _Key, User,
+                                     Device, _MessageId, _Room, _Conversation, _Created}
+                                 <- Rows,
+                             User =:= UserId, Device =:= DeviceId],
+        Ordered = lists:sort(
+            fun(A, B) ->
+                {element(8, A), element(5, A)} =< {element(8, B), element(5, B)}
+            end, DeviceRows),
+        Eligible = case {AfterTs, AfterId} of
+            {undefined, undefined} -> Ordered;
+            {Ts, Id} ->
+                [Row || Row = {group_message_deliveries, _Key, _User, _Device,
+                               MessageId, _Room, _Conversation, Created} <- Ordered,
+                        Created > Ts orelse (Created =:= Ts andalso MessageId > Id)]
+        end,
+        Selected = lists:sublist(Eligible, Limit),
+        [begin
+            [{messages, MessageId, FromId, ToId, Content, Timestamp}] =
+                mnesia:read(messages, MessageId, read),
+            #{message_id => base64:encode(MessageId), from_id => FromId,
+              to_id => ToId, message => Content, timestamp => Timestamp,
+              room => Room, group_id => ConversationId}
+         end || {group_message_deliveries, _Key, _User, _Device, MessageId,
+                  Room, ConversationId, _Created} <- Selected]
+    end) of
+        {atomic, Messages} -> {ok, Messages};
+        {aborted, Reason} -> {error, Reason}
+    end;
+pending_group_deliveries(_, _, _, _, _) ->
+    {error, invalid_arguments}.
+
+ack_group_delivery(UserId, DeviceId, MessageId)
+        when is_binary(UserId), is_binary(DeviceId),
+             is_binary(MessageId), byte_size(MessageId) =:= 16 ->
+    case mnesia:transaction(fun() ->
+        Key = {UserId, DeviceId, MessageId},
+        case mnesia:read(group_message_deliveries, Key, write) of
+            [] -> already_acknowledged;
+            [_] -> mnesia:delete({group_message_deliveries, Key}), acknowledged
+        end
+    end) of
+        {atomic, _} -> ok;
+        {aborted, Reason} -> {error, Reason}
+    end;
+ack_group_delivery(_, _, _) ->
+    {error, invalid_arguments}.
 
 %% Persist a direct message and its recipient's pending-delivery record
 %% atomically. The delivery row survives disconnects and server restarts.
