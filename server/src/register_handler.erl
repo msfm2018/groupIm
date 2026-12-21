@@ -5,6 +5,7 @@
 
 init(Req0, State) ->
     case cowboy_req:method(Req0) of
+        <<"OPTIONS">> -> handle_options(Req0, State);
         <<"POST">> -> handle_register(Req0, State);
         _ -> reply(Req0, 405, #{
             <<"code">> => 1,
@@ -49,10 +50,16 @@ handle_register(Req0, State) ->
             }, State)
     end.
 
+handle_options(Req0, State) ->
+    Status = case http_cors:allowed(Req0) of true -> 204; false -> 403 end,
+    Req1 = cowboy_req:reply(Status,
+        http_cors:headers(Req0, <<"POST, OPTIONS">>), <<>>, Req0),
+    {ok, Req1, State}.
+
 reply(Req, Status, Map, State) ->
     Body = jsx:encode(Map),
-    Req2 = cowboy_req:reply(Status, #{
-        <<"content-type">> => <<"application/json; charset=utf-8">>,
-        <<"access-control-allow-origin">> => <<"*">>
-    }, Body, Req),
+    Headers = maps:merge(http_cors:headers(Req, <<"POST, OPTIONS">>), #{
+        <<"content-type">> => <<"application/json; charset=utf-8">>
+    }),
+    Req2 = cowboy_req:reply(Status, Headers, Body, Req),
     {ok, Req2, State}.
