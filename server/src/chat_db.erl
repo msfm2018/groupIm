@@ -1123,15 +1123,26 @@ reserve_upload_bytes(UserId, FileName, Bytes)
         case mnesia:read(upload_reservations, FileName, write) of
             [{upload_reservations, FileName, UserId, FileReserved, _CreatedAt, active}] ->
                 {Used, Reserved, Active} = read_upload_usage(UserId, write),
-                case Used + Reserved + Bytes =< Quota of
-                    true ->
+                {GlobalUsed, GlobalReserved, GlobalActive} =
+                    read_upload_usage(global, write),
+                UserWithinQuota = Used + Reserved + Bytes =< Quota,
+                GlobalQuota = positive_upload_config(
+                    global_upload_quota_bytes, 10737418240),
+                GlobalWithinQuota =
+                    GlobalUsed + GlobalReserved + Bytes =< GlobalQuota,
+                case {UserWithinQuota, GlobalWithinQuota} of
+                    {true, true} ->
                         mnesia:write({upload_reservations, FileName, UserId,
                                       FileReserved + Bytes,
                                       erlang:system_time(millisecond), active}),
                         write_upload_usage(UserId, Used, Reserved + Bytes, Active),
+                        write_upload_usage(global, GlobalUsed,
+                                           GlobalReserved + Bytes, GlobalActive),
                         ok;
-                    false ->
-                        {error, quota_exceeded}
+                    {false, _} ->
+                        {error, quota_exceeded};
+                    {true, false} ->
+                        {error, global_quota_exceeded}
                 end;
             [{upload_reservations, FileName, UserId, _FileReserved, _CreatedAt, deleting}] ->
                 {error, reservation_not_active};
@@ -1151,9 +1162,13 @@ release_upload(UserId, FileName)
         case mnesia:read(upload_reservations, FileName, write) of
             [{upload_reservations, FileName, UserId, FileReserved, _CreatedAt, _Status}] ->
                 {Used, Reserved, Active} = read_upload_usage(UserId, write),
+                {GlobalUsed, GlobalReserved, GlobalActive} =
+                    read_upload_usage(global, write),
                 write_upload_usage(UserId, Used,
                     erlang:max(0, Reserved - FileReserved),
                     erlang:max(0, Active - 1)),
+                write_upload_usage(global, GlobalUsed,
+                    erlang:max(0, GlobalReserved - FileReserved), GlobalActive),
                 mnesia:delete({upload_reservations, FileName}),
                 ok;
             [] ->
@@ -1177,10 +1192,14 @@ commit_upload(UserId, FileName, Size)
                 case mnesia:read(uploaded_files, FileName, write) of
                     [] ->
                         {Used, Reserved, Active} = read_upload_usage(UserId, write),
+                        {GlobalUsed, GlobalReserved, GlobalActive} =
+                            read_upload_usage(global, write),
                         Now = erlang:system_time(millisecond),
                         write_upload_usage(UserId, Used + Size,
                             erlang:max(0, Reserved - Size),
                             erlang:max(0, Active - 1)),
+                        write_upload_usage(global, GlobalUsed + Size,
+                            erlang:max(0, GlobalReserved - Size), GlobalActive),
                         mnesia:delete({upload_reservations, FileName}),
                         mnesia:write({uploaded_files, FileName, UserId,
                                       Size, Now, unreferenced}),
@@ -1257,8 +1276,12 @@ finish_upload_cleanup(FileName) when is_binary(FileName) ->
         case mnesia:read(uploaded_files, FileName, write) of
             [{uploaded_files, FileName, OwnerId, Size, _CreatedAt, deleting}] ->
                 {Used, Reserved, Active} = read_upload_usage(OwnerId, write),
+                {GlobalUsed, GlobalReserved, GlobalActive} =
+                    read_upload_usage(global, write),
                 write_upload_usage(OwnerId, erlang:max(0, Used - Size),
                                    Reserved, Active),
+                write_upload_usage(global, erlang:max(0, GlobalUsed - Size),
+                                   GlobalReserved, GlobalActive),
                 mnesia:delete({uploaded_files, FileName}),
                 ok;
             [] -> ok;
