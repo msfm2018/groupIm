@@ -579,34 +579,57 @@ secure_equal(<<A, ARest/binary>>, <<B, BRest/binary>>, Acc) ->
 
 login(Username, Password)
         when is_binary(Username), is_binary(Password) ->
-    Token = base64:encode(crypto:strong_rand_bytes(32)),
-    Now = erlang:system_time(millisecond),
-    case mnesia:transaction(fun() ->
-        case mnesia:read(users, Username, write) of
-            [{users, UserId, _Name, StoredHash, Nickname}] ->
-                case verify_password(Password, StoredHash) of
-                    true ->
-                        case is_legacy_password_hash(StoredHash) of
-                            true ->
-                                mnesia:write({users, UserId, Username,
-                                              password_hash(Password), Nickname});
-                            false ->
-                                ok
-                        end,
-                        mnesia:write({tokens, Token, UserId, Now}),
-                        {ok, UserId, Nickname, Token};
-                    false ->
-                        {error, <<"账号或密码错误">>}
-                end;
-            _ ->
-                {error, <<"账号或密码错误">>}
-        end
-    end) of
-        {atomic, Result} -> Result;
-        {aborted, Reason} -> {error, unicode:characters_to_binary(io_lib:format("数据库错误: ~p", [Reason]))}
-    end;
+    login_attempt(Username, Password, 2);
 login(_, _) ->
     {error, <<"用户名或密码格式错误">>}.
+
+%% PBKDF2 is intentionally performed outside the Mnesia transaction. Holding
+%% a write lock on the user row during 210k hash iterations serializes logins
+%% for the same account and increases contention for unrelated DB work.
+login_attempt(Username, Password, Retries) ->
+    case mnesia:dirty_read(users, Username) of
+        [{users, UserId, _Name, StoredHash, Nickname}] ->
+            case verify_password(Password, StoredHash) of
+                false ->
+                    {error, <<"账号或密码错误">>};
+                true ->
+                    NewHash = case is_legacy_password_hash(StoredHash) of
+                        true -> password_hash(Password);
+                        false -> StoredHash
+                    end,
+                    Token = base64:encode(crypto:strong_rand_bytes(32)),
+                    Now = erlang:system_time(millisecond),
+                    case mnesia:transaction(fun() ->
+                        case mnesia:read(users, Username, write) of
+                            [{users, UserId, _CurrentName, StoredHash, CurrentNickname}] ->
+                                case NewHash =:= StoredHash of
+                                    true -> ok;
+                                    false ->
+                                        mnesia:write({users, UserId, Username,
+                                                      NewHash, CurrentNickname})
+                                end,
+                                mnesia:write({tokens, Token, UserId, Now}),
+                                {ok, UserId, CurrentNickname, Token};
+                            [{users, UserId, _CurrentName, _ChangedHash, _CurrentNickname}] ->
+                                retry;
+                            _ ->
+                                {error, <<"账号或密码错误">>}
+                        end
+                    end) of
+                        {atomic, retry} when Retries > 0 ->
+                            login_attempt(Username, Password, Retries - 1);
+                        {atomic, retry} ->
+                            {error, <<"账号状态已变化，请重试"/utf8>>};
+                        {atomic, Result} ->
+                            Result;
+                        {aborted, Reason} ->
+                            {error, unicode:characters_to_binary(
+                                io_lib:format("数据库错误: ~p", [Reason]))}
+                    end
+            end;
+        _ ->
+            {error, <<"账号或密码错误">>}
+    end.
 
 %% 注册新用户。用户名只允许 3-20 位英文字母、数字和下划线。
 %% 密码至少 6 位；昵称为 1-30 个 UTF-8 字节以内的文本（此处按字节限制）。
