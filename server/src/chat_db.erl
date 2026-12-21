@@ -142,7 +142,7 @@ backfill_message_rows(Id) ->
     end,
     backfill_message_rows(mnesia:dirty_next(messages, Id)).
 
-conversation_key(FromId, <<"__group__">>) ->
+conversation_key(_FromId, <<"__group__">>) ->
     {public_lobby};
 conversation_key(_FromId, <<"grp_", _/binary>> = GroupId) ->
     {private_group, GroupId};
@@ -916,9 +916,9 @@ timeline_page(Conversation, Limit, BeforeTs, BeforeId) ->
             OrderedKeys = lists:reverse(SelectedNewestFirst),
             Messages = [
                 begin
-                    [{messages, Id, From, To, Content, Timestamp}] =
+                    [{messages, StoredId, From, To, Content, Timestamp}] =
                         mnesia:read(messages, MessageId, read),
-                    #{message_id => base64:encode(Id), from_id => From,
+                    #{message_id => base64:encode(StoredId), from_id => From,
                       to_id => To, message => Content, timestamp => Timestamp}
                 end
                 || {_Conversation, _Ts, MessageId} <- OrderedKeys
