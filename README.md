@@ -5,6 +5,11 @@
 ## 项目结构
 
 - `client/`：Flutter 客户端。
+  - `lib/core/`：运行配置。
+  - `lib/models/`：聊天消息模型。
+  - `lib/controllers/`：RxFlare 聊天状态控制器。
+  - `lib/services/`：HTTP 认证服务。
+  - `lib/screens/`：聊天界面和媒体组件。
 - `server/`：Erlang/OTP + Cowboy 服务端。
 - `docs/V2.0_UPGRADE_PLAN.md`：v2.0 全面升级任务、风险和验收进度。
 - `docs/WEBSOCKET_PROTOCOL.md`：WebSocket 认证、好友、公共群聊和私有群组协议。
