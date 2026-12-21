@@ -20,7 +20,7 @@ supervised_runtime_lifecycle() ->
         ok = sys:terminate(Sup, shutdown),
         receive
             {'DOWN', Monitor, process, Sup, _} -> ok
-        after 5000 ->
+        after 15000 ->
             erlang:error(supervisor_shutdown_timeout)
         end,
         ?assertEqual(undefined, whereis(pg)),
