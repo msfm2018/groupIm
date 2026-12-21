@@ -17,6 +17,7 @@ chat_db_test_() ->
              ?_test(upload_content_validation_case()),
              ?_test(private_group_authorization_case()),
              ?_test(cursor_pagination_is_stable_case()),
+             ?_test(message_timeline_backfill_case()),
              {timeout, 120, ?_test(history_page_performance_smoke_case())},
              ?_test(secondary_indexes_exist_case())
          ]
@@ -246,6 +247,44 @@ cursor_pagination_is_stable_case() ->
     ?assertEqual(5, length(lists:usort(AllIds))),
     ?assertEqual(5, length(AllIds)),
     ?assertEqual(null, maps:get(next_cursor, Third)).
+
+message_timeline_backfill_case() ->
+    {ok, <<"migratealice">>, _} =
+        chat_db:register(<<"migratealice">>, <<"secret123">>, <<"Migrate Alice">>),
+    {ok, <<"migratebob">>, _} =
+        chat_db:register(<<"migratebob">>, <<"secret123">>, <<"Migrate Bob">>),
+    ?assertEqual(ok, chat_db:add_friend(<<"migratealice">>, <<"migratebob">>)),
+    Ts = 1700000001000,
+    DirectConversation = {direct, <<"migratealice">>, <<"migratebob">>},
+    DirectId1 = <<1:128>>,
+    DirectId2 = <<2:128>>,
+    mnesia:dirty_write({messages, DirectId1, <<"migratebob">>,
+                        <<"migratealice">>, <<"legacy reply">>, Ts}),
+    mnesia:dirty_write({messages, DirectId2, <<"migratealice">>,
+                        <<"migratebob">>, <<"legacy message">>, Ts + 1}),
+    mnesia:dirty_delete(message_timeline, {DirectConversation, Ts, DirectId1}),
+    mnesia:dirty_delete(message_timeline, {DirectConversation, Ts + 1, DirectId2}),
+    PublicId = <<3:128>>,
+    PublicTs = Ts + 2,
+    mnesia:dirty_write({messages, PublicId, <<"migratealice">>,
+                        <<"__group__">>, <<"legacy public">>, PublicTs}),
+    mnesia:dirty_delete(
+        message_timeline, {{public_lobby}, PublicTs, PublicId}),
+    mnesia:dirty_delete(schema_migrations, message_timeline_v1),
+    %% Re-running start simulates upgrading an existing database.
+    ok = chat_db:start(),
+    {ok, DirectPage} = chat_db:history_page(
+        <<"migratealice">>, <<"migratebob">>, 100, undefined, undefined),
+    DirectMessages = maps:get(messages, DirectPage),
+    ?assertEqual(2, length(DirectMessages)),
+    ?assertEqual(
+        [<<"migratebob">>, <<"migratealice">>],
+        [maps:get(from_id, M) || M <- DirectMessages]),
+    {ok, PublicPage} = chat_db:history_page(
+        <<"migratealice">>, <<"__group__">>, 100, undefined, undefined),
+    ?assert(lists:any(
+        fun(M) -> maps:get(message, M) =:= <<"legacy public">> end,
+        maps:get(messages, PublicPage))).
 
 history_page_performance_smoke_case() ->
     {ok, <<"benchuser">>, _} =
