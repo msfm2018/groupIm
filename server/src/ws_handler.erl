@@ -29,7 +29,7 @@ websocket_handle({text, Msg}, #{authenticated := false} = State) ->
         case Data of
             #{<<"type">> := <<"auth">>, <<"token">> := Token} = Auth
                     when is_binary(Token), byte_size(Token) > 0 ->
-                DeviceId = maps:get(<<"device_id">>, Auth, <<"legacy">>),
+                DeviceId = maps:get(<<"device_id">>, Auth, <<"legacy_device">>),
                 case is_binary(DeviceId) andalso byte_size(DeviceId) >= 8
                      andalso byte_size(DeviceId) =< 128 of
                     true -> authenticate_connection(Token, DeviceId, State);
@@ -674,7 +674,7 @@ websocket_info({deliver_pending_after, UserId, DeviceId, AfterTs, AfterId},
     case chat_db:authenticate(Token) of
         {ok, UserId} ->
             case chat_db:pending_deliveries(UserId, DeviceId, 500, AfterTs, AfterId) of
-                {ok, Messages} -> pending_delivery_reply(Messages, UserId, State);
+                {ok, Messages} -> pending_delivery_reply(Messages, UserId, DeviceId, State);
                 {error, _} -> {ok, State}
             end;
         _ -> {stop, State}
