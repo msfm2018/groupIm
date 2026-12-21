@@ -107,7 +107,7 @@ create_tables() ->
         {messages, [id, from_id, to_id, content, timestamp]},
         {message_attachments, [id, file_name, message_id]},
         {upload_usage, [id, used_bytes, reserved_bytes, active_uploads]},
-        {upload_reservations, [id, user_id, reserved_bytes, created_at]},
+        {upload_reservations, [id, user_id, reserved_bytes, created_at, status]},
         {uploaded_files, [id, owner_id, size, created_at, status]},
         {message_deliveries, [id, user_id, message_id, created_at]},
         {user_devices, [id, user_id, device_id, created_at, last_seen]},
@@ -1078,7 +1078,7 @@ begin_upload(UserId, FileName)
                     true -> {error, too_many_uploads};
                     false ->
                         Now = erlang:system_time(millisecond),
-                        mnesia:write({upload_reservations, FileName, UserId, 0, Now}),
+                        mnesia:write({upload_reservations, FileName, UserId, 0, Now, active}),
                         write_upload_usage(UserId, Used, Reserved, Active + 1),
                         ok
                 end;
@@ -1098,18 +1098,20 @@ reserve_upload_bytes(UserId, FileName, Bytes)
     Quota = positive_upload_config(upload_user_quota_bytes, 1073741824),
     case mnesia:transaction(fun() ->
         case mnesia:read(upload_reservations, FileName, write) of
-            [{upload_reservations, FileName, UserId, FileReserved, _CreatedAt}] ->
+            [{upload_reservations, FileName, UserId, FileReserved, _CreatedAt, active}] ->
                 {Used, Reserved, Active} = read_upload_usage(UserId, write),
                 case Used + Reserved + Bytes =< Quota of
                     true ->
                         mnesia:write({upload_reservations, FileName, UserId,
                                       FileReserved + Bytes,
-                                      erlang:system_time(millisecond)}),
+                                      erlang:system_time(millisecond), active}),
                         write_upload_usage(UserId, Used, Reserved + Bytes, Active),
                         ok;
                     false ->
                         {error, quota_exceeded}
                 end;
+            [{upload_reservations, FileName, UserId, _FileReserved, _CreatedAt, deleting}] ->
+                {error, reservation_not_active};
             _ ->
                 {error, reservation_not_found}
         end
@@ -1124,7 +1126,7 @@ release_upload(UserId, FileName)
         when is_binary(UserId), is_binary(FileName) ->
     case mnesia:transaction(fun() ->
         case mnesia:read(upload_reservations, FileName, write) of
-            [{upload_reservations, FileName, UserId, FileReserved, _CreatedAt}] ->
+            [{upload_reservations, FileName, UserId, FileReserved, _CreatedAt, _Status}] ->
                 {Used, Reserved, Active} = read_upload_usage(UserId, write),
                 write_upload_usage(UserId, Used,
                     erlang:max(0, Reserved - FileReserved),
@@ -1148,7 +1150,7 @@ commit_upload(UserId, FileName, Size)
              is_integer(Size), Size > 0 ->
     case mnesia:transaction(fun() ->
         case mnesia:read(upload_reservations, FileName, write) of
-            [{upload_reservations, FileName, UserId, Size, _CreatedAt}] ->
+            [{upload_reservations, FileName, UserId, Size, _CreatedAt, active}] ->
                 case mnesia:read(uploaded_files, FileName, write) of
                     [] ->
                         {Used, Reserved, Active} = read_upload_usage(UserId, write),
@@ -1163,7 +1165,7 @@ commit_upload(UserId, FileName, Size)
                     [_] ->
                         {error, file_already_committed}
                 end;
-            [{upload_reservations, FileName, UserId, _Reserved, _CreatedAt}] ->
+            [{upload_reservations, FileName, UserId, _Reserved, _CreatedAt, _Status}] ->
                 {error, reservation_size_mismatch};
             _ ->
                 {error, reservation_not_found}
@@ -1178,7 +1180,7 @@ commit_upload(_, _, _) ->
 recover_upload_reservations() ->
     case mnesia:transaction(fun() ->
         mnesia:foldl(
-            fun({upload_reservations, FileName, UserId, _Bytes, _CreatedAt}, Acc) ->
+            fun({upload_reservations, FileName, UserId, _Bytes, _CreatedAt, _Status}, Acc) ->
                 [{FileName, UserId} | Acc]
             end, [], upload_reservations)
     end) of
@@ -1191,8 +1193,10 @@ recover_stale_upload_reservations(TTLms)
     Cutoff = erlang:system_time(millisecond) - TTLms,
     case mnesia:transaction(fun() ->
         mnesia:foldl(
-            fun({upload_reservations, FileName, UserId, _FileReserved, CreatedAt}, Acc)
+            fun({upload_reservations, FileName, UserId, _FileReserved, CreatedAt, active}, Acc)
                     when CreatedAt =< Cutoff ->
+                    mnesia:write({upload_reservations, FileName, UserId,
+                                  _FileReserved, CreatedAt, deleting}),
                     [{FileName, UserId} | Acc];
                (_, Acc) ->
                     Acc
