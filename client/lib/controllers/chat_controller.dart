@@ -12,8 +12,10 @@ import 'package:record/record.dart'
 
 import '../core/app_config.dart';
 import '../models/chat_message.dart';
+import '../services/auth_service.dart';
 
 class ChatController {
+  final AuthService _authService = AuthService();
   final username = ''.obs;
   final nickname = ''.obs;
   final token = ''.obs;
@@ -57,24 +59,16 @@ class ChatController {
   Future<void> login(String name, String password) async {
     try {
       status.value = '正在登录...';
-
-      final response = await http.post(
-        Uri.parse('$httpBase/login'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'username': name, 'password': password}),
-      );
-
-      final data = jsonDecode(response.body);
-
-      if (response.statusCode != 200 || data['code'] != 0) {
-        status.value = data['msg'] ?? '登录失败';
+      final response = await _authService.login(name, password);
+      if (!response.isSuccess) {
+        status.value = response.data['msg']?.toString() ?? '登录失败';
         return;
       }
 
+      final data = response.data;
       username.value = data['user_id'] ?? data['user'];
       nickname.value = data['nickname'] ?? username.value;
       token.value = data['token'];
-
       loggedIn.value = true;
       await connect();
     } catch (e) {
@@ -89,23 +83,13 @@ class ChatController {
   ) async {
     try {
       status.value = '正在创建账号...';
-      final response = await http.post(
-        Uri.parse('$httpBase/register'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'username': name,
-          'password': password,
-          'nickname': displayName,
-        }),
+      final response = await _authService.register(
+        name, password, displayName,
       );
-
-      final data = jsonDecode(utf8.decode(response.bodyBytes));
-      if ((response.statusCode != 200 && response.statusCode != 201) ||
-          data['code'] != 0) {
-        status.value = (data['msg'] ?? '注册失败').toString();
+      if (!response.isSuccess) {
+        status.value = response.data['msg']?.toString() ?? '注册失败';
         return;
       }
-
       status.value = '注册成功，正在登录...';
       await login(name, password);
     } catch (e) {
@@ -827,6 +811,13 @@ class ChatController {
         );
       } catch (e) {
         debugPrint('服务端注销失败：$e');
+  Future<void> disconnect() async {
+    final currentToken = token.value;
+    if (currentToken.isNotEmpty) {
+      try {
+        await _authService.logout(currentToken);
+      } catch (e) {
+        debugPrint('服务端注销失败：$e');
       }
     }
 
@@ -843,15 +834,13 @@ class ChatController {
     loggedIn.value = false;
     token.value = '';
     onlineUsers.clear();
+    pendingRequests.clear();
+    privateGroups.clear();
+    groupInvites.clear();
+    groupMemberRows.clear();
     messages.clear();
     selectedFriend.value = '';
     unread.value = {};
     status.value = '已退出';
   }
 
-  Future<void> dispose() async {
-    _recordTimer?.cancel();
-    await _recorder?.dispose();
-    await disconnect();
-  }
-}
