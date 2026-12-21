@@ -1,10 +1,13 @@
 -module(chat_db).
 
+-define(TOKEN_TTL_MS, 604800000). %% 7 days
+
 -export([
     start/0,
     login/2,
     register/3,
     authenticate/1,
+    revoke_token/1,
     get_friends/1,
     get_user/1,
     add_friend/2,
@@ -156,17 +159,38 @@ register(Username, Password, Nickname)
 register(_, _, _) ->
     {error, <<"注册参数格式错误">>}.
 
-authenticate(Token) when is_binary(Token) ->
+authenticate(Token) when is_binary(Token), byte_size(Token) > 0 ->
+    Now = erlang:system_time(millisecond),
     case mnesia:transaction(fun() ->
-        case mnesia:read(tokens, Token, read) of
-            [{tokens, Token, UserId, _CreatedAt}] -> {ok, UserId};
-            [] -> {error, invalid_token}
+        case mnesia:read(tokens, Token, write) of
+            [{tokens, Token, UserId, CreatedAt}]
+                    when is_integer(CreatedAt),
+                         Now >= CreatedAt,
+                         Now - CreatedAt =< ?TOKEN_TTL_MS ->
+                {ok, UserId};
+            [{tokens, Token, _UserId, _CreatedAt}] ->
+                mnesia:delete({tokens, Token}),
+                {error, expired_token};
+            [] ->
+                {error, invalid_token}
         end
     end) of
         {atomic, Result} -> Result;
         {aborted, _} -> {error, database_error}
     end;
 authenticate(_) ->
+    {error, invalid_token}.
+
+%% Revoke a session token. The operation is intentionally idempotent.
+revoke_token(Token) when is_binary(Token), byte_size(Token) > 0 ->
+    case mnesia:transaction(fun() ->
+        mnesia:delete({tokens, Token}),
+        ok
+    end) of
+        {atomic, ok} -> ok;
+        {aborted, Reason} -> {error, Reason}
+    end;
+revoke_token(_) ->
     {error, invalid_token}.
 
 get_user(UserId) ->
