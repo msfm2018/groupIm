@@ -588,6 +588,8 @@ secondary_indexes_exist_case() ->
     ?assertEqual(ordered_set, mnesia:table_info(message_timeline, type)),
     ?assertEqual(ordered_set, mnesia:table_info(group_delivery_timeline, type)),
     ?assertEqual(ordered_set, mnesia:table_info(public_group_messages, type)),
+    ?assertEqual(ordered_set, mnesia:table_info(public_group_ack_gaps, type)),
+    ?assert(lists:member(3, mnesia:table_info(public_group_ack_gaps, index))),
     MessageIndexes = mnesia:table_info(messages, index),
     FriendIndexes = mnesia:table_info(friends, index),
     GroupMemberIndexes = mnesia:table_info(group_members, index),
