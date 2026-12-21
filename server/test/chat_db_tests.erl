@@ -368,7 +368,6 @@ legacy_attachment_quota_backfill_case() ->
         {ok, OutsiderId, _} =
             chat_db:register(OutsiderId, <<"secret123">>, <<"Legacy Outsider">>),
         ?assertEqual(ok, chat_db:add_friend(UserId, PeerId)),
-        ?assertEqual(ok, chat_db:add_friend(UserId, OutsiderId)),
         mnesia:dirty_write({
             messages, MessageId, UserId, PeerId, Content, 1700000003000
         }),
@@ -399,9 +398,8 @@ legacy_attachment_quota_backfill_case() ->
         ?assertMatch(
             {ok, _, _},
             chat_db:save_direct_message(PeerId, UserId, Content)),
-        ?assertEqual(
-            {error, attachment_access_denied},
-            chat_db:save_direct_message(OutsiderId, UserId, Content)),
+        ?assert(chat_db:can_access_attachment(PeerId, FileName)),
+        ?assertNot(chat_db:can_access_attachment(OutsiderId, FileName)),
         ?assertMatch(
             [{uploaded_files, FileName, <<"__legacy__">>, 4, _, referenced}],
             mnesia:dirty_read(uploaded_files, FileName)),
