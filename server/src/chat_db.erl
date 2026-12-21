@@ -42,6 +42,8 @@
     save_group_message/4,
     pending_group_deliveries/5,
     ack_group_delivery/3,
+    pending_public_group_deliveries/4,
+    ack_public_group_delivery/4,
     history/3,
     history_page/5
 ]).
@@ -98,15 +100,19 @@ create_tables() ->
         {user_devices, [id, user_id, device_id, created_at, last_seen]},
         {message_deliveries_v2, [id, user_id, device_id, message_id, created_at]},
         {group_message_deliveries, [id, user_id, device_id, message_id, room, conversation_id, created_at]},
+        {public_group_messages, [seq, message_id, from_id, content, timestamp]},
+        {public_group_devices, [id, user_id, device_id, acked_seq, acked_gaps]},
         {schema_migrations, [version, applied_at]}
     ],
     lists:foreach(fun create_table/1, Tables),
     create_message_timeline_table(),
     create_group_delivery_timeline_table(),
+    create_public_group_tables(),
     case mnesia:wait_for_tables(
         [users, tokens, friends, friend_requests, groups, group_members,
          group_invites, messages, message_attachments, message_deliveries, user_devices, message_deliveries_v2, group_message_deliveries,
-         schema_migrations, message_timeline, group_delivery_timeline], 30000) of
+         schema_migrations, message_timeline, group_delivery_timeline,
+         public_group_messages, public_group_devices], 30000) of
         ok ->
             ensure_indexes(),
             backfill_message_timeline(),
@@ -132,6 +138,25 @@ create_message_timeline_table() ->
         {aborted, {already_exists, message_timeline}} -> ok;
         {aborted, Reason} ->
             erlang:error({create_table_failed, message_timeline, Reason})
+    end.
+
+%% Public group messages are stored once. Per-device ACK state tracks the
+%% highest contiguous acknowledged sequence plus out-of-order ACK gaps.
+create_public_group_tables() ->
+    create_ordered_table(public_group_messages,
+        [seq, message_id, from_id, content, timestamp]),
+    create_table({public_group_devices,
+        [id, user_id, device_id, acked_seq, acked_gaps]}).
+
+create_ordered_table(Name, Attributes) ->
+    case mnesia:create_table(Name, [
+        {attributes, Attributes},
+        {type, ordered_set},
+        {disc_copies, [node()]}
+    ]) of
+        {atomic, ok} -> ok;
+        {aborted, {already_exists, Name}} -> ok;
+        {aborted, Reason} -> erlang:error({create_table_failed, Name, Reason})
     end.
 
 %% Ordered per-device index for bounded group-delivery pagination.
@@ -1064,11 +1089,7 @@ save_group_message(FromId, FromDeviceId, GroupId, Content)
     end,
     case mnesia:transaction(fun() ->
         RecipientIds = case Room of
-            <<"group">> ->
-                mnesia:foldl(
-                    fun({users, UserId, _Username, _Hash, _Nickname}, Acc) ->
-                        [UserId | Acc]
-                    end, [], users);
+            <<"group">> -> [];
             <<"private_group">> ->
                 case mnesia:read(group_members, {GroupId, FromId}, read) of
                     [] -> mnesia:abort(not_group_member);
@@ -1088,34 +1109,163 @@ save_group_message(FromId, FromDeviceId, GroupId, Content)
                 mnesia:write({message_attachments, {FileName, Id}, FileName, Id});
             none -> ok
         end,
-        lists:foreach(
-            fun(RecipientId) ->
-                DeviceRows = mnesia:index_read(user_devices, RecipientId, 3),
-                DeviceIds = case DeviceRows of
-                    [] -> [<<"legacy_device">>];
-                    _ -> [Device || {user_devices, _Key, _User, Device, _Created, _Seen}
-                                      <- DeviceRows]
-                end,
+        case Room of
+            <<"group">> ->
+                Seq = next_public_group_sequence(),
+                mnesia:write({public_group_messages, Seq, Id, FromId, Content, Timestamp}),
+                %% The sending device must not receive its own public message.
+                ensure_public_group_device(FromId, FromDeviceId),
+                acknowledge_public_group_sequence(FromId, FromDeviceId, Seq),
+                {Timestamp, Seq};
+            <<"private_group">> ->
                 lists:foreach(
-                    fun(DeviceId) ->
-                        case RecipientId =:= FromId andalso DeviceId =:= FromDeviceId of
-                            true -> ok;
-                            false ->
-                                Key = {RecipientId, DeviceId, Id},
-                                DeliveryRow = {group_message_deliveries, Key,
-                                               RecipientId, DeviceId, Id, Room,
-                                               GroupId, Timestamp},
-                                mnesia:write(DeliveryRow),
-                                write_group_delivery_timeline(DeliveryRow)
-                        end
-                    end, DeviceIds)
-            end, lists:usort(RecipientIds)),
-        Timestamp
+                    fun(RecipientId) ->
+                        DeviceRows = mnesia:index_read(user_devices, RecipientId, 3),
+                        DeviceIds = case DeviceRows of
+                            [] -> [<<"legacy_device">>];
+                            _ -> [Device || {user_devices, _Key, _User, Device, _Created, _Seen}
+                                              <- DeviceRows]
+                        end,
+                        lists:foreach(
+                            fun(DeviceId) ->
+                                case RecipientId =:= FromId andalso DeviceId =:= FromDeviceId of
+                                    true -> ok;
+                                    false ->
+                                        Key = {RecipientId, DeviceId, Id},
+                                        DeliveryRow = {group_message_deliveries, Key,
+                                                       RecipientId, DeviceId, Id, Room,
+                                                       GroupId, Timestamp},
+                                        mnesia:write(DeliveryRow),
+                                        write_group_delivery_timeline(DeliveryRow)
+                                end
+                            end, DeviceIds)
+                    end, lists:usort(RecipientIds)),
+                {Timestamp, undefined}
+        end
     end) of
-        {atomic, SavedAt} -> {ok, SavedAt, base64:encode(Id)};
+        {atomic, {SavedAt, Seq}} ->
+            case Seq of
+                undefined -> {ok, SavedAt, base64:encode(Id)};
+                _ -> {ok, SavedAt, base64:encode(Id), Seq}
+            end;
         {aborted, Reason} -> {error, Reason}
     end;
 save_group_message(_, _, _, _) ->
+    {error, invalid_arguments}.
+
+next_public_group_sequence() ->
+    Seq = case mnesia:read(schema_migrations, public_group_sequence, write) of
+        [{schema_migrations, public_group_sequence, Current}] -> Current + 1;
+        [] -> 1
+    end,
+    mnesia:write({schema_migrations, public_group_sequence, Seq}),
+    Seq.
+
+current_public_group_sequence() ->
+    case mnesia:read(schema_migrations, public_group_sequence, read) of
+        [{schema_migrations, public_group_sequence, Current}] -> Current;
+        [] -> 0
+    end.
+
+ensure_public_group_device(UserId, DeviceId) ->
+    Key = {UserId, DeviceId},
+    case mnesia:read(public_group_devices, Key, write) of
+        [] ->
+            mnesia:write({public_group_devices, Key, UserId, DeviceId,
+                          current_public_group_sequence(), []});
+        [_] -> ok
+    end.
+
+acknowledge_public_group_sequence(UserId, DeviceId, Seq) ->
+    Key = {UserId, DeviceId},
+    [{public_group_devices, Key, UserId, DeviceId, Acked, Gaps}] =
+        mnesia:read(public_group_devices, Key, write),
+    case Seq =< Acked of
+        true -> ok;
+        false when Seq =:= Acked + 1 ->
+            {NewAcked, NewGaps} = advance_public_ack(Acked + 1, Gaps),
+            mnesia:write({public_group_devices, Key, UserId, DeviceId,
+                          NewAcked, NewGaps});
+        false ->
+            mnesia:write({public_group_devices, Key, UserId, DeviceId,
+                          Acked, ordsets:add_element(Seq, Gaps)})
+    end.
+
+advance_public_ack(Acked, Gaps) ->
+    Next = Acked + 1,
+    case ordsets:is_element(Next, Gaps) of
+        true -> advance_public_ack(Next, ordsets:del_element(Next, Gaps));
+        false -> {Acked, Gaps}
+    end.
+
+pending_public_group_deliveries(UserId, DeviceId, Limit, AfterSeq)
+        when is_binary(UserId), is_binary(DeviceId),
+             is_integer(Limit), Limit > 0, Limit =< 500,
+             (AfterSeq =:= undefined orelse
+              (is_integer(AfterSeq) andalso AfterSeq >= 0)) ->
+    case mnesia:transaction(fun() ->
+        ensure_public_group_device(UserId, DeviceId),
+        [{public_group_devices, _Key, UserId, DeviceId, Acked, Gaps}] =
+            mnesia:read(public_group_devices, {UserId, DeviceId}, read),
+        StartSeq = case AfterSeq of undefined -> Acked; Value -> max(Acked, Value) end,
+        collect_public_group_messages(UserId, DeviceId, StartSeq, Limit, Gaps, [])
+    end) of
+        {atomic, Messages} -> {ok, Messages};
+        {aborted, Reason} -> {error, Reason}
+    end;
+pending_public_group_deliveries(_, _, _, _) ->
+    {error, invalid_arguments}.
+
+collect_public_group_messages(_UserId, _DeviceId, _Seq, 0, _Gaps, Acc) ->
+    lists:reverse(Acc);
+collect_public_group_messages(UserId, DeviceId, Seq, Remaining, Gaps, Acc) ->
+    case mnesia:next(public_group_messages, Seq) of
+        '$end_of_table' -> lists:reverse(Acc);
+        NextSeq when is_integer(NextSeq) ->
+            case mnesia:read(public_group_messages, NextSeq, read) of
+                [{public_group_messages, NextSeq, MessageId, FromId, Content, Timestamp}] ->
+                    case ordsets:is_element(NextSeq, Gaps) of
+                        true ->
+                            collect_public_group_messages(
+                                UserId, DeviceId, NextSeq, Remaining, Gaps, Acc);
+                        false ->
+                            Message = #{
+                                message_id => base64:encode(MessageId),
+                                from_id => FromId,
+                                to_id => <<"__group__">>,
+                                message => Content,
+                                timestamp => Timestamp,
+                                room => <<"group">>,
+                                group_id => <<"__group__">>,
+                                delivery_seq => NextSeq
+                            },
+                            collect_public_group_messages(
+                                UserId, DeviceId, NextSeq, Remaining - 1,
+                                Gaps, [Message | Acc])
+                    end;
+                [] ->
+                    collect_public_group_messages(
+                        UserId, DeviceId, NextSeq, Remaining, Gaps, Acc)
+            end
+    end.
+
+ack_public_group_delivery(UserId, DeviceId, Seq, MessageId)
+        when is_binary(UserId), is_binary(DeviceId),
+             is_integer(Seq), Seq > 0,
+             is_binary(MessageId), byte_size(MessageId) =:= 16 ->
+    case mnesia:transaction(fun() ->
+        case mnesia:read(public_group_messages, Seq, read) of
+            [{public_group_messages, Seq, MessageId, _FromId, _Content, _Timestamp}] ->
+                ensure_public_group_device(UserId, DeviceId),
+                acknowledge_public_group_sequence(UserId, DeviceId, Seq),
+                ok;
+            _ -> mnesia:abort(invalid_public_group_ack)
+        end
+    end) of
+        {atomic, ok} -> ok;
+        {aborted, Reason} -> {error, Reason}
+    end;
+ack_public_group_delivery(_, _, _, _) ->
     {error, invalid_arguments}.
 
 pending_group_deliveries(UserId, DeviceId, Limit, AfterTs, AfterId)
@@ -1255,6 +1405,7 @@ register_device(UserId, DeviceId)
     Now = erlang:system_time(millisecond),
     case mnesia:transaction(fun() ->
         Key = {UserId, DeviceId},
+        ensure_public_group_device(UserId, DeviceId),
         case mnesia:read(user_devices, Key, write) of
             [{user_devices, Key, UserId, DeviceId, CreatedAt, _}] ->
                 mnesia:write({user_devices, Key, UserId, DeviceId, CreatedAt, Now});
