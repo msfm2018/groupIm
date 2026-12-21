@@ -332,7 +332,7 @@ class ChatController {
     for (final item in combined) {
       final key = item.messageId?.isNotEmpty == true
           ? item.messageId!
-          : '${item.from}|\${item.to}|\${item.timestamp}|\${item.message}';
+          : '${item.from}|${item.to}|${item.timestamp}|${item.message}';
       if (seen.add(key)) unique.add(item);
     }
     messages
