@@ -10,6 +10,12 @@ setup() ->
     PreviousMnesiaDir = application:get_env(mnesia, dir),
     PreviousPort = application:get_env(imdemo, http_port),
     PreviousCorsOrigins = application:get_env(imdemo, cors_allowed_origins),
+    PreviousUploadDir = application:get_env(imdemo, upload_dir),
+    UploadDir = filename:join(
+        "/tmp",
+        "groupim_http_upload_" ++ integer_to_list(erlang:unique_integer([positive]))
+    ),
+    ok = filelib:ensure_dir(filename:join(UploadDir, "placeholder")),
     _ = application:stop(mnesia),
     Dir = filename:join(
         "/tmp",
@@ -19,22 +25,26 @@ setup() ->
     ok = application:set_env(mnesia, dir, Dir),
     ok = application:set_env(imdemo, http_port, 0),
     ok = application:set_env(imdemo, cors_allowed_origins, [<<"https://client.example">>]),
+    ok = application:set_env(imdemo, upload_dir, UploadDir),
     ok = chat_db:start(),
     {ok, StartedApps} = application:ensure_all_started(inets),
     {ok, CowboyApps} = application:ensure_all_started(cowboy),
     {ok, Sup} = imdemo_sup:start_link(),
     unlink(Sup),
     {{_, _, _, _}, Port} = ranch:get_addr(http_listener),
-    #{dir => Dir, port => Port, supervisor => Sup,
+    #{dir => Dir, port => Port, upload_dir => UploadDir, supervisor => Sup,
       started_apps => StartedApps ++ CowboyApps,
       previous_mnesia_dir => PreviousMnesiaDir,
       previous_port => PreviousPort,
-      previous_cors_origins => PreviousCorsOrigins}.
+      previous_cors_origins => PreviousCorsOrigins,
+      previous_upload_dir => PreviousUploadDir}.
 
 cleanup(#{dir := Dir, supervisor := Sup, started_apps := StartedApps,
           previous_mnesia_dir := PreviousMnesiaDir,
           previous_port := PreviousPort,
-          previous_cors_origins := PreviousCorsOrigins}) ->
+          previous_cors_origins := PreviousCorsOrigins,
+          upload_dir := UploadDir,
+          previous_upload_dir := PreviousUploadDir}) ->
     _ = catch supervisor:terminate_child(Sup, http_listener),
     _ = catch supervisor:terminate_child(Sup, pg),
     _ = catch gen_server:stop(Sup, normal, 15000),
@@ -43,15 +53,17 @@ cleanup(#{dir := Dir, supervisor := Sup, started_apps := StartedApps,
     _ = application:stop(mnesia),
     _ = mnesia:delete_schema([node()]),
     _ = file:del_dir_r(Dir),
+    _ = file:del_dir_r(UploadDir),
     restore_env(mnesia, dir, PreviousMnesiaDir),
     restore_env(imdemo, http_port, PreviousPort),
     restore_env(imdemo, cors_allowed_origins, PreviousCorsOrigins),
+    restore_env(imdemo, upload_dir, PreviousUploadDir),
     ok.
 
 restore_env(App, Key, {ok, Value}) -> application:set_env(App, Key, Value);
 restore_env(App, Key, undefined) -> application:unset_env(App, Key).
 
-http_register_login_logout(#{port := Port}) ->
+http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
     OversizedBody = binary:copy(<<"x">>, 16385),
     {ok, {{_, 413, _}, _, _}} =
         httpc:request(post,
@@ -106,6 +118,78 @@ http_register_login_logout(#{port := Port}) ->
     ?assertEqual(0, maps:get(<<"code">>, LoginData)),
     Token = maps:get(<<"token">>, LoginData),
     ?assertMatch({ok, _}, chat_db:authenticate(Token)),
+
+    %% Exercise a real multipart upload, file-system persistence, authenticated
+    %% download, Range/HEAD handling, and authorization revocation.
+    FileBytes = <<16#FF, 16#D8, 16#FF, 0>>,
+    Boundary = <<"groupim-upload-boundary">>,
+    MultipartBody = <<
+        "--", Boundary/binary, "\r\n",
+        "Content-Disposition: form-data; name=\"file\"; filename=\"probe.jpg\"\r\n",
+        "Content-Type: image/jpeg\r\n\r\n",
+        FileBytes/binary,
+        "\r\n--", Boundary/binary, "--\r\n"
+    >>,
+    MultipartType = "multipart/form-data; boundary=" ++ binary_to_list(Boundary),
+    {ok, {{_, 401, _}, _, _}} =
+        httpc:request(post,
+            {url(Port, "/upload"), [], MultipartType, MultipartBody},
+            [{timeout, 5000}], [{body_format, binary}]),
+    {ok, {{_, 200, _}, _, UploadResponse}} =
+        httpc:request(post,
+            {url(Port, "/upload"),
+             [{"authorization", "Bearer " ++ binary_to_list(Token)}],
+             MultipartType, MultipartBody},
+            [{timeout, 5000}], [{body_format, binary}]),
+    UploadData = jsx:decode(UploadResponse, [return_maps]),
+    UploadUrl = maps:get(<<"url">>, UploadData),
+    <<"/files/", FileName/binary>> = UploadUrl,
+    ?assertEqual(FileBytes,
+        begin
+            {ok, SavedBytes} = file:read_file(
+                filename:join(UploadDir, binary_to_list(FileName))),
+            SavedBytes
+        end),
+    FileUrl = url(Port, binary_to_list(UploadUrl)),
+    {ok, {{_, 404, _}, _, _}} =
+        httpc:request(get, {FileUrl, []}, [{timeout, 5000}], [{body_format, binary}]),
+
+    OtherUsername = <<"recipient", Suffix/binary>>,
+    {ok, OtherUsername, _} =
+        chat_db:register(OtherUsername, Password, <<"Upload Recipient">>),
+    {ok, _OtherUserId, _OtherNickname, OtherToken} =
+        chat_db:login(OtherUsername, Password),
+    ?assertEqual(ok, chat_db:add_friend(Username, OtherUsername)),
+    {ok, _} = chat_db:save_message(
+        Username, OtherUsername, <<"[img]/files/", FileName/binary>>),
+    AuthHeaders = [{"authorization", "Bearer " ++ binary_to_list(Token)}],
+    {ok, {{_, 200, _}, _, DownloadBytes}} =
+        httpc:request(get, {FileUrl, AuthHeaders},
+            [{timeout, 5000}], [{body_format, binary}]),
+    ?assertEqual(FileBytes, DownloadBytes),
+    {ok, {{_, 200, _}, _, _}} =
+        httpc:request(head, {FileUrl, AuthHeaders},
+            [{timeout, 5000}], [{body_format, binary}]),
+    {ok, {{_, 206, _}, RangeHeaders, RangeBytes}} =
+        httpc:request(get,
+            {FileUrl, AuthHeaders ++ [{"range", "bytes=0-1"}]},
+            [{timeout, 5000}], [{body_format, binary}]),
+    ?assertEqual(<<16#FF, 16#D8>>, RangeBytes),
+    ?assertNotEqual(undefined, proplists:get_value("content-range", RangeHeaders)),
+    {ok, {{_, 416, _}, _, _}} =
+        httpc:request(get,
+            {FileUrl, AuthHeaders ++ [{"range", "bytes=99-100"}]},
+            [{timeout, 5000}], [{body_format, binary}]),
+    OtherAuthHeaders = [{"authorization", "Bearer " ++ binary_to_list(OtherToken)}],
+    {ok, {{_, 200, _}, _, OtherDownloadBytes}} =
+        httpc:request(get, {FileUrl, OtherAuthHeaders},
+            [{timeout, 5000}], [{body_format, binary}]),
+    ?assertEqual(FileBytes, OtherDownloadBytes),
+    ?assertEqual(ok, chat_db:remove_friend(Username, OtherUsername)),
+    {ok, {{_, 404, _}, _, _}} =
+        httpc:request(get, {FileUrl, OtherAuthHeaders},
+            [{timeout, 5000}], [{body_format, binary}]),
+
     {ok, LiveSocket, WelcomeResponse} = open_authenticated_websocket(Port, Token),
     ?assertMatch({_, _}, binary:match(WelcomeResponse, <<"welcome">>)),
 
