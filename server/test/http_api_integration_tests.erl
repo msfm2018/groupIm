@@ -154,14 +154,14 @@ http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
     {ok, {{_, 404, _}, _, _}} =
         httpc:request(get, {FileUrl, []}, [{timeout, 5000}], [{body_format, binary}]),
 
-    OtherUsername = <<"recipient", Suffix/binary>>,
+    RecipientUsername = <<"recipient", Suffix/binary>>,
     {ok, OtherUsername, _} =
-        chat_db:register(OtherUsername, Password, <<"Upload Recipient">>),
-    {ok, _OtherUserId, _OtherNickname, OtherToken} =
-        chat_db:login(OtherUsername, Password),
-    ?assertEqual(ok, chat_db:add_friend(Username, OtherUsername)),
+        chat_db:register(RecipientUsername, Password, <<"Upload Recipient">>),
+    {ok, _OtherUserId, _OtherNickname, RecipientToken} =
+        chat_db:login(RecipientUsername, Password),
+    ?assertEqual(ok, chat_db:add_friend(Username, RecipientUsername)),
     {ok, _} = chat_db:save_message(
-        Username, OtherUsername, <<"[img]/files/", FileName/binary>>),
+        Username, RecipientUsername, <<"[img]/files/", FileName/binary>>),
     AuthHeaders = [{"authorization", "Bearer " ++ binary_to_list(Token)}],
     {ok, {{_, 200, _}, _, DownloadBytes}} =
         httpc:request(get, {FileUrl, AuthHeaders},
