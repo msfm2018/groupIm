@@ -1,12 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'core/app_config.dart';
 import 'models/chat_message.dart';
 import 'controllers/chat_controller.dart';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 // Flutter's current stable SDK marks this compatibility import deprecated.
@@ -16,12 +14,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:rxflare/rxflare.dart';
-import 'package:rxws/rxws.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:record/record.dart'
-    show AudioRecorder, RecordConfig, AudioEncoder;
 
 void main() async{
   WidgetsFlutterBinding.ensureInitialized();
