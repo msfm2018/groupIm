@@ -83,16 +83,19 @@ create_tables() ->
         {group_members, [id, group_id, user_id, role, joined_at]},
         {group_invites, [id, group_id, from_id, to_id, created_at]},
         {messages, [id, from_id, to_id, content, timestamp]},
+        {message_attachments, [id, file_name, message_id]},
         {schema_migrations, [version, applied_at]}
     ],
     lists:foreach(fun create_table/1, Tables),
     create_message_timeline_table(),
     case mnesia:wait_for_tables(
         [users, tokens, friends, friend_requests, groups, group_members,
-         group_invites, messages, schema_migrations, message_timeline], 30000) of
+         group_invites, messages, message_attachments, schema_migrations,
+         message_timeline], 30000) of
         ok ->
             ensure_indexes(),
             backfill_message_timeline(),
+            backfill_message_attachments(),
             maybe_seed(),
             ok;
         {timeout, BadTables} ->
@@ -142,6 +145,73 @@ backfill_message_rows(Id) ->
     end,
     backfill_message_rows(mnesia:dirty_next(messages, Id)).
 
+%% Attachment references are indexed by their generated on-disk filename.
+%% Only the four media message formats emitted by the Flutter client qualify.
+extract_attachment_filename(Content) when is_binary(Content) ->
+    Prefixes = [<<"[img]">>, <<"[video]">>, <<"[file]">>, <<"[voice]">>],
+    IsMedia = lists:any(
+        fun(Prefix) ->
+            Size = byte_size(Prefix),
+            byte_size(Content) >= Size andalso
+                binary:part(Content, 0, Size) =:= Prefix
+        end, Prefixes),
+    case IsMedia of
+        true ->
+            case binary:match(Content, <<"/files/">>) of
+                {Position, Length} ->
+                    Start = Position + Length,
+                    Tail = binary:part(Content, Start, byte_size(Content) - Start),
+                    [FileName | _] = binary:split(Tail, <<"|">>),
+                    case valid_attachment_filename(FileName) of
+                        true -> {ok, FileName};
+                        false -> none
+                    end;
+                nomatch ->
+                    none
+            end;
+        false ->
+            none
+    end;
+extract_attachment_filename(_) ->
+    none.
+
+valid_attachment_filename(FileName) when is_binary(FileName) ->
+    re:run(FileName, <<"^[0-9a-f]{32}\\.[a-z0-9]{2,5}$">>,
+           [{capture, none}]) =:= match;
+valid_attachment_filename(_) ->
+    false.
+
+%% One-time, restart-safe migration for pre-index attachment references.
+backfill_message_attachments() ->
+    case mnesia:dirty_read(schema_migrations, message_attachments_v1) of
+        [_] -> ok;
+        [] ->
+            backfill_message_attachment_rows(mnesia:dirty_first(messages)),
+            mnesia:dirty_write({
+                schema_migrations, message_attachments_v1,
+                erlang:system_time(millisecond)
+            }),
+            ok
+    end.
+
+backfill_message_attachment_rows('$end_of_table') ->
+    ok;
+backfill_message_attachment_rows(Id) ->
+    case mnesia:dirty_read(messages, Id) of
+        [{messages, Id, _FromId, _ToId, Content, _Timestamp}] ->
+            case extract_attachment_filename(Content) of
+                {ok, FileName} ->
+                    mnesia:dirty_write({
+                        message_attachments, {FileName, Id}, FileName, Id
+                    });
+                none ->
+                    ok
+            end;
+        [] ->
+            ok
+    end,
+    backfill_message_attachment_rows(mnesia:dirty_next(messages, Id)).
+
 conversation_key(_FromId, <<"__group__">>) ->
     {public_lobby};
 conversation_key(_FromId, <<"grp_", _/binary>> = GroupId) ->
@@ -162,7 +232,8 @@ ensure_indexes() ->
             {group_members, user_id},
             {group_invites, to_id},
             {messages, from_id},
-            {messages, to_id}
+            {messages, to_id},
+            {message_attachments, file_name}
         ]
     ).
 
@@ -786,38 +857,46 @@ hex(Bin) ->
 hex_digit(N) when N < 10 -> $0 + N;
 hex_digit(N) -> $a + N - 10.
 
-%% Access to an attachment follows the message that references it.
-%% The public lobby is intentionally readable by every authenticated account;
-%% direct-message attachments require an active friend relationship.
+%% Attachment authorization now starts from an indexed filename lookup;
+%% it no longer folds the complete messages table for every file request.
 can_access_attachment(UserId, FileName)
         when is_binary(UserId), is_binary(FileName) ->
-    Path = <<"/files/", FileName/binary>>,
-    case mnesia:transaction(fun() ->
-        mnesia:foldl(
-            fun
-                ({messages, _Id, FromId, ToId, Content, _Ts}, Found)
-                        when Found =:= false ->
-                    case binary:match(Content, Path) of
-                        nomatch -> false;
-                        _ when ToId =:= <<"__group__">> -> true;
-                        _ when FromId =:= UserId ->
-                            can_read_message_target(UserId, ToId);
-                        _ when ToId =:= UserId ->
-                            can_read_message_target(UserId, FromId);
-                        _ ->
-                            case ToId of
-                                <<"grp_", _/binary>> ->
-                                    mnesia:read(group_members, {ToId, UserId}, read) =/= [];
-                                _ -> false
-                            end
-                    end;
-                (_, Found) -> Found
-            end, false, messages)
-    end) of
-        {atomic, Allowed} -> Allowed;
-        {aborted, _Reason} -> false
+    case valid_attachment_filename(FileName) of
+        false ->
+            false;
+        true ->
+            case mnesia:transaction(fun() ->
+                References = mnesia:index_read(
+                    message_attachments, FileName, 3),
+                lists:any(
+                    fun({message_attachments, _Key, _Name, MessageId}) ->
+                        case mnesia:read(messages, MessageId, read) of
+                            [{messages, MessageId, FromId, ToId, Content, _Ts}] ->
+                                extract_attachment_filename(Content) =:= {ok, FileName}
+                                    andalso attachment_access_allowed(
+                                        UserId, FromId, ToId);
+                            [] ->
+                                false
+                        end
+                    end, References)
+            end) of
+                {atomic, Allowed} -> Allowed;
+                {aborted, _Reason} -> false
+            end
     end;
-can_access_attachment(_, _) -> false.
+can_access_attachment(_, _) ->
+    false.
+
+attachment_access_allowed(_UserId, _FromId, <<"__group__">>) ->
+    true;
+attachment_access_allowed(UserId, FromId, ToId) when FromId =:= UserId ->
+    can_read_message_target(UserId, ToId);
+attachment_access_allowed(UserId, FromId, ToId) when ToId =:= UserId ->
+    can_read_message_target(UserId, FromId);
+attachment_access_allowed(UserId, _FromId, <<"grp_", _/binary>> = GroupId) ->
+    mnesia:read(group_members, {GroupId, UserId}, read) =/= [];
+attachment_access_allowed(_UserId, _FromId, _ToId) ->
+    false.
 
 group_history(UserId, GroupId, Limit) ->
     case group_history_page(UserId, GroupId, Limit, undefined, undefined) of
@@ -864,6 +943,14 @@ save_message(FromId, ToId, Content)
         Conversation = conversation_key(FromId, ToId),
         TimelineKey = {Conversation, Timestamp, Id},
         mnesia:write({message_timeline, TimelineKey, Id}),
+        case extract_attachment_filename(Content) of
+            {ok, FileName} ->
+                mnesia:write({
+                    message_attachments, {FileName, Id}, FileName, Id
+                });
+            none ->
+                ok
+        end,
         Timestamp
     end) of
         {atomic, SavedAt} -> {ok, SavedAt};
