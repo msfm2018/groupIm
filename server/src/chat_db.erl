@@ -1117,19 +1117,7 @@ can_access_attachment(UserId, FileName)
             false;
         true ->
             case mnesia:transaction(fun() ->
-                References = mnesia:index_read(
-                    message_attachments, FileName, 3),
-                lists:any(
-                    fun({message_attachments, _Key, _Name, MessageId}) ->
-                        case mnesia:read(messages, MessageId, read) of
-                            [{messages, MessageId, FromId, ToId, Content, _Ts}] ->
-                                extract_attachment_filename(Content) =:= {ok, FileName}
-                                    andalso attachment_access_allowed(
-                                        UserId, FromId, ToId);
-                            [] ->
-                                false
-                        end
-                    end, References)
+                can_access_attachment_tx(UserId, FileName)
             end) of
                 {atomic, Allowed} -> Allowed;
                 {aborted, _Reason} -> false
@@ -1137,6 +1125,19 @@ can_access_attachment(UserId, FileName)
     end;
 can_access_attachment(_, _) ->
     false.
+
+can_access_attachment_tx(UserId, FileName) ->
+    References = mnesia:index_read(message_attachments, FileName, 3),
+    lists:any(
+        fun({message_attachments, _Key, _Name, MessageId}) ->
+            case mnesia:read(messages, MessageId, read) of
+                [{messages, MessageId, FromId, ToId, Content, _Ts}] ->
+                    extract_attachment_filename(Content) =:= {ok, FileName}
+                        andalso attachment_access_allowed(UserId, FromId, ToId);
+                [] ->
+                    false
+            end
+        end, References).
 
 %% Reserve per-user upload capacity transactionally before writing each chunk.
 %% The reservation table also tracks active uploads across concurrent requests.
@@ -1393,7 +1394,10 @@ link_uploaded_attachment(UserId, Content) ->
                     ok;
                 [{uploaded_files, FileName, <<"__legacy__">>, _Size,
                   _CreatedAt, referenced}] ->
-                    ok;
+                    case can_access_attachment_tx(UserId, FileName) of
+                        true -> ok;
+                        false -> mnesia:abort(attachment_access_denied)
+                    end;
                 _ ->
                     mnesia:abort(attachment_not_owned_or_deleting)
             end;
