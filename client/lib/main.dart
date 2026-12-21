@@ -529,6 +529,21 @@ class ChatController {
         case 'group_member_removed':
         case 'group_role_updated':
           requestPrivateGroups();
+          requestGroupMembers(data['group_id']?.toString() ?? '');
+          break;
+
+        case 'group_removed':
+          final removedGroupId = data['group_id']?.toString() ?? '';
+          privateGroups.removeWhere((g) => g['group_id'] == removedGroupId);
+          if (selectedFriend.value == removedGroupId) selectGroup();
+          requestPrivateGroups();
+          status.value = '你已被移出群组';
+          break;
+
+        case 'group_role_changed':
+          requestPrivateGroups();
+          requestGroupMembers(data['group_id']?.toString() ?? '');
+          status.value = '你的群组角色已更新';
           break;
 
         case 'group_members':
