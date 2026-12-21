@@ -17,7 +17,6 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart'
     show AudioRecorder, RecordConfig, AudioEncoder;
-import 'package:url_launcher/url_launcher.dart';
 
 void main() async{
   WidgetsFlutterBinding.ensureInitialized();
