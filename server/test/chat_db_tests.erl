@@ -222,6 +222,12 @@ friend_request_lifecycle_case() ->
     ?assertEqual(<<"requester">>, maps:get(user_id, hd(Requests))),
     ?assertEqual(ok, chat_db:accept_friend_request(<<"recipient">>, <<"requester">>)),
     ?assert(chat_db:are_friends(<<"requester">>, <<"recipient">>)),
+    ?assertEqual(
+        [#{user_id => <<"recipient">>, nickname => <<"Recipient">>}],
+        chat_db:get_friends(<<"requester">>)),
+    ?assertEqual(
+        [#{user_id => <<"requester">>, nickname => <<"Requester">>}],
+        chat_db:get_friends(<<"recipient">>)),
     ?assertEqual([], chat_db:pending_friend_requests(<<"recipient">>)),
     ?assertEqual(ok, chat_db:remove_friend(<<"recipient">>, <<"requester">>)),
     ?assertNot(chat_db:are_friends(<<"requester">>, <<"recipient">>)),
