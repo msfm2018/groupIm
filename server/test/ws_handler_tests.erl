@@ -214,6 +214,7 @@ oversized_chat_message_is_rejected_case() ->
         chat_db:login(<<"limituser">>, <<"secret123">>),
     State = #{authenticated => true, token => Token,
               user_id => <<"limituser">>, nickname => <<"Limit User">>},
+    BeforeMessageCount = mnesia:table_info(messages, size),
     Oversized = binary:copy(<<"x">>, 65537),
     Payload = jsx:encode(#{<<"type">> => <<"chat">>,
                            <<"message">> => Oversized}),
@@ -221,4 +222,4 @@ oversized_chat_message_is_rejected_case() ->
         ws_handler:websocket_handle({text, Payload}, State),
     Data = jsx:decode(Reply, [return_maps]),
     ?assertEqual(<<"error">>, maps:get(<<"type">>, Data)),
-    ?assertEqual(0, mnesia:table_info(messages, size)).
+    ?assertEqual(BeforeMessageCount, mnesia:table_info(messages, size)).
