@@ -9,7 +9,7 @@
       cowboy,
       mysql
     ]},
-    {env, [{http_port, 8080}]},
+    {env, [{http_port, 8080}, {upload_dir, "uploads"}]},
     {modules, []},
     {licenses, ["Apache-2.0"]},
     {links, []}
