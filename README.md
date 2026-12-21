@@ -46,6 +46,7 @@ flutter run \
 - WebSocket：`ws://<host>:8080/ws`。握手 URL 不携带 Token；连接后第一帧必须发送 `{"type":"auth","token":"..."}`，认证成功后才能发送业务消息。
 - 上传、注销和文件下载均使用 `Authorization: Bearer <token>` 请求头。
 - 单文件上传上限为 100 MiB；文件下载要求 Token，并在每次请求时按消息关系/群成员权限校验。HTTP 集成测试覆盖 multipart 上传、文件签名拒绝、下载授权和 Range/HEAD。
+- 每账号附件总额度默认 1 GiB，同时最多上传 3 个文件；未被消息引用的文件默认保留 24 小时后自动清理，中断上传预留超过 1 小时会回收。可通过 `upload_user_quota_bytes`、`upload_user_max_concurrent`、`upload_reservation_ttl_ms`、`upload_orphan_ttl_ms`、`upload_cleanup_interval_ms` 调整。
 - 登录 Token 默认有效期为 7 天；注销会撤销当前 Token。
 - 登录限流默认按 IP + 账号组合每分钟最多 5 次，并按来源 IP 每分钟最多 30 次；超限返回 HTTP 429 和 `Retry-After`。可通过 `imdemo` 应用环境项 `login_rate_limit_window_ms`、`login_rate_limit_pair_max`、`login_rate_limit_ip_max` 调整。成功登录会清除对应 IP/账号组合计数，不会清除 IP 总计数；不会按账号全局封锁。
 - 私聊仅允许已建立双向好友关系的双方访问；好友申请支持发送、查看、接受和拒绝。
