@@ -210,8 +210,10 @@ class WebRtcCallService {
           );
           if (_remoteDescriptionSet) {
             await _peerConnection!.addCandidate(iceCandidate);
+            debugPrint('WebRTC remote ICE candidate added');
           } else {
             _pendingIceCandidates.add(iceCandidate);
+            debugPrint('WebRTC remote ICE candidate queued');
           }
           break;
 
@@ -256,6 +258,9 @@ class WebRtcCallService {
     pc.onIceCandidate = (candidate) {
       final value = candidate.candidate;
       if (value == null || value.isEmpty) return;
+      final candidateType = RegExp(r' typ (host|srflx|relay)')
+          .firstMatch(value)?.group(1) ?? 'unknown';
+      debugPrint('WebRTC local ICE candidate: type=$candidateType');
       _sendSignal('ice', {
         'candidate': value,
         'sdp_mid': candidate.sdpMid,
