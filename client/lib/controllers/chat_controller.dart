@@ -348,7 +348,10 @@ class ChatController {
       callStatus.value = '正在连接…';
       _ws?.sendJson({'type': 'call_accept', 'call_id': id});
     } catch (error) {
-      callStatus.value = '无法启用麦克风或摄像头：$error';
+      final message = '无法启用麦克风或摄像头：$error';
+      status.value = message;
+      callStatus.value = message;
+      _ws?.sendJson({'type': 'call_reject', 'call_id': id});
       await _finishCall();
     }
   }
@@ -413,7 +416,9 @@ class ChatController {
       callState.value = 'connecting';
       callStatus.value = '正在建立点对点媒体连接…';
     } catch (error) {
-      callStatus.value = '无法启动麦克风或摄像头：$error';
+      final message = '无法启动麦克风或摄像头：$error';
+      status.value = message;
+      callStatus.value = message;
       hangupCall();
     }
   }
@@ -428,7 +433,14 @@ class ChatController {
       callStatus.value = '收到媒体信令，但本地通话尚未准备好';
       return;
     }
-    await service.handleSignal(type, Map<String, dynamic>.from(payload));
+    try {
+      await service.handleSignal(type, Map<String, dynamic>.from(payload));
+    } catch (error) {
+      final message = '处理通话信令失败：$error';
+      status.value = message;
+      callStatus.value = message;
+      hangupCall();
+    }
   }
 
   Future<void> _finishCall() async {
@@ -442,6 +454,8 @@ class ChatController {
       }
     }
     _activeCallId = null;
+    callMicrophoneEnabled.value = true;
+    callCameraEnabled.value = true;
     callState.value = 'idle';
     callPeerId.value = '';
     callMedia.value = 'audio';
