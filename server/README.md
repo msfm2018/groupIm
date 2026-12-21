@@ -18,7 +18,7 @@ rebar3 shell
 - `GET /files/:name`：使用 Authorization Bearer 请求头下载文件，服务端根据消息引用及会话参与关系授权。
 - `/ws`：WebSocket 连接；连接后的首帧必须为 `{"type":"auth","token":"..."}`。
 
-Token 默认 7 天过期；WebSocket 收到业务消息和推送消息时会重新验证 Token。好友申请/接受/拒绝和私聊关系由服务端校验。私有群组 WebSocket 消息包括 `group_create`、`group_list`、`group_invite`、`group_invite_list`、`group_invite_accept`、`group_members`、`group_kick`、`group_set_role`、`group_transfer_owner`、`group_leave`；普通聊天消息的 `to` 为 `grp_...` 群组 ID 时按群成员身份校验。
+Token 默认 7 天过期；WebSocket 收到业务消息和推送消息时会重新验证 Token。新私聊消息与收件人的待投递记录在同一个 Mnesia 事务中写入；收件人重新通过 WebSocket 认证后，服务端会补发未确认消息。客户端使用稳定 message_id 去重，并发送 message_ack；只有收件人自己的 ACK 才能清除待投递记录。当前采用至少一次投递语义，ACK 丢失时可能重复投递。该队列目前是账号级而非设备级，公共群和私有群离线补发仍未实现。好友申请/接受/拒绝和私聊关系由服务端校验。私有群组 WebSocket 消息包括 `group_create`、`group_list`、`group_invite`、`group_invite_list`、`group_invite_accept`、`group_members`、`group_kick`、`group_set_role`、`group_transfer_owner`、`group_leave`；普通聊天消息的 `to` 为 `grp_...` 群组 ID 时按群成员身份校验。
 
 ## 测试
 
