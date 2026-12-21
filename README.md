@@ -7,6 +7,7 @@
 - `client/`：Flutter 客户端。
 - `server/`：Erlang/OTP + Cowboy 服务端。
 - `docs/V2.0_UPGRADE_PLAN.md`：v2.0 全面升级任务、风险和验收进度。
+- `docs/WEBSOCKET_PROTOCOL.md`：WebSocket 认证、好友、公共群聊和私有群组协议。
 
 ## 本地运行
 
