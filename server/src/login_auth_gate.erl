@@ -92,7 +92,7 @@ handle_cast({release, Pid}, State) ->
     case maps:take(Pid, Active) of
         {Ref, Remaining} ->
             erlang:demonitor(Ref, [flush]),
-            _ = atomics:sub_get(maps:get(admission_counter, State), 1),
+            _ = atomics:sub_get(maps:get(admission_counter, State), 1, 1),
             {noreply, dispatch(State#{active := Remaining})};
         error ->
             {noreply, State}
@@ -104,7 +104,7 @@ handle_info({'DOWN', Ref, process, Pid, _Reason}, State) ->
     Active = maps:get(active, State),
     case maps:find(Pid, Active) of
         {ok, Ref} ->
-            _ = atomics:sub_get(maps:get(admission_counter, State), 1),
+            _ = atomics:sub_get(maps:get(admission_counter, State), 1, 1),
             {noreply, dispatch(State#{active := maps:remove(Pid, Active)})};
         _ ->
             WaiterRefs = maps:get(waiter_refs, State),
@@ -112,7 +112,7 @@ handle_info({'DOWN', Ref, process, Pid, _Reason}, State) ->
                 {ok, Pid} ->
                     %% Leave a tombstone in the FIFO. Removing an arbitrary
                     %% queue entry would make mass disconnects O(n^2).
-                    _ = atomics:sub_get(maps:get(admission_counter, State), 1),
+                    _ = atomics:sub_get(maps:get(admission_counter, State), 1, 1),
                     {noreply, State#{
                         queued := erlang:max(0, maps:get(queued, State) - 1),
                         waiter_refs := maps:remove(Ref, WaiterRefs)
