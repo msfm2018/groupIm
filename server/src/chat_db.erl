@@ -32,6 +32,9 @@
     group_history_page/5,
     are_friends/2,
     save_message/3,
+    save_direct_message/3,
+    pending_deliveries/2,
+    ack_delivery/2,
     history/3,
     history_page/5
 ]).
@@ -84,13 +87,15 @@ create_tables() ->
         {group_invites, [id, group_id, from_id, to_id, created_at]},
         {messages, [id, from_id, to_id, content, timestamp]},
         {message_attachments, [id, file_name, message_id]},
+        {message_deliveries, [id, user_id, message_id, created_at]},
         {schema_migrations, [version, applied_at]}
     ],
     lists:foreach(fun create_table/1, Tables),
     create_message_timeline_table(),
     case mnesia:wait_for_tables(
         [users, tokens, friends, friend_requests, groups, group_members,
-         group_invites, messages, message_attachments, schema_migrations,
+         group_invites, messages, message_attachments, message_deliveries,
+         schema_migrations,
          message_timeline], 30000) of
         ok ->
             ensure_indexes(),
@@ -233,7 +238,8 @@ ensure_indexes() ->
             {group_invites, to_id},
             {messages, from_id},
             {messages, to_id},
-            {message_attachments, file_name}
+            {message_attachments, file_name},
+            {message_deliveries, user_id}
         ]
     ).
 
@@ -957,6 +963,71 @@ save_message(FromId, ToId, Content)
         {aborted, Reason} -> {error, Reason}
     end.
 
+
+%% Persist a direct message and its recipient's pending-delivery record
+%% atomically. The delivery row survives disconnects and server restarts.
+save_direct_message(FromId, ToId, Content)
+        when is_binary(FromId), is_binary(ToId), is_binary(Content) ->
+    Id = crypto:strong_rand_bytes(16),
+    Timestamp = erlang:system_time(millisecond),
+    case mnesia:transaction(fun() ->
+        mnesia:write({messages, Id, FromId, ToId, Content, Timestamp}),
+        Conversation = conversation_key(FromId, ToId),
+        mnesia:write({message_timeline, {Conversation, Timestamp, Id}, Id}),
+        case extract_attachment_filename(Content) of
+            {ok, FileName} ->
+                mnesia:write({message_attachments, {FileName, Id}, FileName, Id});
+            none -> ok
+        end,
+        mnesia:write({message_deliveries, {ToId, Id}, ToId, Id, Timestamp}),
+        Timestamp
+    end) of
+        {atomic, SavedAt} -> {ok, SavedAt, base64:encode(Id)};
+        {aborted, Reason} -> {error, Reason}
+    end;
+save_direct_message(_, _, _) ->
+    {error, invalid_arguments}.
+
+%% Return oldest unacknowledged direct messages for a reconnecting recipient.
+pending_deliveries(UserId, Limit)
+        when is_binary(UserId), is_integer(Limit), Limit > 0, Limit =< 500 ->
+    case mnesia:transaction(fun() ->
+        Rows = mnesia:index_read(message_deliveries, UserId, 3),
+        Ordered = lists:sublist(
+            lists:sort(fun(A, B) -> element(5, A) =< element(5, B) end, Rows),
+            Limit),
+        [
+            begin
+                [{messages, MessageId, FromId, ToId, Content, Timestamp}] =
+                    mnesia:read(messages, MessageId, read),
+                #{message_id => base64:encode(MessageId), from_id => FromId,
+                  to_id => ToId, message => Content, timestamp => Timestamp}
+            end
+            || {message_deliveries, {_Recipient, MessageId}, _User, MessageId, _Created} <- Ordered
+        ]
+    end) of
+        {atomic, Messages} -> {ok, Messages};
+        {aborted, Reason} -> {error, Reason}
+    end;
+pending_deliveries(_, _) ->
+    {error, invalid_arguments}.
+
+%% An ACK can only remove a delivery row belonging to the authenticated user.
+ack_delivery(UserId, MessageId)
+        when is_binary(UserId), is_binary(MessageId), byte_size(MessageId) =:= 16 ->
+    case mnesia:transaction(fun() ->
+        Key = {UserId, MessageId},
+        case mnesia:read(message_deliveries, Key, write) of
+            [] -> already_acknowledged;
+            [_] -> mnesia:delete({message_deliveries, Key}), acknowledged
+        end
+    end) of
+        {atomic, acknowledged} -> ok;
+        {atomic, already_acknowledged} -> ok;
+        {aborted, Reason} -> {error, Reason}
+    end;
+ack_delivery(_, _) ->
+    {error, invalid_arguments}.
 
 history(UserId, FriendId, Limit)
         when is_integer(Limit), Limit > 0 ->
