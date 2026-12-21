@@ -94,11 +94,11 @@ seed() ->
     ok.
 
 ensure_user(UserId, Password, Nickname) ->
-    Hash = password_hash(Password),
     _ = mnesia:transaction(fun() ->
         case mnesia:read(users, UserId, write) of
             [] ->
-                mnesia:write({users, UserId, UserId, Hash, Nickname});
+                mnesia:write({users, UserId, UserId,
+                              password_hash(Password), Nickname});
             _ ->
                 ok
         end
