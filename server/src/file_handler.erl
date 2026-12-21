@@ -8,6 +8,16 @@
 -export([init/2]).
 
 init(Req0, State) ->
+    case http_cors:allowed(Req0) of
+        true -> handle_request(Req0, State);
+        false ->
+            Req = cowboy_req:reply(403,
+                http_cors:headers(Req0, <<"GET, HEAD, OPTIONS">>),
+                <<"Forbidden">>, Req0),
+            {ok, Req, State}
+    end.
+
+handle_request(Req0, State) ->
     case cowboy_req:method(Req0) of
         <<"OPTIONS">> ->
             Status = case http_cors:allowed(Req0) of true -> 204; false -> 403 end,
