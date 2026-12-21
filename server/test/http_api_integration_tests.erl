@@ -358,7 +358,7 @@ http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
             ?assertEqual(ok,
                 upload_rate_limiter:allow_attempt({127, 0, 0, 1}, RecipientUsername))
         end,
-        lists:seq(1, 5)),
+        lists:seq(1, 10)),
     {ok, {{_, 429, _}, UploadRateHeaders, _}} =
         httpc:request(post,
             {url(Port, "/upload"),
