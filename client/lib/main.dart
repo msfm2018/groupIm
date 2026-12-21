@@ -147,6 +147,8 @@ class ChatController {
   final pendingRequests = <Map<String, dynamic>>[].obsList;
   final privateGroups = <Map<String, dynamic>>[].obsList;
   final groupInvites = <Map<String, dynamic>>[].obsList;
+  final groupMemberRows = <Map<String, dynamic>>[].obsList;
+  final groupMembersGroupId = ''.obs;
   final messages = <ChatMessage>[].obsList;
   final selectedFriend = ''.obs;
 
@@ -298,6 +300,39 @@ class ChatController {
   void leavePrivateGroup(String groupId) {
     if (connected.value) {
       _ws?.sendJson({'type': 'group_leave', 'group_id': groupId});
+    }
+  }
+
+  void requestGroupMembers(String groupId) {
+    if (connected.value) {
+      groupMembersGroupId.value = groupId;
+      groupMemberRows.clear();
+      _ws?.sendJson({'type': 'group_members', 'group_id': groupId});
+    }
+  }
+
+  void kickGroupMember(String groupId, String userId) {
+    if (connected.value) {
+      _ws?.sendJson({
+        'type': 'group_kick', 'group_id': groupId, 'user_id': userId,
+      });
+    }
+  }
+
+  void setGroupRole(String groupId, String userId, String role) {
+    if (connected.value) {
+      _ws?.sendJson({
+        'type': 'group_set_role', 'group_id': groupId,
+        'user_id': userId, 'role': role,
+      });
+    }
+  }
+
+  void transferGroupOwnership(String groupId, String userId) {
+    if (connected.value) {
+      _ws?.sendJson({
+        'type': 'group_transfer_owner', 'group_id': groupId, 'user_id': userId,
+      });
     }
   }
 
@@ -494,6 +529,20 @@ class ChatController {
         case 'group_member_removed':
         case 'group_role_updated':
           requestPrivateGroups();
+          break;
+
+        case 'group_members':
+          groupMembersGroupId.value = data['group_id']?.toString() ?? '';
+          groupMemberRows
+            ..clear()
+            ..addAll((data['members'] as List? ?? [])
+                .map((item) => Map<String, dynamic>.from(item as Map)));
+          break;
+
+        case 'group_owner_transferred':
+          status.value = '群主身份已转让';
+          requestPrivateGroups();
+          requestGroupMembers(data['group_id']?.toString() ?? '');
           break;
 
         case 'user_online':
@@ -1765,11 +1814,14 @@ Widget voiceHoldButton() {
                         onSelected: (action) {
                           if (action == 'invite') {
                             _showInviteToGroupDialog(id);
+                          } else if (action == 'members') {
+                            _showGroupMembersDialog(id);
                           } else if (action == 'leave') {
                             chat.leavePrivateGroup(id);
                           }
                         },
                         itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'members', child: Text('成员与权限')),
                           PopupMenuItem(value: 'invite', child: Text('邀请成员')),
                           PopupMenuItem(value: 'leave', child: Text('退出群组')),
                         ],
@@ -1887,6 +1939,75 @@ Widget voiceHoldButton() {
         ],
       ),
     ).whenComplete(controller.dispose);
+  }
+
+  void _showGroupMembersDialog(String groupId) {
+    chat.requestGroupMembers(groupId);
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('群成员与权限'),
+        content: SizedBox(
+          width: 420,
+          child: Obx(() {
+            if (chat.groupMembersGroupId.value != groupId) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (chat.groupMemberRows.isEmpty) {
+              return const Text('暂无成员信息或无权查看');
+            }
+            return ListView(
+              shrinkWrap: true,
+              children: chat.groupMemberRows.map((member) {
+                final id = member['user_id'].toString();
+                final name = (member['nickname'] ?? id).toString();
+                final role = (member['role'] ?? 'member').toString();
+                final isSelf = id == chat.username.value;
+                return ListTile(
+                  dense: true,
+                  title: Text(name),
+                  subtitle: Text('$id · $role'),
+                  trailing: isSelf
+                      ? null
+                      : PopupMenuButton<String>(
+                          onSelected: (action) {
+                            if (action == 'admin' || action == 'member') {
+                              chat.setGroupRole(groupId, id, action);
+                            } else if (action == 'kick') {
+                              chat.kickGroupMember(groupId, id);
+                            } else if (action == 'owner') {
+                              chat.transferGroupOwnership(groupId, id);
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            if (role != 'owner') ...[
+                              const PopupMenuItem(
+                                value: 'admin', child: Text('设为管理员')),
+                              const PopupMenuItem(
+                                value: 'member', child: Text('设为普通成员')),
+                              const PopupMenuItem(
+                                value: 'kick', child: Text('移出群组')),
+                            ],
+                            if (chat.privateGroups.any((g) =>
+                                g['group_id'] == groupId &&
+                                g['owner_id'] == chat.username.value))
+                              const PopupMenuItem(
+                                value: 'owner', child: Text('转让群主')),
+                          ],
+                        ),
+                );
+              }).toList(),
+            );
+          }),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showInviteToGroupDialog(String groupId) {
