@@ -140,8 +140,12 @@ unregister(UserId) when is_binary(UserId) ->
         UserPids
     ),
 
-    _ = catch pg:leave({?USER_GROUP, UserId}, self()),
-    _ = catch pg:leave(?ONLINE_GROUP, self()),
+    _ = try pg:leave({?USER_GROUP, UserId}, self())
+        catch _:_ -> ok
+        end,
+    _ = try pg:leave(?ONLINE_GROUP, self())
+        catch _:_ -> ok
+        end,
 
     case OtherOnline of
         false ->
