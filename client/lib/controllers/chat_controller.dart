@@ -60,6 +60,24 @@ class ChatController {
   final callStatus = ''.obs;
   String? _activeCallId;
   WebRtcCallService? _callService;
+  bool callMicrophoneEnabled = true;
+  bool callCameraEnabled = true;
+
+  WebRtcCallService? get activeCallService => _callService;
+
+  Future<void> toggleCallMicrophone() async {
+    callMicrophoneEnabled = !callMicrophoneEnabled;
+    await _callService?.setMicrophoneEnabled(callMicrophoneEnabled);
+  }
+
+  Future<void> toggleCallCamera() async {
+    callCameraEnabled = !callCameraEnabled;
+    await _callService?.setCameraEnabled(callCameraEnabled);
+  }
+
+  Future<void> switchCallCamera() async {
+    await _callService?.switchCamera();
+  }
 
   /// 私聊未读数量：userId -> count
   final unread = <String, int>{}.obs;
@@ -344,7 +362,11 @@ class ChatController {
     if (existing != null) return existing;
     final service = WebRtcCallService(
       onChanged: () {
-        if (callState.value == 'connecting') {
+        final state = service.connectionState.toLowerCase();
+        if (state.contains('connected')) {
+          callState.value = 'connected';
+          callStatus.value = '点对点通话已连接';
+        } else if (callState.value == 'connecting') {
           callStatus.value = '通话媒体连接中…';
         }
       },
