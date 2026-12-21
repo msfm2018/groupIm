@@ -264,8 +264,8 @@ history_page_performance_smoke_case() ->
     end),
     ?assertEqual(100, length(maps:get(messages, Page))),
     ?assert(maps:get(has_more, Page)),
-    io:format(
-        "[BENCH] history_page rows=~p page_size=100 elapsed_ms=~.3f~n",
+    logger:notice(
+        "[BENCH] history_page rows=~p page_size=100 elapsed_ms=~.3f",
         [Count, Micros / 1000]).
 
 secondary_indexes_exist_case() ->
