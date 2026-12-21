@@ -66,24 +66,28 @@ class _ChatPageState extends State<ChatPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       key: _scaffoldKey,
-      appBar: AppBar(
-        title: const Text('局域网即时通讯'),
-        // 窄屏登录后显示菜单按钮打开在线列表
-        leading: Rx(() {
-          if (!chat.loggedIn.value || _isWide) return const SizedBox.shrink();
-          return IconButton(
-            icon: const Icon(Icons.menu),
-            onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-          );
-        }),
-        actions: [
-          IconButton(
-            tooltip: '退出登录',
-            onPressed: chat.disconnect,
-            icon: const Icon(Icons.logout),
-          ),
-        ],
-      ),
+      backgroundColor: const Color(0xFFF4F6F8),
+      appBar: _isWide
+          ? null
+          : AppBar(
+              backgroundColor: const Color(0xFFF7F8FA),
+              elevation: 0,
+              title: const Text('groupIm'),
+              leading: Rx(() {
+                if (!chat.loggedIn.value) return const SizedBox.shrink();
+                return IconButton(
+                  icon: const Icon(Icons.menu),
+                  onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                );
+              }),
+              actions: [
+                IconButton(
+                  tooltip: '退出登录',
+                  onPressed: chat.disconnect,
+                  icon: const Icon(Icons.logout),
+                ),
+              ],
+            ),
       // 窄屏用 Drawer 放好友列表
       drawer: Rx(() {
         if (!chat.loggedIn.value || _isWide) return const SizedBox.shrink();
@@ -183,72 +187,63 @@ Widget chatView() {
 
   return Stack(
     children: [
-      Column(
-        children: [
-          // 顶部状态条
-          Container(
-            width: double.infinity,
-            padding: EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: isWide ? 9 : 7,
-            ),
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            child: Row(
-              children: [
-                Icon(
-                  Icons.circle,
-                  size: 10,
-                  color: chat.connected.value ? Colors.green : Colors.orange,
+      if (isWide)
+        Row(
+          children: [
+            _desktopNavRail(),
+            Container(
+              width: 292,
+              decoration: const BoxDecoration(
+                color: Color(0xFFFAFBFC),
+                border: Border(
+                  right: BorderSide(color: Color(0xFFE7EAF0)),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '${chat.nickname.value}  ·  ${chat.status.value}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: isWide ? 14 : 13),
-                  ),
-                ),
-              ],
+              ),
+              child: friendPanel(),
             ),
-          ),
-          Expanded(
-            child: isWide
-                ? Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          children: [
-                            Expanded(child: messageList()),
-                            messageInput(),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        width: 240,
-                        decoration: BoxDecoration(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .surfaceContainerLow,
-                          border: Border(
-                            left: BorderSide(
-                              color: Theme.of(context).dividerColor,
-                            ),
-                          ),
-                        ),
-                        child: friendPanel(),
-                      ),
-                    ],
-                  )
-                : Column(
-                    children: [
-                      Expanded(child: messageList()),
-                      messageInput(),
-                    ],
+            Expanded(
+              child: Container(
+                color: const Color(0xFFF5F7FA),
+                child: Column(
+                  children: [
+                    _desktopChatHeader(),
+                    Expanded(child: messageList()),
+                    messageInput(),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        )
+      else
+        Column(
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              color: const Color(0xFFEFF2F5),
+              child: Row(
+                children: [
+                  Icon(Icons.circle, size: 9,
+                      color: chat.connected.value
+                          ? const Color(0xFF07C160)
+                          : Colors.orange),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${chat.nickname.value}  ·  ${chat.status.value}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13),
+                    ),
                   ),
-          ),
-        ],
-      ),
+                ],
+              ),
+            ),
+            Expanded(child: messageList()),
+            messageInput(),
+          ],
+        ),
 
       // ========== 微信风格录音浮层 ==========
       Obx(() {
