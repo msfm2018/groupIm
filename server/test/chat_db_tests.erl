@@ -392,6 +392,10 @@ public_group_single_copy_selective_ack_case() ->
         <<"pubreader">>, ReaderDevice2, 20, undefined),
     ?assertEqual([Id1, Id2],
         [maps:get(message_id, M) || M <- Device2Initial]),
+    %% A mismatched sequence/message pair must never advance the cursor.
+    ?assertEqual({error, invalid_public_group_ack},
+        chat_db:ack_public_group_delivery(
+            <<"pubreader">>, ReaderDevice, Seq1, base64:decode(Id2))),
     %% A device can ACK a later message first without advancing past the gap.
     ?assertEqual(ok, chat_db:ack_public_group_delivery(
         <<"pubreader">>, ReaderDevice, Seq2, base64:decode(Id2))),
