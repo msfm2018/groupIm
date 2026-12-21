@@ -66,19 +66,20 @@ run_workers(Count, Workers) ->
 
 collect_workers([], _Written, 0) ->
     ok;
+collect_workers([], Written, Errors) ->
+    erlang:error({benchmark_write_errors, Written, Errors});
 collect_workers(Pids, Written, Errors) ->
     receive
         {worker_done, Pid, N, WorkerErrors, _Micros} ->
-            Remaining = [Entry || Entry = {Other, _Ref} <- Pids, Other =/= Pid],
-            collect_workers(Remaining, Written + N, Errors + WorkerErrors);
-        {'DOWN', Ref, process, _Pid, normal} ->
-            Remaining = [Entry || Entry = {_Other, OtherRef} <- Pids,
-                                   OtherRef =/= Ref],
-            case Remaining of
-                [] when Written =:= 0 ->
-                    erlang:error({benchmark_workers_failed, Errors});
-                _ ->
-                    collect_workers(Remaining, Written, Errors)
+            case lists:keyfind(Pid, 1, Pids) of
+                {Pid, Ref} ->
+                    _ = erlang:demonitor(Ref, [flush]),
+                    Remaining = [Entry || Entry = {Other, _OtherRef} <- Pids,
+                                           Other =/= Pid],
+                    collect_workers(Remaining, Written + N,
+                                    Errors + WorkerErrors);
+                false ->
+                    erlang:error({unknown_benchmark_worker, Pid})
             end;
         {'DOWN', _Ref, process, Pid, Reason} ->
             erlang:error({benchmark_worker_crashed, Pid, Reason})
