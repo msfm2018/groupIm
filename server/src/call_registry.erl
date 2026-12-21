@@ -212,11 +212,18 @@ handle_call({session_disconnected, UserId, SessionPid}, _From, State) ->
                         end;
                         false -> maps:get(caller_pid, Call)
                     end,
-                    send_pid(PeerPid, #{
+                    DisconnectPayload = #{
                         <<"type">> => <<"call_peer_disconnected">>,
                         <<"call_id">> => CallId,
                         <<"from_user_id">> => UserId
-                    }),
+                    },
+                    case {CallerSession, maps:get(callee_pid, Call)} of
+                        {true, undefined} ->
+                            _ = chat_registry:send_to(maps:get(callee, Call),
+                                                       DisconnectPayload);
+                        _ ->
+                            send_pid(PeerPid, DisconnectPayload)
+                    end,
                     {reply, ok, remove_call(CallId, Call, State)}
             end
     end;
