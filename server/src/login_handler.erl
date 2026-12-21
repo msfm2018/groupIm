@@ -40,18 +40,19 @@ handle_options(Req0, State) ->
 handle_login(Req0, State) ->
     case cowboy_req:read_body(Req0, #{length => 16384}) of
         {ok, Body, Req1} when byte_size(Body) =< 16384 ->
-            try
-                Data = jsx:decode(Body, [return_maps]),
-
-                Username = maps:get(<<"username">>, Data, undefined),
-                Password = maps:get(<<"password">>, Data, undefined),
-
-                IP = peer_ip(Req1),
-                %% Admit before touching the serialized limiter, preventing
-                %% a burst from accumulating an unbounded limiter mailbox.
-                case login_auth_gate:acquire() of
-                    ok ->
+            IP = peer_ip(Req1),
+            %% Bound JSON decoding as well as rate limiting and password work.
+            %% Read the capped body first so slow request bodies do not occupy
+            %% authentication permits.
+            case login_auth_gate:acquire() of
+                ok ->
+                    try
                         try
+                            Data = jsx:decode(Body, [return_maps]),
+
+                            Username = maps:get(<<"username">>, Data, undefined),
+                            Password = maps:get(<<"password">>, Data, undefined),
+
                             case login_rate_limiter:allow_attempt(IP, Username) of
                                 ok ->
                                     case chat_db:login(Username, Password) of
@@ -79,24 +80,22 @@ handle_login(Req0, State) ->
                                         <<"retry_after">> => RetryAfter
                                     }, #{<<"retry-after">> => integer_to_binary(RetryAfter)}, State)
                             end
-                        after
-                            login_auth_gate:release()
-                        end;
-                    overloaded ->
-                        reply_with_headers(Req1, 503, #{
-                            <<"code">> => 1,
-                            <<"msg">> => <<"登录请求繁忙，请稍后重试"/utf8>>
-                        }, #{<<"retry-after">> => <<"1">>}, State)
-                end
-
-            catch
-                _:_ ->
-                    reply(Req1, 400, #{
+                        catch
+                            _:_ ->
+                                reply(Req1, 400, #{
+                                    <<"code">> => 1,
+                                    <<"msg">> => <<"参数错误"/utf8>>
+                                }, State)
+                        end
+                    after
+                        login_auth_gate:release()
+                    end;
+                overloaded ->
+                    reply_with_headers(Req1, 503, #{
                         <<"code">> => 1,
-                        <<"msg">> => <<"参数错误"/utf8>>
-                    }, State)
+                        <<"msg">> => <<"登录请求繁忙，请稍后重试"/utf8>>
+                    }, #{<<"retry-after">> => <<"1">>}, State)
             end;
-
         {ok, _OversizedBody, Req1} ->
             reply(Req1, 413, #{
                 <<"code">> => 1,
