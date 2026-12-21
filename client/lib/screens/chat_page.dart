@@ -15,6 +15,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../core/app_config.dart';
 import '../models/chat_message.dart';
 import '../controllers/chat_controller.dart';
+import '../services/webrtc_call_service.dart';
 
 class ChatPage extends StatefulWidget {
   const ChatPage({super.key});
@@ -48,6 +49,77 @@ class _ChatPageState extends State<ChatPage> {
     nicknameController.dispose();
     messageController.dispose();
     super.dispose();
+  }
+
+  Future<void> _showCameraPreview() async {
+    if (chat.callState.value != 'idle') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请先结束当前通话，再测试摄像头')),
+      );
+      return;
+    }
+
+    final service = WebRtcCallService(
+      onError: (error) => debugPrint('摄像头预览错误：$error'),
+    );
+    try {
+      await service.startPreview();
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.videocam_rounded, color: Color(0xFF07C160)),
+              SizedBox(width: 8),
+              Text('摄像头预览'),
+            ],
+          ),
+          content: SizedBox(
+            width: 440,
+            height: 280,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: RTCVideoView(
+                service.localRenderer,
+                mirror: true,
+                objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+              ),
+            ),
+          ),
+          actions: [
+            TextButton.icon(
+              onPressed: () async {
+                try {
+                  await service.switchCamera();
+                } catch (error) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('切换摄像头失败：$error')),
+                    );
+                  }
+                }
+              },
+              icon: const Icon(Icons.cameraswitch_rounded),
+              label: const Text('切换摄像头'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('关闭预览'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('无法启动摄像头：$error')),
+        );
+      }
+    } finally {
+      await service.close();
+    }
   }
 
   void send() {
@@ -110,6 +182,11 @@ class _ChatPageState extends State<ChatPage> {
                     ],
                   );
                 }),
+                IconButton(
+                  tooltip: '摄像头预览',
+                  onPressed: _showCameraPreview,
+                  icon: const Icon(Icons.camera_alt_outlined),
+                ),
                 IconButton(
                   tooltip: '退出登录',
                   onPressed: chat.disconnect,
@@ -236,6 +313,8 @@ class _ChatPageState extends State<ChatPage> {
             }),
             _railButton(Icons.person_add_alt_1_rounded, '添加好友', false,
                 _showAddFriendDialog),
+            _railButton(Icons.camera_alt_outlined, '摄像头预览', false,
+                _showCameraPreview),
             const Spacer(),
             _railButton(Icons.logout_rounded, '退出登录', false, chat.disconnect),
             const SizedBox(height: 18),
