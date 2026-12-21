@@ -17,6 +17,16 @@
     pending_friend_requests/1,
     remove_friend/2,
     can_access_attachment/2,
+    create_group/2,
+    list_groups/1,
+    invite_group_member/3,
+    pending_group_invites/1,
+    accept_group_invite/2,
+    group_members/2,
+    leave_group/2,
+    remove_group_member/3,
+    set_group_role/4,
+    is_group_member/2,
     are_friends/2,
     save_message/3,
     history/3
@@ -65,10 +75,13 @@ create_tables() ->
         {tokens, [token, user_id, created_at]},
         {friends, [id, user_id, friend_id, created_at]},
         {friend_requests, [id, from_id, to_id, created_at]},
+        {groups, [id, name, owner_id, created_at]},
+        {group_members, [id, group_id, user_id, role, joined_at]},
+        {group_invites, [id, group_id, from_id, to_id, created_at]},
         {messages, [id, from_id, to_id, content, timestamp]}
     ],
     lists:foreach(fun create_table/1, Tables),
-    case mnesia:wait_for_tables([users, tokens, friends, friend_requests, messages], 30000) of
+    case mnesia:wait_for_tables([users, tokens, friends, friend_requests, groups, group_members, group_invites, messages], 30000) of
         ok ->
             maybe_seed(),
             ok;
@@ -428,6 +441,235 @@ remove_friend(UserId, FriendId)
     end;
 remove_friend(_, _) ->
     {error, invalid_user_id}.
+
+%% ============================================================
+%% Private groups: owner/admin/member authorization
+%% ============================================================
+
+create_group(OwnerId, Name)
+        when is_binary(OwnerId), is_binary(Name),
+             byte_size(Name) > 0, byte_size(Name) =< 120 ->
+    GroupId = <<"grp_", (hex(crypto:strong_rand_bytes(16)))/binary>>,
+    Now = erlang:system_time(millisecond),
+    case mnesia:transaction(fun() ->
+        case mnesia:read(users, OwnerId, read) of
+            [] -> {error, user_not_found};
+            [_] ->
+                mnesia:write({groups, GroupId, Name, OwnerId, Now}),
+                mnesia:write({group_members, {GroupId, OwnerId},
+                              GroupId, OwnerId, owner, Now}),
+                {ok, GroupId}
+        end
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, Reason} -> {error, Reason}
+    end;
+create_group(_, _) ->
+    {error, invalid_group_name}.
+
+list_groups(UserId) when is_binary(UserId) ->
+    case mnesia:transaction(fun() ->
+        GroupIds = mnesia:foldl(
+            fun({group_members, _Id, GroupId, MemberId, _Role, _At}, Acc)
+                    when MemberId =:= UserId -> [GroupId | Acc];
+               (_, Acc) -> Acc
+            end, [], group_members),
+        [begin
+            case mnesia:read(groups, GroupId, read) of
+                [{groups, Id, Name, OwnerId, CreatedAt}] ->
+                    #{group_id => Id, name => Name, owner_id => OwnerId,
+                      created_at => CreatedAt};
+                [] -> undefined
+            end
+        end || GroupId <- lists:usort(GroupIds)]
+    end) of
+        {atomic, Rows} -> [R || R <- Rows, R =/= undefined];
+        {aborted, _} -> []
+    end;
+list_groups(_) -> [].
+
+invite_group_member(ActorId, GroupId, TargetId)
+        when is_binary(ActorId), is_binary(GroupId), is_binary(TargetId),
+             ActorId =/= TargetId ->
+    Now = erlang:system_time(millisecond),
+    case mnesia:transaction(fun() ->
+        case {mnesia:read(groups, GroupId, read),
+              mnesia:read(users, TargetId, read),
+              mnesia:read(group_members, {GroupId, ActorId}, read),
+              mnesia:read(group_members, {GroupId, TargetId}, read)} of
+            {[], _, _, _} -> {error, group_not_found};
+            {_, [], _, _} -> {error, user_not_found};
+            {_, _, [], _} -> {error, not_group_member};
+            {_, _, [{group_members, _, _, _, Role, _}], _}
+                    when Role =:= owner; Role =:= admin ->
+                case mnesia:read(group_members, {GroupId, TargetId}, read) of
+                    [_] -> {error, already_member};
+                    [] ->
+                        case mnesia:read(group_invites, {GroupId, TargetId}, write) of
+                            [_] -> {error, invite_exists};
+                            [] ->
+                                mnesia:write({group_invites, {GroupId, TargetId},
+                                              GroupId, ActorId, TargetId, Now}),
+                                ok
+                        end
+                end;
+            _ -> {error, permission_denied}
+        end
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, Reason} -> {error, Reason}
+    end;
+invite_group_member(_, _, _) -> {error, invalid_arguments}.
+
+pending_group_invites(UserId) when is_binary(UserId) ->
+    case mnesia:transaction(fun() ->
+        mnesia:foldl(
+            fun({group_invites, _Id, GroupId, FromId, ToId, CreatedAt}, Acc)
+                    when ToId =:= UserId ->
+                Name = case mnesia:read(groups, GroupId, read) of
+                    [{groups, _, GroupName, _, _}] -> GroupName;
+                    [] -> <<>>
+                end,
+                [#{group_id => GroupId, name => Name, from_id => FromId,
+                   created_at => CreatedAt} | Acc];
+               (_, Acc) -> Acc
+            end, [], group_invites)
+    end) of
+        {atomic, Rows} -> lists:reverse(Rows);
+        {aborted, _} -> []
+    end;
+pending_group_invites(_) -> [].
+
+accept_group_invite(UserId, GroupId)
+        when is_binary(UserId), is_binary(GroupId) ->
+    Now = erlang:system_time(millisecond),
+    case mnesia:transaction(fun() ->
+        case {mnesia:read(group_invites, {GroupId, UserId}, write),
+              mnesia:read(groups, GroupId, read)} of
+            {[_], [{groups, GroupId, _Name, _Owner, _Created}]} ->
+                mnesia:write({group_members, {GroupId, UserId},
+                              GroupId, UserId, member, Now}),
+                mnesia:delete({group_invites, {GroupId, UserId}}),
+                ok;
+            _ -> {error, invite_not_found}
+        end
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, Reason} -> {error, Reason}
+    end;
+accept_group_invite(_, _) -> {error, invalid_arguments}.
+
+group_members(GroupId, ActorId)
+        when is_binary(GroupId), is_binary(ActorId) ->
+    case mnesia:transaction(fun() ->
+        case mnesia:read(group_members, {GroupId, ActorId}, read) of
+            [] -> {error, permission_denied};
+            [_] ->
+                {ok, mnesia:foldl(
+                    fun({group_members, _Id, Gid, UserId, Role, JoinedAt}, Acc)
+                            when Gid =:= GroupId ->
+                        Nickname = case mnesia:read(users, UserId, read) of
+                            [{users, _, _, _, N}] -> N;
+                            [] -> UserId
+                        end,
+                        [#{user_id => UserId, nickname => Nickname,
+                           role => Role, joined_at => JoinedAt} | Acc];
+                       (_, Acc) -> Acc
+                    end, [], group_members)}
+        end
+    end) of
+        {atomic, {ok, Rows}} -> {ok, lists:reverse(Rows)};
+        {atomic, Error} -> Error;
+        {aborted, Reason} -> {error, Reason}
+    end;
+group_members(_, _) -> {error, invalid_arguments}.
+
+is_group_member(UserId, GroupId)
+        when is_binary(UserId), is_binary(GroupId) ->
+    case mnesia:transaction(fun() ->
+        mnesia:read(group_members, {GroupId, UserId}, read) =/= []
+    end) of
+        {atomic, Result} -> Result;
+        _ -> false
+    end;
+is_group_member(_, _) -> false.
+
+leave_group(UserId, GroupId)
+        when is_binary(UserId), is_binary(GroupId) ->
+    case mnesia:transaction(fun() ->
+        case mnesia:read(group_members, {GroupId, UserId}, write) of
+            [{group_members, _, _, _, owner, _}] ->
+                Count = mnesia:foldl(
+                    fun({group_members, _, Gid, _, _, _}, N)
+                            when Gid =:= GroupId -> N + 1;
+                       (_, N) -> N
+                    end, 0, group_members),
+                case Count of
+                    1 ->
+                        mnesia:delete({groups, GroupId}),
+                        mnesia:delete({group_members, {GroupId, UserId}}),
+                        ok;
+                    _ -> {error, owner_must_transfer_ownership}
+                end;
+            [_] ->
+                mnesia:delete({group_members, {GroupId, UserId}}),
+                ok;
+            [] -> {error, not_group_member}
+        end
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, Reason} -> {error, Reason}
+    end;
+leave_group(_, _) -> {error, invalid_arguments}.
+
+remove_group_member(ActorId, GroupId, TargetId)
+        when is_binary(ActorId), is_binary(GroupId), is_binary(TargetId) ->
+    case mnesia:transaction(fun() ->
+        case {mnesia:read(group_members, {GroupId, ActorId}, read),
+              mnesia:read(group_members, {GroupId, TargetId}, write)} of
+            {[], _} -> {error, not_group_member};
+            {_, []} -> {error, target_not_member};
+            {[{group_members, _, _, _, owner, _}], [{group_members, _, _, _, owner, _}]} ->
+                {error, cannot_remove_owner};
+            {[{group_members, _, _, _, owner, _}], _} ->
+                mnesia:delete({group_members, {GroupId, TargetId}}), ok;
+            {[{group_members, _, _, _, admin, _}],
+             [{group_members, _, _, _, member, _}]} ->
+                mnesia:delete({group_members, {GroupId, TargetId}}), ok;
+            _ -> {error, permission_denied}
+        end
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, Reason} -> {error, Reason}
+    end;
+remove_group_member(_, _, _) -> {error, invalid_arguments}.
+
+set_group_role(ActorId, GroupId, TargetId, Role)
+        when is_binary(ActorId), is_binary(GroupId), is_binary(TargetId),
+             (Role =:= admin orelse Role =:= member) ->
+    case mnesia:transaction(fun() ->
+        case {mnesia:read(group_members, {GroupId, ActorId}, read),
+              mnesia:read(group_members, {GroupId, TargetId}, write)} of
+            {[{group_members, _, _, _, owner, _}],
+             [{group_members, _, _, _, ExistingRole, JoinedAt}]}
+                    when ExistingRole =/= owner ->
+                mnesia:write({group_members, {GroupId, TargetId},
+                              GroupId, TargetId, Role, JoinedAt}),
+                ok;
+            {[], _} -> {error, not_group_member};
+            {_, []} -> {error, target_not_member};
+            _ -> {error, permission_denied}
+        end
+    end) of
+        {atomic, Result} -> Result;
+        {aborted, Reason} -> {error, Reason}
+    end;
+set_group_role(_, _, _, _) -> {error, invalid_role}.
+
+hex(Bin) ->
+    << <<(hex_digit(N bsr 4)), (hex_digit(N band 15))>> || <<N>> <= Bin >>.
+hex_digit(N) when N < 10 -> $0 + N;
+hex_digit(N) -> $a + N - 10.
 
 %% Access to an attachment follows the message that references it.
 %% The public lobby is intentionally readable by every authenticated account;
