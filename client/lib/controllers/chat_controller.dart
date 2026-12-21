@@ -677,7 +677,14 @@ class ChatController {
 
         case 'call_taken':
           if (data['call_id']?.toString() == _activeCallId) {
-            callStatus.value = '此账号已在另一台设备接听';
+            status.value = '此账号已在另一台设备接听';
+            unawaited(_finishCall());
+          }
+          break;
+
+        case 'call_rejected_elsewhere':
+          if (data['call_id']?.toString() == _activeCallId) {
+            status.value = '来电已在另一台设备拒绝';
             unawaited(_finishCall());
           }
           break;
@@ -687,18 +694,18 @@ class ChatController {
           break;
 
         case 'call_rejected':
-          callStatus.value = '对方已拒绝通话';
+          status.value = '对方已拒绝通话';
           unawaited(_finishCall());
           break;
 
         case 'call_timeout':
-          callStatus.value = '无人接听，通话已结束';
+          status.value = '无人接听，通话已结束';
           unawaited(_finishCall());
           break;
 
         case 'call_hangup':
         case 'call_peer_disconnected':
-          callStatus.value = '对方已结束通话';
+          status.value = '对方已结束通话';
           unawaited(_finishCall());
           break;
 
