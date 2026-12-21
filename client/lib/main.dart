@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 // Flutter's current stable SDK marks this compatibility import deprecated.
 // Keep Material widgets while the app's UI migration is staged.
@@ -2014,11 +2015,10 @@ class FileBubble extends StatelessWidget {
             debugPrint('文件下载失败：HTTP ${response.statusCode}');
             return;
           }
-          await FilePicker.platform.saveFile(
-            dialogTitle: '保存文件',
-            fileName: name,
-            bytes: response.bodyBytes,
-          );
+          final location = await getSaveLocation(suggestedName: name);
+          if (location == null) return;
+          final output = XFile.fromData(response.bodyBytes, name: name);
+          await output.saveTo(location.path);
         } catch (e) {
           debugPrint('文件下载失败：$e');
         }
