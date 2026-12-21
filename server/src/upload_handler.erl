@@ -12,7 +12,8 @@
 %% 文件保存目录（相对于启动目录的 uploads/）
 %% ------------------------------------------------------------
 upload_dir() ->
-    Dir = filename:absname("uploads"),
+    UploadDir = application:get_env(imdemo, upload_dir, "uploads"),
+    Dir = filename:absname(UploadDir),
     ok = filelib:ensure_dir(filename:join(Dir, "x")),
     _ = file:change_mode(Dir, 8#700),
     Dir.
