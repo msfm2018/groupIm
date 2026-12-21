@@ -110,7 +110,7 @@ create_tables() ->
         [users, tokens, friends, friend_requests, groups, group_members,
          group_invites, messages, message_attachments, message_deliveries, user_devices, message_deliveries_v2, group_message_deliveries,
          schema_migrations, message_timeline, group_delivery_timeline,
-         public_group_messages, public_group_devices], 30000) of
+         public_group_messages, public_group_devices, public_group_ack_gaps], 30000) of
         ok ->
             ensure_indexes(),
             backfill_message_timeline(),
@@ -145,7 +145,9 @@ create_public_group_tables() ->
     create_ordered_table(public_group_messages,
         [seq, message_id, from_id, content, timestamp]),
     create_table({public_group_devices,
-        [id, user_id, device_id, acked_seq, acked_gaps]}).
+        [id, user_id, device_id, acked_seq]}),
+    create_ordered_table(public_group_ack_gaps,
+        [key, user_id, device_id, seq]).
 
 create_ordered_table(Name, Attributes) ->
     case mnesia:create_table(Name, [
@@ -335,7 +337,8 @@ ensure_indexes() ->
             {message_deliveries_v2, user_id},
             {message_deliveries_v2, device_id},
             {group_message_deliveries, user_id},
-            {group_message_deliveries, device_id}
+            {group_message_deliveries, device_id},
+            {public_group_ack_gaps, user_id}
         ]
     ).
 
@@ -497,7 +500,7 @@ register(Username, Password, Nickname)
                         LegacyKey = {Username, <<"legacy_device">>},
                         mnesia:write({public_group_devices, LegacyKey, Username,
                                       <<"legacy_device">>,
-                                      current_public_group_sequence(), []}),
+                                      current_public_group_sequence()}),
                         {ok, Username, Nickname};
                     _ ->
                         {error, <<"用户名已存在">>}
@@ -1197,7 +1200,7 @@ ensure_public_group_device(UserId, DeviceId, InitialSeq) ->
     case mnesia:read(public_group_devices, Key, write) of
         [] ->
             mnesia:write({public_group_devices, Key, UserId, DeviceId,
-                          InitialSeq, []});
+                          InitialSeq});
         [_] -> ok
     end.
 
@@ -1209,10 +1212,24 @@ register_public_group_device(UserId, DeviceId, ExistingDevices, DeviceAlreadyKno
             LegacyKey = {UserId, <<"legacy_device">>},
             case mnesia:read(public_group_devices, LegacyKey, write) of
                 [{public_group_devices, LegacyKey, UserId, <<"legacy_device">>,
-                  LegacyAcked, LegacyGaps}] ->
+                  LegacyAcked}] ->
                     mnesia:write({public_group_devices, Key, UserId, DeviceId,
-                                  LegacyAcked, LegacyGaps}),
-                    mnesia:delete({public_group_devices, LegacyKey});
+                                  LegacyAcked}),
+                    mnesia:delete({public_group_devices, LegacyKey}),
+                    LegacyGaps = [
+                        Row || Row = {public_group_ack_gaps, _GapKey, UserId,
+                                      <<"legacy_device">>, _GapSeq}
+                               <- mnesia:index_read(public_group_ack_gaps, UserId, 2)
+                    ],
+                    lists:foreach(
+                        fun({public_group_ack_gaps, _GapKey, UserId,
+                             <<"legacy_device">>, GapSeq}) ->
+                            mnesia:write({public_group_ack_gaps,
+                                          {UserId, DeviceId, GapSeq},
+                                          UserId, DeviceId, GapSeq}),
+                            mnesia:delete({public_group_ack_gaps,
+                                           {UserId, <<"legacy_device">>, GapSeq}})
+                        end, LegacyGaps);
                 [] ->
                     ensure_public_group_device(
                         UserId, DeviceId, public_group_cutover_sequence())
@@ -1230,24 +1247,26 @@ register_public_group_device(UserId, DeviceId, ExistingDevices, DeviceAlreadyKno
 
 acknowledge_public_group_sequence(UserId, DeviceId, Seq) ->
     Key = {UserId, DeviceId},
-    [{public_group_devices, Key, UserId, DeviceId, Acked, Gaps}] =
+    [{public_group_devices, Key, UserId, DeviceId, Acked}] =
         mnesia:read(public_group_devices, Key, write),
     case Seq =< Acked of
         true -> ok;
         false when Seq =:= Acked + 1 ->
-            {NewAcked, NewGaps} = advance_public_ack(Acked + 1, Gaps),
-            mnesia:write({public_group_devices, Key, UserId, DeviceId,
-                          NewAcked, NewGaps});
+            NewAcked = advance_public_ack(UserId, DeviceId, Acked),
+            mnesia:write({public_group_devices, Key, UserId, DeviceId, NewAcked});
         false ->
-            mnesia:write({public_group_devices, Key, UserId, DeviceId,
-                          Acked, ordsets:add_element(Seq, Gaps)})
+            GapKey = {UserId, DeviceId, Seq},
+            mnesia:write({public_group_ack_gaps, GapKey, UserId, DeviceId, Seq})
     end.
 
-advance_public_ack(Acked, Gaps) ->
+advance_public_ack(UserId, DeviceId, Acked) ->
     Next = Acked + 1,
-    case ordsets:is_element(Next, Gaps) of
-        true -> advance_public_ack(Next, ordsets:del_element(Next, Gaps));
-        false -> {Acked, Gaps}
+    GapKey = {UserId, DeviceId, Next},
+    case mnesia:read(public_group_ack_gaps, GapKey, write) of
+        [{public_group_ack_gaps, GapKey, UserId, DeviceId, Next}] ->
+            mnesia:delete({public_group_ack_gaps, GapKey}),
+            advance_public_ack(UserId, DeviceId, Next);
+        [] -> Acked
     end.
 
 pending_public_group_deliveries(UserId, DeviceId, Limit, AfterSeq)
@@ -1257,10 +1276,10 @@ pending_public_group_deliveries(UserId, DeviceId, Limit, AfterSeq)
               (is_integer(AfterSeq) andalso AfterSeq >= 0)) ->
     case mnesia:transaction(fun() ->
         ensure_public_group_device(UserId, DeviceId),
-        [{public_group_devices, _Key, UserId, DeviceId, Acked, Gaps}] =
+        [{public_group_devices, _Key, UserId, DeviceId, Acked}] =
             mnesia:read(public_group_devices, {UserId, DeviceId}, read),
         StartSeq = case AfterSeq of undefined -> Acked; Value -> max(Acked, Value) end,
-        collect_public_group_messages(UserId, DeviceId, StartSeq, Limit, Gaps, [])
+        collect_public_group_messages(UserId, DeviceId, StartSeq, Limit, [])
     end) of
         {atomic, Messages} -> {ok, Messages};
         {aborted, Reason} -> {error, Reason}
@@ -1268,19 +1287,20 @@ pending_public_group_deliveries(UserId, DeviceId, Limit, AfterSeq)
 pending_public_group_deliveries(_, _, _, _) ->
     {error, invalid_arguments}.
 
-collect_public_group_messages(_UserId, _DeviceId, _Seq, 0, _Gaps, Acc) ->
+collect_public_group_messages(_UserId, _DeviceId, _Seq, 0, Acc) ->
     lists:reverse(Acc);
-collect_public_group_messages(UserId, DeviceId, Seq, Remaining, Gaps, Acc) ->
+collect_public_group_messages(UserId, DeviceId, Seq, Remaining, Acc) ->
     case mnesia:next(public_group_messages, Seq) of
         '$end_of_table' -> lists:reverse(Acc);
         NextSeq when is_integer(NextSeq) ->
             case mnesia:read(public_group_messages, NextSeq, read) of
                 [{public_group_messages, NextSeq, MessageId, FromId, Content, Timestamp}] ->
-                    case ordsets:is_element(NextSeq, Gaps) of
-                        true ->
+                    GapKey = {UserId, DeviceId, NextSeq},
+                    case mnesia:read(public_group_ack_gaps, GapKey, read) of
+                        [_] ->
                             collect_public_group_messages(
-                                UserId, DeviceId, NextSeq, Remaining, Gaps, Acc);
-                        false ->
+                                UserId, DeviceId, NextSeq, Remaining, Acc);
+                        [] ->
                             Message = #{
                                 message_id => base64:encode(MessageId),
                                 from_id => FromId,
@@ -1293,11 +1313,11 @@ collect_public_group_messages(UserId, DeviceId, Seq, Remaining, Gaps, Acc) ->
                             },
                             collect_public_group_messages(
                                 UserId, DeviceId, NextSeq, Remaining - 1,
-                                Gaps, [Message | Acc])
+                                [Message | Acc])
                     end;
                 [] ->
                     collect_public_group_messages(
-                        UserId, DeviceId, NextSeq, Remaining, Gaps, Acc)
+                        UserId, DeviceId, NextSeq, Remaining, Acc)
             end
     end.
 
