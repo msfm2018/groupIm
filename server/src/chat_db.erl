@@ -172,7 +172,8 @@ legacy_attachment_names() ->
             {message_attachments, '_', '_', '_'}),
         Names = lists:usort([
             FileName ||
-                {message_attachments, _Key, FileName, _MessageId} <- Rows
+                {message_attachments, _Key, FileName, _MessageId} <- Rows,
+                valid_attachment_filename(FileName)
         ]),
         {ok, Names}
     catch
