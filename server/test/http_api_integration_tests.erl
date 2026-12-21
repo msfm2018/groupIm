@@ -97,6 +97,7 @@ http_register_login_logout(#{port := Port}) ->
     ?assertEqual(0, maps:get(<<"code">>, LoginData)),
     Token = maps:get(<<"token">>, LoginData),
     ?assertMatch({ok, _}, chat_db:authenticate(Token)),
+    assert_websocket_auth_result(Port, Token, <<"welcome">>),
 
     {ok, {{_, 200, _}, _, LogoutResponse}} =
         httpc:request(post,
@@ -107,7 +108,7 @@ http_register_login_logout(#{port := Port}) ->
     LogoutData = jsx:decode(LogoutResponse, [return_maps]),
     ?assertEqual(0, maps:get(<<"code">>, LogoutData)),
     ?assertEqual({error, invalid_token}, chat_db:authenticate(Token)),
-    assert_websocket_invalid_token(Port, Token),
+    assert_websocket_auth_result(Port, Token, <<"Token">>),
 
     {ok, {{_, 401, _}, _, _}} =
         httpc:request(post,
@@ -137,7 +138,7 @@ assert_websocket_origin_rejected(Port) ->
     ok = gen_tcp:close(Socket),
     ?assertMatch({match, _}, re:run(Response, <<"^HTTP/1\\.1 403">>)).
 
-assert_websocket_invalid_token(Port, Token) ->
+assert_websocket_auth_result(Port, Token, ExpectedText) ->
     {ok, Socket} = gen_tcp:connect(
         {127, 0, 0, 1}, Port, [binary, {active, false}], 5000),
     Request = [
@@ -166,7 +167,7 @@ assert_websocket_invalid_token(Port, Token) ->
     ok = gen_tcp:send(Socket, Frame),
     {ok, AuthResponse} = gen_tcp:recv(Socket, 0, 5000),
     ok = gen_tcp:close(Socket),
-    ?assertMatch({_, _}, binary:match(AuthResponse, <<"Token">>)).
+    ?assertMatch({_, _}, binary:match(AuthResponse, ExpectedText)).
 
 recv_until(Socket, Acc) ->
     case binary:match(Acc, <<"\r\n\r\n">>) of
