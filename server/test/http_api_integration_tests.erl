@@ -97,7 +97,8 @@ http_register_login_logout(#{port := Port}) ->
     ?assertEqual(0, maps:get(<<"code">>, LoginData)),
     Token = maps:get(<<"token">>, LoginData),
     ?assertMatch({ok, _}, chat_db:authenticate(Token)),
-    assert_websocket_auth_result(Port, Token, <<"welcome">>),
+    {ok, LiveSocket, WelcomeResponse} = open_authenticated_websocket(Port, Token),
+    ?assertMatch({_, _}, binary:match(WelcomeResponse, <<"welcome">>)),
 
     {ok, {{_, 200, _}, _, LogoutResponse}} =
         httpc:request(post,
@@ -108,6 +109,10 @@ http_register_login_logout(#{port := Port}) ->
     LogoutData = jsx:decode(LogoutResponse, [return_maps]),
     ?assertEqual(0, maps:get(<<"code">>, LogoutData)),
     ?assertEqual({error, invalid_token}, chat_db:authenticate(Token)),
+    %% Revoking a token must also terminate an already-authenticated socket
+    %% when that socket next attempts a business frame.
+    assert_websocket_connection_revoked(LiveSocket),
+    ok = gen_tcp:close(LiveSocket),
     assert_websocket_auth_result(Port, Token, <<"Token">>),
 
     {ok, {{_, 401, _}, _, _}} =
@@ -139,34 +144,45 @@ assert_websocket_origin_rejected(Port) ->
     ?assertMatch({match, _}, re:run(Response, <<"^HTTP/1\\.1 403">>)).
 
 assert_websocket_auth_result(Port, Token, ExpectedText) ->
+    {ok, Socket, AuthResponse} = open_authenticated_websocket(Port, Token),
+    ok = gen_tcp:close(Socket),
+    ?assertMatch({_, _}, binary:match(AuthResponse, ExpectedText)).
+
+open_authenticated_websocket(Port, Token) ->
     {ok, Socket} = gen_tcp:connect(
         {127, 0, 0, 1}, Port, [binary, {active, false}], 5000),
     Request = [
-        "GET /ws HTTP/1.1\r\n",
-        "Host: 127.0.0.1:", integer_to_list(Port), "\r\n",
-        "Upgrade: websocket\r\n",
-        "Connection: Upgrade\r\n",
-        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n",
-        "Sec-WebSocket-Version: 13\r\n",
-        "Origin: https://client.example\r\n",
-        "\r\n"
+        "GET /ws HTTP/1.1\\r\\n",
+        "Host: 127.0.0.1:", integer_to_list(Port), "\\r\\n",
+        "Upgrade: websocket\\r\\n",
+        "Connection: Upgrade\\r\\n",
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\\r\\n",
+        "Sec-WebSocket-Version: 13\\r\\n",
+        "Origin: https://client.example\\r\\n",
+        "\\r\\n"
     ],
     ok = gen_tcp:send(Socket, Request),
     {ok, Handshake} = recv_until(Socket, <<>>),
     ?assertMatch({match, _},
-        re:run(Handshake, <<"^HTTP/1\\.1 101">>)),
+        re:run(Handshake, <<"^HTTP/1\\\\.1 101">>)),
     Payload = jsx:encode(#{
         <<"type">> => <<"auth">>,
         <<"token">> => Token,
         <<"device_id">> => <<"integration-device">>
     }),
     ok = gen_tcp:send(Socket, masked_text_frame(Payload)),
-    {ok, AuthResponse} = recv_websocket_frame(Socket),
-    ok = gen_tcp:close(Socket),
-    ?assertMatch({_, _}, binary:match(AuthResponse, ExpectedText)).
+    {ok, 1, AuthResponse} = recv_websocket_frame(Socket),
+    {ok, Socket, AuthResponse}.
 
-%% Read one complete unmasked server frame. TCP recv boundaries do not
-%% correspond to WebSocket frame boundaries, so never assert on a partial read.
+assert_websocket_connection_revoked(Socket) ->
+    Ping = jsx:encode(#{<<"type">> => <<"ping">>}),
+    ok = gen_tcp:send(Socket, masked_text_frame(Ping)),
+    case recv_websocket_frame(Socket) of
+        {ok, 8, _ClosePayload} -> ok;
+        {error, closed} -> ok;
+        Other -> ?assertEqual({error, closed}, Other)
+    end.
+
 recv_websocket_frame(Socket) ->
     case gen_tcp:recv(Socket, 2, 5000) of
         {ok, <<FinOpcode, Length7>>} ->
@@ -199,7 +215,7 @@ recv_websocket_payload(Socket, FinOpcode, Length) ->
         Opcode when Opcode =:= 1; Opcode =:= 8 ->
             case gen_tcp:recv(Socket, Length, 5000) of
                 {ok, Payload} when byte_size(Payload) =:= Length ->
-                    {ok, Payload};
+                    {ok, Opcode, Payload};
                 {ok, _} -> {error, incomplete_frame};
                 Error -> Error
             end;
