@@ -1164,6 +1164,8 @@ ack_delivery(UserId, MessageId)
         when is_binary(UserId), is_binary(MessageId), byte_size(MessageId) =:= 16 ->
     case mnesia:transaction(fun() ->
         Key = {UserId, MessageId},
+        mnesia:delete({message_deliveries_v2,
+                       {UserId, <<"legacy_device">>, MessageId}}),
         case mnesia:read(message_deliveries, Key, write) of
             [] -> already_acknowledged;
             [_] -> mnesia:delete({message_deliveries, Key}), acknowledged
