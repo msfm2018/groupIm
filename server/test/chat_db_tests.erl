@@ -383,10 +383,10 @@ legacy_attachment_quota_backfill_case() ->
             [{upload_usage, global, 4, 0, 0}],
             mnesia:dirty_read(upload_usage, global)),
         ?assertEqual([], mnesia:dirty_read(upload_usage, UserId)),
-        ?assertEqual(
+        ?assertMatch(
             {ok, _, _},
             chat_db:save_direct_message(PeerId, UserId, Content)),
-        ?assertEqual(
+        ?assertMatch(
             [{uploaded_files, FileName, <<"__legacy__">>, 4, _, referenced}],
             mnesia:dirty_read(uploaded_files, FileName)),
         ?assertEqual(
