@@ -16,11 +16,23 @@ init(Req0, State) ->
 handle_request(Req0, State) ->
     case cowboy_req:method(Req0) of
         <<"OPTIONS">> -> handle_options(Req0, State);
-        <<"POST">> -> handle_register(Req0, State);
+        <<"POST">> -> rate_limited_register(Req0, State);
         _ -> reply(Req0, 405, #{
             <<"code">> => 1,
             <<"msg">> => <<"Method Not Allowed">>
         }, State)
+    end.
+
+rate_limited_register(Req0, State) ->
+    case login_rate_limiter:allow_registration(peer_ip(Req0)) of
+        ok ->
+            handle_register(Req0, State);
+        {error, RetryAfter} ->
+            reply_with_headers(Req0, 429, #{
+                <<"code">> => 1,
+                <<"msg">> => <<"注册请求过于频繁，请稍后重试"/utf8>>,
+                <<"retry_after">> => RetryAfter
+            }, #{<<"retry-after">> => integer_to_binary(RetryAfter)}, State)
     end.
 
 handle_register(Req0, State) ->
@@ -71,10 +83,19 @@ handle_options(Req0, State) ->
         http_cors:headers(Req0, <<"POST, OPTIONS">>), <<>>, Req0),
     {ok, Req1, State}.
 
+peer_ip(Req) ->
+    case cowboy_req:peer(Req) of
+        {IP, _Port} -> IP;
+        _ -> unknown
+    end.
+
 reply(Req, Status, Map, State) ->
-    Body = jsx:encode(Map),
-    Headers = maps:merge(http_cors:headers(Req, <<"POST, OPTIONS">>), #{
+    reply_with_headers(Req, Status, Map, #{}, State).
+
+reply_with_headers(Req, Status, Map, ExtraHeaders, State) ->
+    BaseHeaders = maps:merge(http_cors:headers(Req, <<"POST, OPTIONS">>), #{
         <<"content-type">> => <<"application/json; charset=utf-8">>
     }),
-    Req2 = cowboy_req:reply(Status, Headers, Body, Req),
+    Headers = maps:merge(BaseHeaders, ExtraHeaders),
+    Req2 = cowboy_req:reply(Status, Headers, jsx:encode(Map), Req),
     {ok, Req2, State}.
