@@ -4,7 +4,7 @@
 %% POST /upload   Authorization: Bearer <token>，multipart/form-data，字段名 file
 %% 成功返回 {"code":0,"url":"/files/xxxx.jpg","kind":"image"|"video","size":123}
 
--export([init/2, upload_dir/0, ext_info/1, valid_content/2]).
+-export([init/2, upload_dir/0, ext_info/1, valid_content/2,\n         recover_interrupted_uploads/0, cleanup_orphan_uploads/1]).
 
 -define(MAX_SIZE, 104857600).   %% 100 MB
 
@@ -17,6 +17,49 @@ upload_dir() ->
     ok = filelib:ensure_dir(filename:join(Dir, "x")),
     _ = file:change_mode(Dir, 8#700),
     Dir.
+
+recover_interrupted_uploads() ->
+    case chat_db:recover_upload_reservations() of
+        {ok, FileNames} ->
+            delete_recovered_uploads(FileNames);
+        {error, Reason} ->
+            {error, {upload_recovery_failed, Reason}}
+    end.
+
+delete_recovered_uploads([]) ->
+    ok;
+delete_recovered_uploads([FileName | Rest]) ->
+    Path = filename:join(upload_dir(), binary_to_list(FileName)),
+    case file:delete(Path) of
+        ok -> delete_recovered_uploads(Rest);
+        {error, enoent} -> delete_recovered_uploads(Rest);
+        {error, Reason} -> {error, {partial_upload_cleanup_failed, FileName, Reason}}
+    end.
+
+cleanup_orphan_uploads(TTLms) ->
+    case chat_db:claim_expired_uploads(TTLms) of
+        {ok, Files} ->
+            lists:foreach(fun cleanup_orphan_upload/1, Files),
+            ok;
+        {error, Reason} ->
+            {error, Reason}
+    end.
+
+cleanup_orphan_upload({FileName, _OwnerId, _Size}) ->
+    Path = filename:join(upload_dir(), binary_to_list(FileName)),
+    case file:delete(Path) of
+        ok ->
+            _ = chat_db:finish_upload_cleanup(FileName),
+            ok;
+        {error, enoent} ->
+            _ = chat_db:finish_upload_cleanup(FileName),
+            ok;
+        {error, Reason} ->
+            _ = chat_db:cancel_upload_cleanup(FileName),
+            io:format("[UPLOAD] orphan cleanup failed ~s: ~p~n",
+                      [FileName, Reason]),
+            ok
+    end.
 
 %% 允许的扩展名 -> {类型, Content-Type}
 %% 类型：image | video | audio | file
@@ -92,9 +135,9 @@ handle_request(Req0, State) ->
 handle_upload(Req0, State) ->
     Token = bearer_token(Req0),
     case chat_db:authenticate(Token) of
-        {ok, _UserId} ->
+        {ok, UserId} ->
             try
-                receive_file(Req0, State)
+                receive_file(Req0, UserId, State)
             catch
                 Class:Reason ->
                     io:format("[UPLOAD] 异常: ~p:~p~n", [Class, Reason]),
@@ -106,12 +149,12 @@ handle_upload(Req0, State) ->
                                <<"msg">> => <<"Token 无效，请重新登录"/utf8>>}, State)
     end.
 
-receive_file(Req0, State) ->
+receive_file(Req0, UserId, State) ->
     case cowboy_req:read_part(Req0) of
         {ok, Headers, Req1} ->
             case cow_multipart:form_data(Headers) of
                 {file, <<"file">>, Filename, _ContentType} ->
-                    save_file(Filename, Req1, State);
+                    save_file(Filename, Req1, UserId, State);
                 _ ->
                     reply(Req1, 400, #{<<"code">> => 1,
                                        <<"msg">> => <<"缺少 file 字段"/utf8>>}, State)
@@ -121,7 +164,7 @@ receive_file(Req0, State) ->
                                <<"msg">> => <<"没有收到文件"/utf8>>}, State)
     end.
 
-save_file(Filename, Req1, State) ->
+save_file(Filename, Req1, UserId, State) ->
     Ext = string:lowercase(filename:extension(Filename)),
     case ext_info(Ext) of
         error ->
@@ -130,42 +173,90 @@ save_file(Filename, Req1, State) ->
         {Kind, _Mime} ->
             Name = <<(random_hex())/binary, Ext/binary>>,
             Path = filename:join(upload_dir(), binary_to_list(Name)),
-            {ok, Io} = file:open(Path, [write, binary, raw]),
-            Result = try
-                stream_part(Req1, Io, 0)
-            catch
-                Class:Reason:Stack ->
-                    _ = file:delete(Path),
-                    erlang:raise(Class, Reason, Stack)
-            after
-                _ = file:close(Io)
-            end,
-            case Result of
-                {ok, Size, Req2} ->
-                    case Size > 0 andalso valid_content(Path, Ext) of
-                        true ->
-                            _ = file:change_mode(Path, 8#600),
-                            io:format("[UPLOAD] ~s (~p bytes)~n", [Name, Size]),
-                            reply(Req2, 200, #{
-                                <<"code">> => 0,
-                                <<"url">> => <<"/files/", Name/binary>>,
-                                <<"kind">> => atom_to_binary(Kind, utf8),
-                                <<"size">> => Size
+            case file:open(Path, [write, binary, raw]) of
+                {ok, Io} ->
+                    case chat_db:begin_upload(UserId, Name) of
+                        ok ->
+                            Result = try
+                                stream_part(Req1, Io, 0, UserId, Name)
+                            catch
+                                Class:Reason:Stack ->
+                                    _ = file:delete(Path),
+                                    _ = chat_db:release_upload(UserId, Name),
+                                    erlang:raise(Class, Reason, Stack)
+                            after
+                                _ = file:close(Io)
+                            end,
+                            finish_upload_result(
+                                Result, Path, Name, UserId, Kind, Ext, State);
+                        {error, too_many_uploads} ->
+                            _ = file:close(Io),
+                            _ = file:delete(Path),
+                            reply(Req1, 429, #{
+                                <<"code">> => 1,
+                                <<"msg">> => <<"同时上传的文件过多，请稍后重试"/utf8>>
                             }, State);
-                        false ->
-                            file:delete(Path),
-                            reply(Req2, 415, #{<<"code">> => 1,
-                                               <<"msg">> => <<"文件内容与扩展名不匹配"/utf8>>}, State)
+                        {error, _Reason} ->
+                            _ = file:close(Io),
+                            _ = file:delete(Path),
+                            reply(Req1, 409, #{
+                                <<"code">> => 1,
+                                <<"msg">> => <<"无法创建上传任务"/utf8>>
+                            }, State)
                     end;
-                {too_large, Req2} ->
-                    file:delete(Path),
-                    reply(Req2, 413, #{<<"code">> => 1,
-                                       <<"msg">> => <<"文件不能超过 100MB"/utf8>>}, State)
+                {error, _Reason} ->
+                    reply(Req1, 500, #{
+                        <<"code">> => 1,
+                        <<"msg">> => <<"无法创建上传文件"/utf8>>
+                    }, State)
             end
     end.
 
+finish_upload_result({ok, Size, Req2}, Path, Name, UserId, Kind, Ext, State) ->
+    case Size > 0 andalso valid_content(Path, Ext) of
+        true ->
+            case chat_db:commit_upload(UserId, Name, Size) of
+                ok ->
+                    _ = file:change_mode(Path, 8#600),
+                    io:format("[UPLOAD] ~s (~p bytes)~n", [Name, Size]),
+                    reply(Req2, 200, #{
+                        <<"code">> => 0,
+                        <<"url">> => <<"/files/", Name/binary>>,
+                        <<"kind">> => atom_to_binary(Kind, utf8),
+                        <<"size">> => Size
+                    }, State);
+                {error, _Reason} ->
+                    _ = file:delete(Path),
+                    _ = chat_db:release_upload(UserId, Name),
+                    reply(Req2, 500, #{
+                        <<"code">> => 1,
+                        <<"msg">> => <<"无法保存上传记录"/utf8>>
+                    }, State)
+            end;
+        false ->
+            _ = file:delete(Path),
+            _ = chat_db:release_upload(UserId, Name),
+            reply(Req2, 415, #{
+                <<"code">> => 1,
+                <<"msg">> => <<"文件内容与扩展名不匹配"/utf8>>
+            }, State)
+    end;
+finish_upload_result({too_large, Req2}, Path, Name, UserId, _Kind, _Ext, State) ->
+    _ = file:delete(Path),
+    _ = chat_db:release_upload(UserId, Name),
+    reply(Req2, 413, #{
+        <<"code">> => 1,
+        <<"msg">> => <<"文件不能超过 100MB"/utf8>>
+    }, State);
+finish_upload_result({quota_exceeded, Req2}, Path, Name, UserId, _Kind, _Ext, State) ->
+    _ = file:delete(Path),
+    _ = chat_db:release_upload(UserId, Name),
+    reply(Req2, 413, #{
+        <<"code">> => 1,
+        <<"msg">> => <<"用户附件存储额度不足"/utf8>>
+    }, State).
 %% 流式写盘，不把整个文件放进内存
-stream_part(Req0, Io, Size0) ->
+stream_part(Req0, Io, Size0, UserId, FileName) ->
     case cowboy_req:read_part_body(Req0, #{length => 1048576}) of
         {Status, Chunk, Req1} when Status =:= ok; Status =:= more ->
             Size = Size0 + byte_size(Chunk),
@@ -173,12 +264,29 @@ stream_part(Req0, Io, Size0) ->
                 Size > ?MAX_SIZE ->
                     {too_large, Req1};
                 true ->
-                    ok = file:write(Io, Chunk),
-                    case Status of
-                        ok   -> {ok, Size, Req1};
-                        more -> stream_part(Req1, Io, Size)
+                    case byte_size(Chunk) of
+                        0 -> write_upload_chunk(Status, Chunk, Req1, Io, Size,
+                                                UserId, FileName);
+                        ChunkSize ->
+                            case chat_db:reserve_upload_bytes(
+                                    UserId, FileName, ChunkSize) of
+                                ok ->
+                                    write_upload_chunk(Status, Chunk, Req1, Io, Size,
+                                                       UserId, FileName);
+                                {error, quota_exceeded} ->
+                                    {quota_exceeded, Req1};
+                                {error, Reason} ->
+                                    erlang:error({upload_reservation_failed, Reason})
+                            end
                     end
             end
+    end.
+
+write_upload_chunk(Status, Chunk, Req1, Io, Size, UserId, FileName) ->
+    ok = file:write(Io, Chunk),
+    case Status of
+        ok -> {ok, Size, Req1};
+        more -> stream_part(Req1, Io, Size, UserId, FileName)
     end.
 
 %% Read only the header; never trust a client-supplied filename/MIME alone.
