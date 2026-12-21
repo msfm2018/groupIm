@@ -6,6 +6,9 @@
          terminate/2, code_change/3]).
 
 -define(CLEANUP_MESSAGE, cleanup).
+-define(OVERFLOW_PAIR, '$overflow_pair').
+-define(OVERFLOW_IP, '$overflow_ip').
+-define(OVERFLOW_REGISTRATION, '$overflow_registration').
 
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
@@ -36,9 +39,12 @@ init([]) ->
            ip_limit => IpLimit,
            pair_attempts => #{},
            ip_attempts => #{},
+           max_pair_keys => positive_env(login_rate_limit_pair_max_keys, 10000),
+           max_ip_keys => positive_env(login_rate_limit_ip_max_keys, 5000),
            registration_window_ms => RegistrationWindowMs,
            registration_ip_limit => RegistrationIpLimit,
            registration_attempts => #{},
+           max_registration_keys => positive_env(registration_rate_limit_ip_max_keys, 5000),
            cleanup_ref => CleanupRef}}.
 
 handle_call({allow_attempt, IP, AccountKey}, _From, State) ->
@@ -47,19 +53,23 @@ handle_call({allow_attempt, IP, AccountKey}, _From, State) ->
     Cutoff = Now - WindowMs,
     PairAttempts0 = maps:get(pair_attempts, State),
     IpAttempts0 = maps:get(ip_attempts, State),
+    PairBucketKey = bounded_key({IP, AccountKey}, PairAttempts0,
+        maps:get(max_pair_keys, State), ?OVERFLOW_PAIR),
+    IpBucketKey = bounded_key(IP, IpAttempts0,
+        maps:get(max_ip_keys, State), ?OVERFLOW_IP),
     {PairRecent, PairRetry} = bucket_status(
-        maps:get({IP, AccountKey}, PairAttempts0, []),
+        maps:get(PairBucketKey, PairAttempts0, []),
         maps:get(pair_limit, State), Cutoff, Now, WindowMs),
     {IpRecent, IpRetry} = bucket_status(
-        maps:get(IP, IpAttempts0, []),
+        maps:get(IpBucketKey, IpAttempts0, []),
         maps:get(ip_limit, State), Cutoff, Now, WindowMs),
-    PairAttempts = put_or_remove({IP, AccountKey}, PairRecent, PairAttempts0),
-    IpAttempts = put_or_remove(IP, IpRecent, IpAttempts0),
+    PairAttempts = put_or_remove(PairBucketKey, PairRecent, PairAttempts0),
+    IpAttempts = put_or_remove(IpBucketKey, IpRecent, IpAttempts0),
     case {PairRetry, IpRetry} of
         {0, 0} ->
             {reply, ok,
-             State#{pair_attempts := PairAttempts#{ {IP, AccountKey} => [Now | PairRecent]},
-                    ip_attempts := IpAttempts#{IP => [Now | IpRecent]}}};
+             State#{pair_attempts := PairAttempts#{PairBucketKey => [Now | PairRecent]},
+                    ip_attempts := IpAttempts#{IpBucketKey => [Now | IpRecent]}}};
         _ ->
             RetryMs = erlang:max(PairRetry, IpRetry),
             RetrySeconds = erlang:max(1, (RetryMs + 999) div 1000),
@@ -74,14 +84,16 @@ handle_call({allow_registration, IP}, _From, State) ->
     WindowMs = maps:get(registration_window_ms, State),
     Cutoff = Now - WindowMs,
     Attempts0 = maps:get(registration_attempts, State),
+    RegistrationBucketKey = bounded_key(IP, Attempts0,
+        maps:get(max_registration_keys, State), ?OVERFLOW_REGISTRATION),
     {Recent, RetryMs} = bucket_status(
-        maps:get(IP, Attempts0, []),
+        maps:get(RegistrationBucketKey, Attempts0, []),
         maps:get(registration_ip_limit, State), Cutoff, Now, WindowMs),
-    Attempts = put_or_remove(IP, Recent, Attempts0),
+    Attempts = put_or_remove(RegistrationBucketKey, Recent, Attempts0),
     case RetryMs of
         0 ->
             {reply, ok,
-             State#{registration_attempts := Attempts#{IP => [Now | Recent]}}};
+             State#{registration_attempts := Attempts#{RegistrationBucketKey => [Now | Recent]}}};
         _ ->
             RetrySeconds = erlang:max(1, (RetryMs + 999) div 1000),
             {reply, {error, RetrySeconds},
@@ -138,6 +150,12 @@ bucket_status(Attempts, Limit, Cutoff, Now, WindowMs) ->
             {Recent, erlang:max(1, Oldest + WindowMs - Now)};
         false ->
             {Recent, 0}
+    end.
+
+bounded_key(Key, Map, MaxKeys, OverflowKey) ->
+    case maps:is_key(Key, Map) orelse maps:size(Map) < MaxKeys of
+        true -> Key;
+        false -> OverflowKey
     end.
 
 put_or_remove(Key, [], Map) ->
