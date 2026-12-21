@@ -44,6 +44,7 @@
     ack_group_delivery/3,
     pending_public_group_deliveries/4,
     ack_public_group_delivery/4,
+    ack_public_group_delivery_by_id/3,
     history/3,
     history_page/5
 ]).
@@ -338,7 +339,8 @@ ensure_indexes() ->
             {message_deliveries_v2, device_id},
             {group_message_deliveries, user_id},
             {group_message_deliveries, device_id},
-            {public_group_ack_gaps, user_id}
+            {public_group_ack_gaps, user_id},
+            {public_group_messages, message_id}
         ]
     ).
 
@@ -1338,6 +1340,27 @@ ack_public_group_delivery(UserId, DeviceId, Seq, MessageId)
         {aborted, Reason} -> {error, Reason}
     end;
 ack_public_group_delivery(_, _, _, _) ->
+    {error, invalid_arguments}.
+
+%% Compatibility for clients that ACK public messages without delivery_seq.
+%% The message ID is indexed and resolves to the same per-device sequence.
+ack_public_group_delivery_by_id(UserId, DeviceId, MessageId)
+        when is_binary(UserId), is_binary(DeviceId),
+             is_binary(MessageId), byte_size(MessageId) =:= 16 ->
+    case mnesia:transaction(fun() ->
+        case mnesia:index_read(public_group_messages, MessageId, 3) of
+            [{public_group_messages, Seq, MessageId, _FromId, _Content, _Timestamp}] ->
+                ensure_public_group_device(UserId, DeviceId),
+                acknowledge_public_group_sequence(UserId, DeviceId, Seq),
+                ok;
+            [] -> not_found
+        end
+    end) of
+        {atomic, Result} when Result =:= ok -> ok;
+        {atomic, not_found} -> {error, not_found};
+        {aborted, Reason} -> {error, Reason}
+    end;
+ack_public_group_delivery_by_id(_, _, _) ->
     {error, invalid_arguments}.
 
 pending_group_deliveries(UserId, DeviceId, Limit, AfterTs, AfterId)
