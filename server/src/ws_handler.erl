@@ -500,11 +500,11 @@ handle_msg(
                                 <<"call_id">> => CallId,
                                 <<"callee_id">> => CalleeId}, State);
                 {error, offline} ->
-                    send_error(<<"好友当前不在线">>, State);
+                    send_json(#{<<"type">> => <<"call_failed">>, <<"msg">> => <<"好友当前不在线">>}, State);
                 {error, busy_or_invalid} ->
-                    send_error(<<"对方或你正在通话，或呼叫参数无效">>, State);
+                    send_json(#{<<"type">> => <<"call_failed">>, <<"msg">> => <<"对方或你正在通话，或呼叫参数无效">>}, State);
                 _ ->
-                    send_error(<<"发起呼叫失败">>, State)
+                    send_json(#{<<"type">> => <<"call_failed">>, <<"msg">> => <<"发起呼叫失败">>}, State)
             end
     end;
 
@@ -517,7 +517,7 @@ handle_msg(#{<<"type">> := <<"call_accept">>,
                         <<"call_id">> => CallId,
                         <<"peer_id">> => CallerId}, State);
         _ ->
-            send_error(<<"来电已失效或无权接听">>, State)
+            send_json(#{<<"type">> => <<"call_failed">>, <<"msg">> => <<"来电已失效或无权接听">>}, State)
     end;
 
 handle_msg(#{<<"type">> := <<"call_reject">>,
@@ -528,7 +528,7 @@ handle_msg(#{<<"type">> := <<"call_reject">>,
             send_json(#{<<"type">> => <<"call_reject_ok">>,
                         <<"call_id">> => CallId}, State);
         _ ->
-            send_error(<<"来电已失效或无权拒绝">>, State)
+            send_json(#{<<"type">> => <<"call_failed">>, <<"msg">> => <<"来电已失效或无权拒绝">>}, State)
     end;
 
 handle_msg(#{<<"type">> := <<"call_signal">>,
@@ -543,7 +543,7 @@ handle_msg(#{<<"type">> := <<"call_signal">>,
                         <<"call_id">> => CallId,
                         <<"signal_type">> => SignalType}, State);
         _ ->
-            send_error(<<"通话信令无效或无权转发">>, State)
+            send_json(#{<<"type">> => <<"call_failed">>, <<"msg">> => <<"通话信令无效或无权转发">>}, State)
     end;
 
 handle_msg(#{<<"type">> := <<"call_hangup">>,
@@ -554,7 +554,7 @@ handle_msg(#{<<"type">> := <<"call_hangup">>,
             send_json(#{<<"type">> => <<"call_hangup_ok">>,
                         <<"call_id">> => CallId}, State);
         _ ->
-            send_error(<<"通话已结束或无权挂断">>, State)
+            send_json(#{<<"type">> => <<"call_failed">>, <<"msg">> => <<"通话已结束或无权挂断">>}, State)
     end;
 
 %% ============================================================
