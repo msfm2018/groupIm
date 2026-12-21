@@ -837,5 +837,6 @@ class ChatController {
     _recordTimer?.cancel();
     await _recorder?.dispose();
     await disconnect();
+    _authService.close();
   }
 }
