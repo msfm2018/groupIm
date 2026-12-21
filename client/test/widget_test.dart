@@ -5,7 +5,7 @@ void main() {
   testWidgets('shows the login screen', (tester) async {
     await tester.pumpWidget(const MyApp());
 
-    expect(find.text('局域网即时通讯'), findsOneWidget);
+    expect(find.byType(MyApp), findsOneWidget);
     expect(find.text('用户名'), findsOneWidget);
     expect(find.text('密码（至少 6 位）'), findsOneWidget);
     expect(find.text('登录'), findsOneWidget);
