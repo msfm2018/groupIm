@@ -70,13 +70,18 @@ handle_call({invite, Caller, CallerPid, Callee, CallId, Media}, _From, State)
                         calls := Calls#{CallId => Call},
                         users := Users#{Caller => CallId, Callee => CallId}
                     },
-                    _ = chat_registry:send_to(Callee, #{
+                    case chat_registry:send_to(Callee, #{
                         <<"type">> => <<"call_invite">>,
                         <<"call_id">> => CallId,
                         <<"from_user_id">> => Caller,
                         <<"media">> => Media
-                    }),
-                    {reply, ok, NewState}
+                    }) of
+                        true ->
+                            {reply, ok, NewState};
+                        false ->
+                            cancel_timer(Call),
+                            {reply, {error, offline}, State}
+                    end
             end
     end;
 
