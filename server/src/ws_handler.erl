@@ -270,10 +270,13 @@ handle_msg(
     MyId = maps:get(user_id, State),
     case chat_db:accept_friend_request(MyId, FromId) of
         ok ->
+            %% Notify every active session of the requester, then push the
+            %% authoritative friend list so the contact appears immediately.
             _ = chat_registry:send_to(FromId, #{
                 <<"type">> => <<"friend_added">>,
                 <<"user_id">> => MyId
             }),
+            _ = chat_registry:send_to(FromId, friend_list_payload(FromId)),
             send_json(#{<<"type">> => <<"friend_added">>,
                         <<"user_id">> => FromId}, State);
         _ -> send_error(<<"好友申请不存在或已处理">>, State)
@@ -471,22 +474,7 @@ handle_msg(
     State
 ) ->
     MyId = maps:get(user_id, State),
-    Online = maps:from_list(chat_registry:online_users()),
-    Friends = [
-        begin
-            FriendId = maps:get(user_id, Friend),
-            #{
-                <<"user_id">> => FriendId,
-                <<"nickname">> => maps:get(nickname, Friend, FriendId),
-                <<"online">> => maps:is_key(FriendId, Online)
-            }
-        end
-        || Friend <- chat_db:get_friends(MyId)
-    ],
-    send_json(#{
-        <<"type">> => <<"friend_list">>,
-        <<"friends">> => Friends
-    }, State);
+    send_json(friend_list_payload(MyId), State);
 
 %% ============================================================
 %% 未知消息
@@ -693,6 +681,23 @@ send_history_page(Page, Room, Extra, State) ->
              <<"has_more">> => maps:get(has_more, Page),
              <<"next_cursor">> => maps:get(next_cursor, Page)},
     send_json(maps:merge(Base, Extra), State).
+
+%% Build the authoritative contact list for both request/accept
+%% notifications and explicit client refreshes.
+friend_list_payload(UserId) ->
+    Online = maps:from_list(chat_registry:online_users()),
+    Friends = [
+        begin
+            FriendId = maps:get(user_id, Friend),
+            #{
+                <<"user_id">> => FriendId,
+                <<"nickname">> => maps:get(nickname, Friend, FriendId),
+                <<"online">> => maps:is_key(FriendId, Online)
+            }
+        end
+        || Friend <- chat_db:get_friends(UserId)
+    ],
+    #{<<"type">> => <<"friend_list">>, <<"friends">> => Friends}.
 
 %% ============================================================
 %% JSON 回复
