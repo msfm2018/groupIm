@@ -35,7 +35,10 @@
     save_direct_message/3,
     pending_deliveries/2,
     pending_deliveries/4,
+    register_device/2,
+    pending_deliveries/5,
     ack_delivery/2,
+    ack_delivery/3,
     history/3,
     history_page/5
 ]).
@@ -89,13 +92,15 @@ create_tables() ->
         {messages, [id, from_id, to_id, content, timestamp]},
         {message_attachments, [id, file_name, message_id]},
         {message_deliveries, [id, user_id, message_id, created_at]},
+        {user_devices, [id, user_id, device_id, created_at, last_seen]},
+        {message_deliveries_v2, [id, user_id, device_id, message_id, created_at]},
         {schema_migrations, [version, applied_at]}
     ],
     lists:foreach(fun create_table/1, Tables),
     create_message_timeline_table(),
     case mnesia:wait_for_tables(
         [users, tokens, friends, friend_requests, groups, group_members,
-         group_invites, messages, message_attachments, message_deliveries,
+         group_invites, messages, message_attachments, message_deliveries, user_devices, message_deliveries_v2,
          schema_migrations,
          message_timeline], 30000) of
         ok ->
@@ -240,7 +245,9 @@ ensure_indexes() ->
             {messages, from_id},
             {messages, to_id},
             {message_attachments, file_name},
-            {message_deliveries, user_id}
+            {message_deliveries, user_id},
+            {user_devices, user_id},
+            {message_deliveries_v2, user_id}
         ]
     ).
 
@@ -984,7 +991,17 @@ save_direct_message(FromId, ToId, Content)
                         mnesia:write({message_attachments, {FileName, Id}, FileName, Id});
                     none -> ok
                 end,
-                mnesia:write({message_deliveries, {ToId, Id}, ToId, Id, Timestamp}),
+                DeviceRows = mnesia:index_read(user_devices, ToId, 3),
+                DeviceIds = case DeviceRows of
+                    [] -> [<<"legacy">>];
+                    _ -> [Device || {user_devices, _Key, _User, Device, _Created, _Seen}
+                                      <- DeviceRows]
+                end,
+                lists:foreach(
+                    fun(DeviceId) ->
+                        mnesia:write({message_deliveries_v2,
+                                      {ToId, DeviceId, Id}, ToId, DeviceId, Id, Timestamp})
+                    end, DeviceIds),
                 Timestamp
         end
     end) of
@@ -992,6 +1009,90 @@ save_direct_message(FromId, ToId, Content)
         {aborted, Reason} -> {error, Reason}
     end;
 save_direct_message(_, _, _) ->
+    {error, invalid_arguments}.
+
+%% Register a stable client device. Device IDs are scoped to the authenticated user.
+register_device(UserId, DeviceId)
+        when is_binary(UserId), is_binary(DeviceId),
+             byte_size(DeviceId) >= 8, byte_size(DeviceId) =< 128 ->
+    Now = erlang:system_time(millisecond),
+    case mnesia:transaction(fun() ->
+        Key = {UserId, DeviceId},
+        case mnesia:read(user_devices, Key, write) of
+            [{user_devices, Key, UserId, DeviceId, CreatedAt, _}] ->
+                mnesia:write({user_devices, Key, UserId, DeviceId, CreatedAt, Now});
+            [] ->
+                mnesia:write({user_devices, Key, UserId, DeviceId, Now, Now})
+        end,
+        %% Move any account-level legacy pending rows to the first device
+        %% that registers after the per-device schema is introduced.
+        LegacyRows = mnesia:index_read(message_deliveries, UserId, 3),
+        lists:foreach(
+            fun({message_deliveries, {_User, MessageId}, UserId, MessageId, CreatedAt}) ->
+                mnesia:write({message_deliveries_v2,
+                              {UserId, DeviceId, MessageId},
+                              UserId, DeviceId, MessageId, CreatedAt}),
+                mnesia:delete({message_deliveries, {UserId, MessageId}})
+            end, LegacyRows),
+        ok
+    end) of
+        {atomic, ok} -> ok;
+        {aborted, Reason} -> {error, Reason}
+    end;
+register_device(_, _) ->
+    {error, invalid_device_id}.
+
+pending_deliveries(UserId, DeviceId, Limit, AfterTs, AfterId)
+        when is_binary(UserId), is_binary(DeviceId),
+             is_integer(Limit), Limit > 0, Limit =< 500,
+             ((AfterTs =:= undefined andalso AfterId =:= undefined) orelse
+              (is_integer(AfterTs) andalso is_binary(AfterId) andalso
+               byte_size(AfterId) =:= 16)) ->
+    case mnesia:transaction(fun() ->
+        Rows = mnesia:index_read(message_deliveries_v2, UserId, 3),
+        DeviceRows = [Row || Row = {message_deliveries_v2, _Key, _User,
+                                      Device, _MessageId, _Created} <- Rows,
+                             Device =:= DeviceId],
+        Ordered = lists:sort(
+            fun(A, B) ->
+                {element(6, A), element(5, A)} =< {element(6, B), element(5, B)}
+            end, DeviceRows),
+        Eligible = case {AfterTs, AfterId} of
+            {undefined, undefined} -> Ordered;
+            {Ts, Id} ->
+                [Row || Row = {message_deliveries_v2, _Key, _User, _Device,
+                               MessageId, Created} <- Ordered,
+                        Created > Ts orelse (Created =:= Ts andalso MessageId > Id)]
+        end,
+        Selected = lists:sublist(Eligible, Limit),
+        [begin
+            [{messages, MessageId, FromId, ToId, Content, Timestamp}] =
+                mnesia:read(messages, MessageId, read),
+            #{message_id => base64:encode(MessageId), from_id => FromId,
+              to_id => ToId, message => Content, timestamp => Timestamp}
+         end || {message_deliveries_v2, _Key, _User, _Device, MessageId, _Created}
+                    <- Selected]
+    end) of
+        {atomic, Messages} -> {ok, Messages};
+        {aborted, Reason} -> {error, Reason}
+    end;
+pending_deliveries(_, _, _, _, _) ->
+    {error, invalid_arguments}.
+
+ack_delivery(UserId, DeviceId, MessageId)
+        when is_binary(UserId), is_binary(DeviceId),
+             is_binary(MessageId), byte_size(MessageId) =:= 16 ->
+    case mnesia:transaction(fun() ->
+        Key = {UserId, DeviceId, MessageId},
+        case mnesia:read(message_deliveries_v2, Key, write) of
+            [] -> already_acknowledged;
+            [_] -> mnesia:delete({message_deliveries_v2, Key}), acknowledged
+        end
+    end) of
+        {atomic, _} -> ok;
+        {aborted, Reason} -> {error, Reason}
+    end;
+ack_delivery(_, _, _) ->
     {error, invalid_arguments}.
 
 %% Return oldest unacknowledged direct messages for a reconnecting recipient.
