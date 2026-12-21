@@ -195,6 +195,35 @@ http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
     ?assertEqual(ok, chat_db:add_friend(Username, RecipientUsername)),
     {ok, _} = chat_db:save_message(
         Username, RecipientUsername, <<"[img]/files/", FileName/binary>>),
+
+    %% A second unreferenced upload is reclaimed after the orphan TTL.
+    ok = application:set_env(imdemo, upload_user_quota_bytes, 100),
+    {ok, {{_, 200, _}, _, OrphanUploadResponse}} =
+        httpc:request(post,
+            {url(Port, "/upload"),
+             [{"authorization", "Bearer " ++ binary_to_list(Token)}],
+             MultipartType, MultipartBody},
+            [{timeout, 5000}], [{body_format, binary}]),
+    OrphanData = jsx:decode(OrphanUploadResponse, [return_maps]),
+    OrphanUrl = maps:get(<<"url">>, OrphanData),
+    <<"/files/", OrphanFileName/binary>> = OrphanUrl,
+    OrphanPath = filename:join(UploadDir, binary_to_list(OrphanFileName)),
+    ?assertMatch({ok, _}, file:read_file(OrphanPath)),
+    ?assertEqual(ok, upload_handler:cleanup_orphan_uploads(0)),
+    ?assertEqual({error, enoent}, file:read_file(OrphanPath)),
+    {ok, FilesAfterOrphanCleanup} = file:list_dir(UploadDir),
+    ?assertEqual([binary_to_list(FileName)], FilesAfterOrphanCleanup),
+
+    %% A crash-recovery pass removes partial files and releases reservations.
+    PartialFileName = <<"99999999999999999999999999999999.jpg">>,
+    PartialPath = filename:join(UploadDir, binary_to_list(PartialFileName)),
+    ?assertEqual(ok, chat_db:begin_upload(Username, PartialFileName)),
+    ?assertEqual(ok, chat_db:reserve_upload_bytes(Username, PartialFileName, 10)),
+    ?assertEqual(ok, file:write_file(PartialPath, <<"partial">>)),
+    ?assertEqual(ok, upload_handler:recover_interrupted_uploads()),
+    ?assertEqual({error, enoent}, file:read_file(PartialPath)),
+    ?assertEqual([], mnesia:dirty_read(upload_reservations, PartialFileName)),
+
     AuthHeaders = [{"authorization", "Bearer " ++ binary_to_list(Token)}],
     {ok, {{_, 200, _}, _, DownloadBytes}} =
         httpc:request(get, {FileUrl, AuthHeaders},
