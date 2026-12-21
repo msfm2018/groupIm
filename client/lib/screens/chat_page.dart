@@ -157,11 +157,7 @@ class _ChatPageState extends State<ChatPage> {
                     }
                     if (registerMode) {
                       final nickname = nicknameController.text.trim();
-                      if (nickname.isEmpty) {
-                        chat.status.value = '请输入昵称';
-                        return;
-                      }
-                      chat.register(name, password, nickname);
+                      chat.register(name, password, nickname.isEmpty ? name : nickname);
                     } else {
                       chat.login(name, password);
                     }
@@ -175,12 +171,13 @@ class _ChatPageState extends State<ChatPage> {
               ),
               const SizedBox(height: 8),
               Obx(() => Text(chat.status.value)),
-           ],
+            ],
           ),
         ),
       ),
     );
   }
+
 Widget chatView() {
   final isWide = _isWide;
 
