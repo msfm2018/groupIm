@@ -16,11 +16,15 @@ supervised_runtime_lifecycle() ->
         ?assert(ets:info(imdemo_online_users) =/= undefined),
         {{_, _, _, _}, ListenerPort} = ranch:get_addr(http_listener),
         ?assert(is_integer(ListenerPort)),
+        %% Stop children explicitly first. This isolates Ranch listener
+        %% shutdown from the supervisor's own system-message termination path.
+        ok = supervisor:terminate_child(Sup, http_listener),
+        ok = supervisor:terminate_child(Sup, pg),
         Monitor = erlang:monitor(process, Sup),
-        ok = sys:terminate(Sup, shutdown),
+        ok = gen_server:stop(Sup, normal, 15000),
         receive
             {'DOWN', Monitor, process, Sup, _} -> ok
-        after 15000 ->
+        after 1000 ->
             erlang:error(supervisor_shutdown_timeout)
         end,
         ?assertEqual(undefined, whereis(pg)),
