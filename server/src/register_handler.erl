@@ -25,7 +25,7 @@ handle_request(Req0, State) ->
 
 handle_register(Req0, State) ->
     case cowboy_req:read_body(Req0, #{length => 16384}) of
-        {ok, Body, Req1} ->
+        {ok, Body, Req1} when byte_size(Body) =< 16384 ->
             try
                 Data = jsx:decode(Body, [return_maps]),
                 Username = maps:get(<<"username">>, Data, undefined),
@@ -53,6 +53,11 @@ handle_register(Req0, State) ->
                         <<"msg">> => <<"注册参数错误 wrong"/utf8>>
                     }, State)
             end;
+        {ok, _OversizedBody, Req1} ->
+            reply(Req1, 413, #{
+                <<"code">> => 1,
+                <<"msg">> => <<"请求内容过大"/utf8>>
+            }, State);
         {more, _PartialBody, Req1} ->
             reply(Req1, 413, #{
                 <<"code">> => 11,
