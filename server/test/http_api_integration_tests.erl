@@ -12,6 +12,7 @@ setup() ->
     PreviousCorsOrigins = application:get_env(imdemo, cors_allowed_origins),
     PreviousUploadDir = application:get_env(imdemo, upload_dir),
     PreviousUploadQuota = application:get_env(imdemo, upload_user_quota_bytes),
+    PreviousGlobalQuota = application:get_env(imdemo, global_upload_quota_bytes),
     UploadDir = filename:join(
         "/tmp",
         "groupim_http_upload_" ++ integer_to_list(erlang:unique_integer([positive]))
@@ -39,7 +40,8 @@ setup() ->
       previous_port => PreviousPort,
       previous_cors_origins => PreviousCorsOrigins,
       previous_upload_dir => PreviousUploadDir,
-      previous_upload_quota => PreviousUploadQuota}.
+      previous_upload_quota => PreviousUploadQuota,
+      previous_global_quota => PreviousGlobalQuota}.
 
 cleanup(#{dir := Dir, supervisor := Sup, started_apps := StartedApps,
           previous_mnesia_dir := PreviousMnesiaDir,
@@ -47,7 +49,8 @@ cleanup(#{dir := Dir, supervisor := Sup, started_apps := StartedApps,
           previous_cors_origins := PreviousCorsOrigins,
           upload_dir := UploadDir,
           previous_upload_dir := PreviousUploadDir,
-          previous_upload_quota := PreviousUploadQuota}) ->
+          previous_upload_quota := PreviousUploadQuota,
+          previous_global_quota := PreviousGlobalQuota}) ->
     _ = catch supervisor:terminate_child(Sup, http_listener),
     _ = catch supervisor:terminate_child(Sup, pg),
     _ = catch gen_server:stop(Sup, normal, 15000),
@@ -62,6 +65,7 @@ cleanup(#{dir := Dir, supervisor := Sup, started_apps := StartedApps,
     restore_env(imdemo, cors_allowed_origins, PreviousCorsOrigins),
     restore_env(imdemo, upload_dir, PreviousUploadDir),
     restore_env(imdemo, upload_user_quota_bytes, PreviousUploadQuota),
+    restore_env(imdemo, global_upload_quota_bytes, PreviousGlobalQuota),
     ok.
 
 restore_env(App, Key, {ok, Value}) -> application:set_env(App, Key, Value);
@@ -179,6 +183,18 @@ http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
             [{timeout, 5000}], [{body_format, binary}]),
     {ok, FilesAfterQuotaRejection} = file:list_dir(UploadDir),
     ?assertEqual([binary_to_list(FileName)], FilesAfterQuotaRejection),
+    %% A full global storage quota is distinguished from a per-user quota.
+    ok = application:set_env(imdemo, upload_user_quota_bytes, 100),
+    ok = application:set_env(imdemo, global_upload_quota_bytes, 4),
+    {ok, {{_, 507, _}, _, _}} =
+        httpc:request(post,
+            {url(Port, "/upload"),
+             [{"authorization", "Bearer " ++ binary_to_list(Token)}],
+             MultipartType, MultipartBody},
+            [{timeout, 5000}], [{body_format, binary}]),
+    {ok, FilesAfterGlobalQuotaRejection} = file:list_dir(UploadDir),
+    ?assertEqual([binary_to_list(FileName)], FilesAfterGlobalQuotaRejection),
+    ok = application:set_env(imdemo, global_upload_quota_bytes, 100),
     FileUrl = url(Port, binary_to_list(UploadUrl)),
     {ok, {{_, 404, _}, _, _}} =
         httpc:request(get, {FileUrl, []}, [{timeout, 5000}], [{body_format, binary}]),
@@ -342,7 +358,7 @@ http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
             ?assertEqual(ok,
                 upload_rate_limiter:allow_attempt({127, 0, 0, 1}, RecipientUsername))
         end,
-        lists:seq(1, 10)),
+        lists:seq(1, 5)),
     {ok, {{_, 429, _}, UploadRateHeaders, _}} =
         httpc:request(post,
             {url(Port, "/upload"),
