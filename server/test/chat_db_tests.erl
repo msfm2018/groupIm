@@ -15,7 +15,8 @@ chat_db_test_() ->
              ?_test(friend_relationship_and_history_case()),
              ?_test(friend_request_lifecycle_case()),
              ?_test(upload_content_validation_case()),
-             ?_test(private_group_authorization_case())
+             ?_test(private_group_authorization_case()),
+             ?_test(secondary_indexes_exist_case())
          ]
      end}.
 
@@ -197,3 +198,12 @@ private_group_authorization_case() ->
     ?assertEqual(ok, chat_db:leave_group(<<"owner1">>, GroupId2)),
     ?assertNot(chat_db:is_group_member(<<"owner1">>, GroupId2)),
     ?assert(chat_db:is_group_member(<<"admin1">>, GroupId2)).
+
+secondary_indexes_exist_case() ->
+    MessageIndexes = mnesia:table_info(messages, index),
+    FriendIndexes = mnesia:table_info(friends, index),
+    GroupMemberIndexes = mnesia:table_info(group_members, index),
+    ?assert(lists:member(3, MessageIndexes)),
+    ?assert(lists:member(4, MessageIndexes)),
+    ?assert(lists:member(3, FriendIndexes)),
+    ?assert(lists:member(4, GroupMemberIndexes)).
