@@ -14,7 +14,10 @@ bounded_fifo_admission_test() ->
         First = spawn(fun() ->
             ok = login_auth_gate:acquire(),
             Parent ! first_acquired,
-            receive release_first -> login_auth_gate:release() end
+            receive release_first ->
+                login_auth_gate:release(),
+                receive finish_first -> ok end
+            end
         end),
         receive first_acquired -> ok after 1000 -> ?assert(false) end,
         Second = spawn(fun() ->
@@ -29,7 +32,13 @@ bounded_fifo_admission_test() ->
                      login_auth_gate:stats()),
         ?assertEqual(overloaded, login_auth_gate:acquire()),
         First ! release_first,
-        receive {second_result, ok} -> ok after 1000 -> ?assert(false) end,
+        receive {second_result, ok} -> ok after 5000 -> ?assertEqual(
+            #{active => 1, queued => 0, queue_slots => 0,
+              max_active => 1, max_queue => 1,
+              admission_reserved => 1, admission_limit => 2},
+            login_auth_gate:stats())
+        end,
+        First ! finish_first,
         _ = Second,
         wait_for_reservations(0, 100),
         gen_server:stop(Gate)
