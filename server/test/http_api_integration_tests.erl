@@ -124,12 +124,46 @@ http_register_login_logout(#{port := Port}) ->
     ok = gen_tcp:close(LiveSocket),
     assert_websocket_auth_result(Port, Token, <<"Token">>),
 
-    {ok, {{_, 401, _}, _, _}} =
+    WrongLoginRequest = fun() ->
         httpc:request(post,
             {url(Port, "/login"),
              [], "application/json",
              jsx:encode(#{<<"username">> => Username,
                           <<"password">> => <<"wrong-password">>})},
+            [{timeout, 5000}], [{body_format, binary}])
+    end,
+    lists:foreach(
+        fun(_) ->
+            {ok, {{_, 401, _}, _, _}} = WrongLoginRequest()
+        end,
+        lists:seq(1, 5)),
+    {ok, {{_, 429, _}, RateHeaders, RateResponse}} = WrongLoginRequest(),
+    ?assertMatch({_, _}, binary:match(RateResponse, <<"retry_after">>)),
+    ?assertNotEqual(undefined, proplists:get_value("retry-after", RateHeaders)),
+
+    %% The same account remains usable from a different source IP, and one
+    %% account's failures do not lock other accounts behind the same IP.
+    ?assertEqual(ok, login_rate_limiter:allow_attempt({203, 0, 113, 10}, <<"sharedname">>)),
+    ?assertEqual(ok, login_rate_limiter:allow_attempt({203, 0, 113, 11}, <<"sharedname">>)),
+    ?assertEqual(ok, login_rate_limiter:allow_attempt({203, 0, 113, 10}, <<"othername">>)),
+
+    OtherUsername = << "otheruser", Suffix/binary >>,
+    OtherRegisterBody = jsx:encode(#{
+        <<"username">> => OtherUsername,
+        <<"password">> => Password,
+        <<"nickname">> => <<"Other HTTP User">>
+    }),
+    {ok, {{_, 201, _}, _, _}} =
+        httpc:request(post,
+            {url(Port, "/register"), [], "application/json", OtherRegisterBody},
+            [{timeout, 5000}], [{body_format, binary}]),
+    OtherLoginBody = jsx:encode(#{
+        <<"username">> => OtherUsername,
+        <<"password">> => Password
+    }),
+    {ok, {{_, 200, _}, _, _}} =
+        httpc:request(post,
+            {url(Port, "/login"), [], "application/json", OtherLoginBody},
             [{timeout, 5000}], [{body_format, binary}]),
     assert_websocket_origin_rejected(Port),
     ok.
