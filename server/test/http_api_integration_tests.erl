@@ -161,9 +161,51 @@ assert_websocket_auth_result(Port, Token, ExpectedText) ->
         <<"device_id">> => <<"integration-device">>
     }),
     ok = gen_tcp:send(Socket, masked_text_frame(Payload)),
-    {ok, AuthResponse} = gen_tcp:recv(Socket, 0, 5000),
+    {ok, AuthResponse} = recv_websocket_frame(Socket),
     ok = gen_tcp:close(Socket),
     ?assertMatch({_, _}, binary:match(AuthResponse, ExpectedText)).
+
+%% Read one complete unmasked server frame. TCP recv boundaries do not
+%% correspond to WebSocket frame boundaries, so never assert on a partial read.
+recv_websocket_frame(Socket) ->
+    case gen_tcp:recv(Socket, 2, 5000) of
+        {ok, <<FinOpcode, Length7>>} ->
+            case Length7 band 16#7F of
+                126 ->
+                    case gen_tcp:recv(Socket, 2, 5000) of
+                        {ok, <<Length:16/big>>} ->
+                            recv_websocket_payload(Socket, FinOpcode, Length);
+                        Error -> Error
+                    end;
+                127 ->
+                    case gen_tcp:recv(Socket, 8, 5000) of
+                        {ok, <<Length:64/big>>} when Length =< 16#7FFFFFFF ->
+                            recv_websocket_payload(Socket, FinOpcode, Length);
+                        {ok, _} -> {error, invalid_frame_length};
+                        Error -> Error
+                    end;
+                Length ->
+                    recv_websocket_payload(Socket, FinOpcode, Length)
+            end;
+        {ok, _} ->
+            {error, invalid_frame_header};
+        Error ->
+            Error
+    end.
+
+recv_websocket_payload(Socket, FinOpcode, Length) ->
+    %% Server-to-client frames must not be masked.
+    case FinOpcode band 16#0F of
+        Opcode when Opcode =:= 1; Opcode =:= 8 ->
+            case gen_tcp:recv(Socket, Length, 5000) of
+                {ok, Payload} when byte_size(Payload) =:= Length ->
+                    {ok, Payload};
+                {ok, _} -> {error, incomplete_frame};
+                Error -> Error
+            end;
+        _ ->
+            {error, unexpected_frame_opcode}
+    end.
 
 recv_until(Socket, Acc) ->
     case binary:match(Acc, <<"\r\n\r\n">>) of
