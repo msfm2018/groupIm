@@ -20,6 +20,14 @@ init([]) ->
             modules => [pg]
         },
         #{
+            id => login_rate_limiter,
+            start => {login_rate_limiter, start_link, []},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [login_rate_limiter]
+        },
+        #{
             id => http_listener,
             start => {imdemo_listener, start_link, []},
             restart => permanent,
