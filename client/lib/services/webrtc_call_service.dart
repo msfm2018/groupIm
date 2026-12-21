@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import '../core/app_config.dart';
+
 /// Owns the media plane for a one-to-one call. Signaling is supplied by the
 /// authenticated groupIm WebSocket; audio/video packets never pass through
 /// the Erlang server.
@@ -36,9 +38,15 @@ class WebRtcCallService {
   MediaStream? get localStream => _localStream;
   MediaStream? get remoteStream => _remoteStream;
 
-  static const Map<String, dynamic> _peerConfiguration = {
+  static Map<String, dynamic> get _peerConfiguration => {
     'iceServers': [
       {'urls': 'stun:stun.l.google.com:19302'},
+      if (turnUrl.isNotEmpty)
+        {
+          'urls': turnUrl,
+          if (turnUsername.isNotEmpty) 'username': turnUsername,
+          if (turnCredential.isNotEmpty) 'credential': turnCredential,
+        },
     ],
     'sdpSemantics': 'unified-plan',
   };
