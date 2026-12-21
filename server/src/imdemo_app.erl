@@ -8,7 +8,12 @@ start(_StartType, _StartArgs) ->
         ok ->
             case upload_handler:recover_interrupted_uploads() of
                 ok ->
-                    imdemo_sup:start_link();
+                    case upload_handler:backfill_legacy_attachment_quota() of
+                        ok ->
+                            imdemo_sup:start_link();
+                        {error, Reason} ->
+                            {error, {legacy_upload_backfill_failed, Reason}}
+                    end;
                 {error, Reason} ->
                     {error, {upload_recovery_failed, Reason}}
             end;
