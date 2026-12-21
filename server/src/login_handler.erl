@@ -21,8 +21,9 @@ init(Req0, State) ->
 
 %% CORS 预检请求
 handle_options(Req0, State) ->
-    Headers = cors_headers(),
-    Req1 = cowboy_req:reply(204, Headers, <<>>, Req0),
+    Status = case http_cors:allowed(Req0) of true -> 204; false -> 403 end,
+    Req1 = cowboy_req:reply(Status,
+        http_cors:headers(Req0, <<"POST, OPTIONS">>), <<>>, Req0),
     {ok, Req1, State}.
 
 %% 登录请求
@@ -69,20 +70,11 @@ handle_login(Req0, State) ->
     end.
 
 %% 统一 CORS 响应头
-cors_headers() ->
-    #{
-        <<"access-control-allow-origin">> => <<"*">>,
-        <<"access-control-allow-methods">> => <<"GET, POST, OPTIONS">>,
-        <<"access-control-allow-headers">> =>
-            <<"content-type, authorization">>,
-        <<"access-control-max-age">> => <<"86400">>
-    }.
-
 %% 统一响应
 reply(Req, Status, Map, State) ->
     Body = jsx:encode(Map),
 
-    Headers = maps:merge(cors_headers(), #{
+    Headers = maps:merge(http_cors:headers(Req, <<"POST, OPTIONS">>), #{
         <<"content-type">> => <<"application/json; charset=utf-8">>
     }),
 
