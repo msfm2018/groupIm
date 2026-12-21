@@ -39,10 +39,10 @@ run(Count, Writers, Readers, PageSize)
             true -> ok;
             false -> erlang:error({public_group_row_count_mismatch, Count, Stored})
         end,
-        %% One sender device catches up through every other sender's message.
+        %% Every sender device catches up through every other sender's messages.
         %% Its own interleaved messages are represented by ACK-gap rows and
         %% must be consumed as the contiguous cursor advances.
-        verify_writer_gap_catch_up(hd(WriterDevices), PageSize),
+        verify_all_writer_gap_catch_up(WriterDevices, PageSize),
         Pages = read_first_pages(ReaderDevices, PageSize, Count),
         verify_and_ack_pages(Pages, PageSize, Count),
         ok
@@ -135,6 +135,20 @@ write_public_rows(Remaining, UserId, DeviceId, Errors) ->
         _ -> Errors + 1
     end,
     write_public_rows(Remaining - 1, UserId, DeviceId, NextErrors).
+
+verify_all_writer_gap_catch_up(WriterDevices, PageSize) ->
+    lists:foreach(
+        fun(Device) -> verify_writer_gap_catch_up(Device, PageSize) end,
+        WriterDevices),
+    RemainingGaps = mnesia:table_info(public_group_ack_gaps, size),
+    case RemainingGaps of
+        0 -> ok;
+        _ -> erlang:error({public_group_gap_rows_remain_after_all_catch_up,
+                           RemainingGaps})
+    end,
+    io:format(
+        "PUBLIC_GAP_CATCHUP_COMPLETE devices=~p remaining_gap_rows=~p~n",
+        [length(WriterDevices), RemainingGaps]).
 
 verify_writer_gap_catch_up({UserId, DeviceId}, PageSize) ->
     Started = erlang:monotonic_time(microsecond),
