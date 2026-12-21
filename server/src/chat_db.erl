@@ -247,7 +247,8 @@ ensure_indexes() ->
             {message_attachments, file_name},
             {message_deliveries, user_id},
             {user_devices, user_id},
-            {message_deliveries_v2, user_id}
+            {message_deliveries_v2, user_id},
+            {message_deliveries_v2, device_id}
         ]
     ).
 
@@ -1071,10 +1072,10 @@ pending_deliveries(UserId, DeviceId, Limit, AfterTs, AfterId)
               (is_integer(AfterTs) andalso is_binary(AfterId) andalso
                byte_size(AfterId) =:= 16)) ->
     case mnesia:transaction(fun() ->
-        Rows = mnesia:index_read(message_deliveries_v2, UserId, 3),
-        DeviceRows = [Row || Row = {message_deliveries_v2, _Key, _User,
+        Rows = mnesia:index_read(message_deliveries_v2, DeviceId, 4),
+        DeviceRows = [Row || Row = {message_deliveries_v2, _Key, User,
                                       Device, _MessageId, _Created} <- Rows,
-                             Device =:= DeviceId],
+                             User =:= UserId, Device =:= DeviceId],
         Ordered = lists:sort(
             fun(A, B) ->
                 {element(6, A), element(5, A)} =< {element(6, B), element(5, B)}
