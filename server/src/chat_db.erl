@@ -128,6 +128,7 @@ create_tables() ->
          public_group_messages, public_group_devices, public_group_ack_gaps], 30000) of
         ok ->
             migrate_public_group_device_schema(),
+            migrate_upload_reservation_schema(),
             ensure_indexes(),
             backfill_message_timeline(),
             backfill_message_attachments(),
@@ -139,6 +140,28 @@ create_tables() ->
             {error, {mnesia_tables_timeout, BadTables}};
         {error, Reason} ->
             {error, {mnesia_tables_failed, Reason}}
+    end.
+
+migrate_upload_reservation_schema() ->
+    case mnesia:table_info(upload_reservations, attributes) of
+        [id, user_id, reserved_bytes, created_at] ->
+            Transform = fun(
+                {upload_reservations, FileName, UserId, ReservedBytes, CreatedAt}
+            ) ->
+                {upload_reservations, FileName, UserId, ReservedBytes,
+                 CreatedAt, active}
+            end,
+            case mnesia:transform_table(
+                    upload_reservations, Transform,
+                    [id, user_id, reserved_bytes, created_at, status]) of
+                {atomic, ok} -> ok;
+                {aborted, Reason} ->
+                    erlang:error({upload_reservation_schema_migration_failed, Reason})
+            end;
+        [id, user_id, reserved_bytes, created_at, status] ->
+            ok;
+        Attributes ->
+            erlang:error({unexpected_upload_reservation_attributes, Attributes})
     end.
 
 %% Ordered timeline keys make older-page reads proportional to page size,
