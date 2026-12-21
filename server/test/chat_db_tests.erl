@@ -8,6 +8,7 @@ chat_db_test_() ->
      fun cleanup/1,
      fun(_Dir) ->
          [
+             ?_test(demo_accounts_are_not_seeded_by_default_test()),
              ?_test(register_login_and_revoke_test()),
              ?_test(expired_token_is_removed_test()),
              ?_test(legacy_password_is_rehashed_on_login_test()),
@@ -31,6 +32,9 @@ cleanup(Dir) ->
     _ = mnesia:delete_schema([node()]),
     _ = file:del_dir_r(Dir),
     ok.
+
+demo_accounts_are_not_seeded_by_default_test() ->
+    ?assertEqual({error, not_found}, chat_db:get_user(<<"admin">>)).
 
 register_login_and_revoke_test() ->
     {ok, <<"tester">>, <<"Tester">>} =
