@@ -5,6 +5,16 @@
 -export([init/2]).
 
 init(Req0, State) ->
+    case http_cors:allowed(Req0) of
+        true -> handle_request(Req0, State);
+        false ->
+            Req = cowboy_req:reply(403,
+                http_cors:headers(Req0, <<"POST, OPTIONS">>),
+                <<"Forbidden">>, Req0),
+            {ok, Req, State}
+    end.
+
+handle_request(Req0, State) ->
     case cowboy_req:method(Req0) of
         <<"OPTIONS">> ->
             handle_options(Req0, State);
