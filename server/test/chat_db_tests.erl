@@ -19,6 +19,7 @@ chat_db_test_() ->
              ?_test(upload_content_validation_case()),
              ?_test(private_group_authorization_case()),
              ?_test(durable_group_delivery_device_ack_case()),
+             ?_test(public_group_single_copy_selective_ack_case()),
              ?_test(cursor_pagination_is_stable_case()),
              ?_test(message_timeline_backfill_case()),
              ?_test(attachment_index_backfill_case()),
@@ -330,17 +331,60 @@ durable_group_delivery_device_ack_case() ->
         <<"gmember">>, DeviceB, 20, undefined, undefined)),
     ?assertMatch({error, _}, chat_db:save_group_message(
         <<"gmember">>, DeviceB, GroupId, <<"not allowed">>)),
-    %% Public-lobby messages are queued for registered users as well.
-    {ok, _PublicTs, PublicId} = chat_db:save_group_message(
+    %% Public-lobby messages are now stored once and read by device sequence.
+    OutsiderDevice = <<"outsider-device-123">>,
+    ?assertEqual(ok, chat_db:register_device(<<"goutsider">>, OutsiderDevice)),
+    {ok, _PublicTs, PublicId, PublicSeq} = chat_db:save_group_message(
         <<"gowner">>, OwnerDevice, <<"__group__">>, <<"public offline message">>),
-    {ok, [PublicPending]} = chat_db:pending_group_deliveries(
-        <<"goutsider">>, <<"legacy_device">>, 20, undefined, undefined),
+    ?assertEqual([], mnesia:dirty_index_read(
+        group_message_deliveries, <<"goutsider">>, 3)),
+    {ok, [PublicPending]} = chat_db:pending_public_group_deliveries(
+        <<"goutsider">>, OutsiderDevice, 20, undefined),
     ?assertEqual(PublicId, maps:get(message_id, PublicPending)),
+    ?assertEqual(PublicSeq, maps:get(delivery_seq, PublicPending)),
     ?assertEqual(<<"group">>, maps:get(room, PublicPending)),
-    ?assertEqual(ok, chat_db:ack_group_delivery(
-        <<"goutsider">>, <<"legacy_device">>, base64:decode(PublicId))),
-    ?assertEqual({ok, []}, chat_db:pending_group_deliveries(
-        <<"goutsider">>, <<"legacy_device">>, 20, undefined, undefined)).
+    ?assertEqual(ok, chat_db:ack_public_group_delivery(
+        <<"goutsider">>, OutsiderDevice, PublicSeq, base64:decode(PublicId))),
+    ?assertEqual({ok, []}, chat_db:pending_public_group_deliveries(
+        <<"goutsider">>, OutsiderDevice, 20, undefined)).
+
+
+public_group_single_copy_selective_ack_case() ->
+    {ok, <<"pubowner">>, _} =
+        chat_db:register(<<"pubowner">>, <<"secret123">>, <<"Public Owner">>),
+    {ok, <<"pubreader">>, _} =
+        chat_db:register(<<"pubreader">>, <<"secret123">>, <<"Public Reader">>),
+    OwnerDevice = <<"public-owner-device">>,
+    ReaderDevice = <<"public-reader-device">>,
+    ?assertEqual(ok, chat_db:register_device(<<"pubowner">>, OwnerDevice)),
+    ?assertEqual(ok, chat_db:register_device(<<"pubreader">>, ReaderDevice)),
+    {ok, _Ts1, Id1, Seq1} = chat_db:save_group_message(
+        <<"pubowner">>, OwnerDevice, <<"__group__">>, <<"public one">>),
+    {ok, _Ts2, Id2, Seq2} = chat_db:save_group_message(
+        <<"pubowner">>, OwnerDevice, <<"__group__">>, <<"public two">>),
+    ?assertEqual(Seq1 + 1, Seq2),
+    %% A device can ACK a later message first without advancing past the gap.
+    ?assertEqual(ok, chat_db:ack_public_group_delivery(
+        <<"pubreader">>, ReaderDevice, Seq2, base64:decode(Id2))),
+    {ok, [OnlyFirst]} = chat_db:pending_public_group_deliveries(
+        <<"pubreader">>, ReaderDevice, 20, undefined),
+    ?assertEqual(Id1, maps:get(message_id, OnlyFirst)),
+    ?assertEqual(ok, chat_db:ack_public_group_delivery(
+        <<"pubreader">>, ReaderDevice, Seq1, base64:decode(Id1))),
+    ?assertEqual({ok, []}, chat_db:pending_public_group_deliveries(
+        <<"pubreader">>, ReaderDevice, 20, undefined)),
+    %% A device registered after these messages starts at the current tail.
+    LateDevice = <<"public-late-device">>,
+    ?assertEqual(ok, chat_db:register_device(<<"pubreader">>, LateDevice)),
+    {ok, _Ts3, Id3, Seq3} = chat_db:save_group_message(
+        <<"pubowner">>, OwnerDevice, <<"__group__">>, <<"public three">>),
+    ?assertEqual(Seq2 + 1, Seq3),
+    {ok, [OnlyThird]} = chat_db:pending_public_group_deliveries(
+        <<"pubreader">>, LateDevice, 20, undefined),
+    ?assertEqual(Id3, maps:get(message_id, OnlyThird)),
+    %% Sender's current device is implicitly acknowledged and is not redelivered.
+    ?assertEqual({ok, []}, chat_db:pending_public_group_deliveries(
+        <<"pubowner">>, OwnerDevice, 20, undefined)).
 
 cursor_pagination_is_stable_case() ->
     {ok, <<"pagealice">>, _} =
