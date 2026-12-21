@@ -127,10 +127,14 @@ handle_msg(
     try
         MessageId = base64:decode(EncodedId),
         DeviceId = maps:get(device_id, State, <<"legacy_device">>),
-        AckResult = case maps:get(<<"room">>, Data, <<"direct">>) of
-            <<"direct">> -> chat_db:ack_delivery(UserId, DeviceId, MessageId);
-            <<"group">> -> chat_db:ack_group_delivery(UserId, DeviceId, MessageId);
-            <<"private_group">> -> chat_db:ack_group_delivery(UserId, DeviceId, MessageId);
+        AckResult = case {maps:get(<<"room">>, Data, <<"direct">>),
+                          maps:get(<<"delivery_seq">>, Data, undefined)} of
+            {<<"direct">>, _} -> chat_db:ack_delivery(UserId, DeviceId, MessageId);
+            {<<"group">>, Seq} when is_integer(Seq) ->
+                chat_db:ack_public_group_delivery(UserId, DeviceId, Seq, MessageId);
+            {<<"group">>, _} -> chat_db:ack_group_delivery(UserId, DeviceId, MessageId);
+            {<<"private_group">>, _} ->
+                chat_db:ack_group_delivery(UserId, DeviceId, MessageId);
             _ -> {error, invalid_room}
         end,
         case AckResult of
@@ -464,12 +468,13 @@ send_group_message(Content, State) ->
 
     DeviceId = maps:get(device_id, State, <<"legacy_device">>),
     case chat_db:save_group_message(UserId, DeviceId, ?GROUP_ID, Content) of
-        {ok, Timestamp, MessageId} ->
+        {ok, Timestamp, MessageId, DeliverySeq} ->
 
             Payload = #{
                 <<"type">> => <<"chat">>,
                 <<"room">> => <<"group">>,
                 <<"message_id">> => MessageId,
+                <<"delivery_seq">> => DeliverySeq,
                 <<"from">> => UserId,
                 <<"to">> => ?GROUP_ID,
                 <<"message">> => Content,
@@ -727,6 +732,25 @@ websocket_info({deliver_group_pending_batch, [Message | Rest], UserId, DeviceId}
             pending_group_delivery_reply([Message | Rest], UserId, DeviceId, State);
         _ -> {stop, State}
     end;
+websocket_info({deliver_public_group_pending, UserId, DeviceId, AfterSeq},
+               #{authenticated := true, user_id := UserId, token := Token} = State) ->
+    case chat_db:authenticate(Token) of
+        {ok, UserId} ->
+            case chat_db:pending_public_group_deliveries(
+                    UserId, DeviceId, 500, AfterSeq) of
+                {ok, Messages} ->
+                    public_group_delivery_reply(Messages, UserId, DeviceId, State);
+                {error, _} -> {ok, State}
+            end;
+        _ -> {stop, State}
+    end;
+websocket_info({deliver_public_group_batch, [Message | Rest], UserId, DeviceId},
+               #{authenticated := true, user_id := UserId, token := Token} = State) ->
+    case chat_db:authenticate(Token) of
+        {ok, UserId} ->
+            public_group_delivery_reply([Message | Rest], UserId, DeviceId, State);
+        _ -> {stop, State}
+    end;
 websocket_info({ws_send, Data}, #{authenticated := true, token := Token} = State) ->
     case chat_db:authenticate(Token) of
         {ok, _UserId} -> {reply, {text, jsx:encode(Data)}, State};
@@ -758,7 +782,8 @@ pending_delivery_reply([Message | Rest], UserId, DeviceId, State) ->
     },
     {reply, {text, jsx:encode(Payload)}, State}.
 
-pending_group_delivery_reply([], _UserId, _DeviceId, State) ->
+pending_group_delivery_reply([], UserId, DeviceId, State) ->
+    self() ! {deliver_public_group_pending, UserId, DeviceId, undefined},
     {ok, State};
 pending_group_delivery_reply([Message | Rest], UserId, DeviceId, State) ->
     case Rest of
@@ -784,6 +809,28 @@ pending_group_delivery_reply([Message | Rest], UserId, DeviceId, State) ->
         <<"private_group">> -> BasePayload#{<<"group_id">> => GroupId};
         _ -> BasePayload
     end,
+    {reply, {text, jsx:encode(Payload)}, State}.
+
+public_group_delivery_reply([], _UserId, _DeviceId, State) ->
+    {ok, State};
+public_group_delivery_reply([Message | Rest], UserId, DeviceId, State) ->
+    Seq = maps:get(delivery_seq, Message),
+    case Rest of
+        [] ->
+            self() ! {deliver_public_group_pending, UserId, DeviceId, Seq};
+        _ ->
+            self() ! {deliver_public_group_batch, Rest, UserId, DeviceId}
+    end,
+    Payload = #{
+        <<"type">> => <<"chat">>,
+        <<"room">> => <<"group">>,
+        <<"message_id">> => maps:get(message_id, Message),
+        <<"delivery_seq">> => Seq,
+        <<"from">> => maps:get(from_id, Message),
+        <<"to">> => <<"__group__">>,
+        <<"message">> => maps:get(message, Message),
+        <<"timestamp">> => maps:get(timestamp, Message)
+    },
     {reply, {text, jsx:encode(Payload)}, State}.
 
 %% ============================================================
