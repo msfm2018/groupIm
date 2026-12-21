@@ -576,14 +576,18 @@ class ChatController {
             ),
           ]);
 
-          // Direct messages remain pending on the server until this ACK.
-          // ACK duplicates too, so a lost prior ACK cannot cause an endless resend.
-          if (room == 'direct' &&
-              to == username.value &&
+          // Direct and group messages remain pending until this device ACKs.
+          // Repeated ACKs are safe if the previous acknowledgement was lost.
+          final shouldAckDirect =
+              room == 'direct' && to == username.value;
+          final shouldAckGroup =
+              room == 'group' || room == 'private_group';
+          if ((shouldAckDirect || shouldAckGroup) &&
               messageId != null &&
               messageId.isNotEmpty) {
             _ws?.sendJson({
               'type': 'message_ack',
+              'room': room,
               'message_id': messageId,
             });
           }
