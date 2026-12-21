@@ -1,0 +1,46 @@
+-module(login_auth_gate_tests).
+
+-include_lib("eunit/include/eunit.hrl").
+
+bounded_fifo_admission_test() ->
+    PreviousActive = application:get_env(imdemo, login_auth_max_concurrent),
+    PreviousQueue = application:get_env(imdemo, login_auth_queue_max),
+    ok = application:set_env(imdemo, login_auth_max_concurrent, 1),
+    ok = application:set_env(imdemo, login_auth_queue_max, 1),
+    try
+        {ok, Gate} = login_auth_gate:start_link(),
+        unlink(Gate),
+        Parent = self(),
+        First = spawn(fun() ->
+            ok = login_auth_gate:acquire(),
+            Parent ! first_acquired,
+            receive release_first -> login_auth_gate:release() end
+        end),
+        receive first_acquired -> ok after 1000 -> ?assert(false) end,
+        Second = spawn(fun() ->
+            Result = login_auth_gate:acquire(),
+            Parent ! {second_result, Result},
+            case Result of ok -> login_auth_gate:release(); _ -> ok end
+        end),
+        wait_for_queue(Gate, 100),
+        ?assertEqual(overloaded, login_auth_gate:acquire()),
+        First ! release_first,
+        receive {second_result, ok} -> ok after 1000 -> ?assert(false) end,
+        ?assert(is_process_alive(Second) =:= false),
+        gen_server:stop(Gate)
+    after
+        restore_env(login_auth_max_concurrent, PreviousActive),
+        restore_env(login_auth_queue_max, PreviousQueue)
+    end.
+
+wait_for_queue(_Gate, 0) ->
+    ?assert(false);
+wait_for_queue(Gate, Attempts) ->
+    State = sys:get_state(Gate),
+    case queue:len(maps:get(waiters, State)) of
+        1 -> ok;
+        _ -> timer:sleep(10), wait_for_queue(Gate, Attempts - 1)
+    end.
+
+restore_env(Key, undefined) -> application:unset_env(imdemo, Key);
+restore_env(Key, {ok, Value}) -> application:set_env(imdemo, Key, Value).
