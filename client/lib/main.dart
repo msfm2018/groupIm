@@ -465,8 +465,10 @@ class ChatController {
           break;
 
         case 'group_created':
+          final groupId = data['group_id']?.toString() ?? '';
           status.value = '私有群组已创建';
           requestPrivateGroups();
+          if (groupId.isNotEmpty) selectFriend(groupId);
           break;
 
         case 'group_joined':
@@ -615,8 +617,6 @@ class ChatController {
     }
 
     final isPublicGroup = friendId == groupPeerId;
-    final isPrivateGroup = friendId.startsWith('grp_');
-
     if (isPublicGroup) {
       _ws?.sendJson({'type': 'chat', 'message': content});
     } else {
@@ -1630,6 +1630,11 @@ Widget voiceHoldButton() {
                 icon: const Icon(Icons.person_add_alt_1),
               ),
               IconButton(
+                tooltip: '创建私有群组',
+                onPressed: _showCreateGroupDialog,
+                icon: const Icon(Icons.group_add_outlined),
+              ),
+              IconButton(
                 tooltip: '刷新在线列表',
                 onPressed: chat.requestOnlineList,
                 icon: const Icon(Icons.refresh),
@@ -1700,6 +1705,79 @@ Widget voiceHoldButton() {
                   onTap: () => _selectAndClose(chat.selectGroup),
                 ),
                 const Divider(height: 1),
+                if (chat.groupInvites.isNotEmpty) ...[
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Text('群组邀请', style: TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                  ...chat.groupInvites.map((invite) {
+                    final id = invite['group_id'].toString();
+                    final name = (invite['name'] ?? id).toString();
+                    final from = (invite['from_id'] ?? '').toString();
+                    return ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.mark_email_unread_outlined),
+                      title: Text(name),
+                      subtitle: Text('邀请人：$from'),
+                      trailing: IconButton(
+                        tooltip: '接受邀请',
+                        onPressed: () => chat.acceptGroupInvite(id),
+                        icon: const Icon(Icons.check_circle_outline),
+                      ),
+                    );
+                  }),
+                  const Divider(height: 1),
+                ],
+                if (chat.privateGroups.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text('我的私有群组',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
+                        ),
+                        IconButton(
+                          tooltip: '刷新群组',
+                          onPressed: chat.requestPrivateGroups,
+                          icon: const Icon(Icons.refresh, size: 18),
+                        ),
+                      ],
+                    ),
+                  ),
+                  ...chat.privateGroups.map((group) {
+                    final id = group['group_id'].toString();
+                    final name = (group['name'] ?? id).toString();
+                    final owner = (group['owner_id'] ?? '').toString();
+                    final selected = selectedId == id;
+                    return ListTile(
+                      dense: true,
+                      selected: selected,
+                      leading: CircleAvatar(
+                        radius: 18,
+                        child: const Icon(Icons.groups_2_outlined, size: 19),
+                      ),
+                      title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(owner == chat.username.value ? '群主' : '私有群组'),
+                      onTap: () => _selectAndClose(() => chat.selectFriend(id)),
+                      trailing: PopupMenuButton<String>(
+                        tooltip: '群组操作',
+                        onSelected: (action) {
+                          if (action == 'invite') {
+                            _showInviteToGroupDialog(id);
+                          } else if (action == 'leave') {
+                            chat.leavePrivateGroup(id);
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'invite', child: Text('邀请成员')),
+                          PopupMenuItem(value: 'leave', child: Text('退出群组')),
+                        ],
+                      ),
+                    );
+                  }),
+                  const Divider(height: 1),
+                ],
                 if (chat.onlineUsers.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(16),
@@ -1772,6 +1850,74 @@ Widget voiceHoldButton() {
               Navigator.of(dialogContext).pop();
             },
             child: const Text('发送申请'),
+          ),
+        ],
+      ),
+    ).whenComplete(controller.dispose);
+  }
+
+  void _showCreateGroupDialog() {
+    final controller = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('创建私有群组'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 40,
+          decoration: const InputDecoration(labelText: '群组名称'),
+          onSubmitted: (_) {
+            chat.createPrivateGroup(controller.text);
+            Navigator.of(dialogContext).pop();
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              chat.createPrivateGroup(controller.text);
+              Navigator.of(dialogContext).pop();
+            },
+            child: const Text('创建'),
+          ),
+        ],
+      ),
+    ).whenComplete(controller.dispose);
+  }
+
+  void _showInviteToGroupDialog(String groupId) {
+    final controller = TextEditingController();
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('邀请群成员'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: '用户 ID',
+            hintText: '输入对方注册时使用的用户名',
+          ),
+          onSubmitted: (_) {
+            chat.inviteToGroup(groupId, controller.text);
+            Navigator.of(dialogContext).pop();
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              chat.inviteToGroup(groupId, controller.text);
+              Navigator.of(dialogContext).pop();
+            },
+            child: const Text('发送邀请'),
           ),
         ],
       ),
