@@ -7,7 +7,10 @@ private_group_protocol_authorization_test_() ->
      fun setup/0,
      fun cleanup/1,
      fun(_Dir) ->
-         [?_test(non_member_cannot_send_or_read_private_group_case())]
+         [
+             ?_test(non_member_cannot_send_or_read_private_group_case()),
+             ?_test(direct_message_reconnect_delivery_and_ack_case())
+         ]
      end}.
 
 setup() ->
@@ -26,6 +29,51 @@ cleanup(Dir) ->
     _ = mnesia:delete_schema([node()]),
     _ = file:del_dir_r(Dir),
     ok.
+
+direct_message_reconnect_delivery_and_ack_case() ->
+    {ok, <<"senderws">>, _} =
+        chat_db:register(<<"senderws">>, <<"secret123">>, <<"Sender">>),
+    {ok, <<"receiverws">>, _} =
+        chat_db:register(<<"receiverws">>, <<"secret123">>, <<"Receiver">>),
+    ?assertEqual(ok, chat_db:add_friend(<<"senderws">>, <<"receiverws">>)),
+    {ok, <<"senderws">>, _, SenderToken} =
+        chat_db:login(<<"senderws">>, <<"secret123">>),
+    {ok, <<"receiverws">>, _, ReceiverToken} =
+        chat_db:login(<<"receiverws">>, <<"secret123">>),
+    SenderState = #{
+        authenticated => true, token => SenderToken,
+        user_id => <<"senderws">>, nickname => <<"Sender">>
+    },
+    Outbound = #{
+        <<"type">> => <<"chat">>,
+        <<"to">> => <<"receiverws">>,
+        <<"message">> => <<"deliver after reconnect">>
+    },
+    {reply, {text, QueuedReply}, _} =
+        ws_handler:websocket_handle({text, jsx:encode(Outbound)}, SenderState),
+    Queued = jsx:decode(QueuedReply, [return_maps]),
+    ?assertEqual(<<"chat_queued">>, maps:get(<<"type">>, Queued)),
+    MessageId = maps:get(<<"message_id">>, Queued),
+    {ok, [Pending]} = chat_db:pending_deliveries(<<"receiverws">>, 20),
+    ?assertEqual(MessageId, maps:get(message_id, Pending)),
+
+    ReceiverState = #{
+        authenticated => true, token => ReceiverToken,
+        user_id => <<"receiverws">>, nickname => <<"Receiver">>
+    },
+    {reply, {text, DeliveryReply}, _} =
+        ws_handler:websocket_info({deliver_pending, <<"receiverws">>}, ReceiverState),
+    Delivery = jsx:decode(DeliveryReply, [return_maps]),
+    ?assertEqual(<<"chat">>, maps:get(<<"type">>, Delivery)),
+    ?assertEqual(MessageId, maps:get(<<"message_id">>, Delivery)),
+    ?assertEqual(<<"deliver after reconnect">>, maps:get(<<"message">>, Delivery)),
+
+    Ack = #{<<"type">> => <<"message_ack">>, <<"message_id">> => MessageId},
+    {reply, {text, AckReply}, _} =
+        ws_handler:websocket_handle({text, jsx:encode(Ack)}, ReceiverState),
+    ?assertEqual(<<"message_acked">>,
+                 maps:get(<<"type">>, jsx:decode(AckReply, [return_maps]))),
+    ?assertEqual({ok, []}, chat_db:pending_deliveries(<<"receiverws">>, 20)).
 
 non_member_cannot_send_or_read_private_group_case() ->
     {ok, <<"ownerws">>, _} =
