@@ -554,10 +554,22 @@ durable_group_delivery_device_ack_case() ->
         <<"gmember">>, DeviceA, 20, undefined, undefined)),
     {ok, [_StillPendingB]} = chat_db:pending_group_deliveries(
         <<"gmember">>, DeviceB, 20, undefined, undefined),
-    %% Removing the member purges every device's queued private-group messages.
+    %% A user's pending deliveries in a different private group must survive
+    %% removal from this group.
+    {ok, OtherGroupId} = chat_db:create_group(<<"gowner">>, <<"Other Offline Group">>),
+    ?assertEqual(ok, chat_db:invite_group_member(
+        <<"gowner">>, OtherGroupId, <<"gmember">>)),
+    ?assertEqual(ok, chat_db:accept_group_invite(<<"gmember">>, OtherGroupId)),
+    {ok, _OtherTimestamp, OtherEncodedId} = chat_db:save_group_message(
+        <<"gowner">>, OwnerDevice, OtherGroupId, <<"other group message">>),
+    %% Removing the member purges only this group's queued private messages.
     ?assertEqual(ok, chat_db:remove_group_member(<<"gowner">>, GroupId, <<"gmember">>)),
-    ?assertEqual({ok, []}, chat_db:pending_group_deliveries(
-        <<"gmember">>, DeviceB, 20, undefined, undefined)),
+    {ok, RemainingGroupRows} = chat_db:pending_group_deliveries(
+        <<"gmember">>, DeviceB, 20, undefined, undefined),
+    ?assertNot(lists:any(
+        fun(Row) -> maps:get(message_id, Row) =:= EncodedId end, RemainingGroupRows)),
+    ?assert(lists:any(
+        fun(Row) -> maps:get(message_id, Row) =:= OtherEncodedId end, RemainingGroupRows)),
     ?assertMatch({error, _}, chat_db:save_group_message(
         <<"gmember">>, DeviceB, GroupId, <<"not allowed">>)),
     %% Existing v1/v2 fan-out rows must survive cutover and device migration.
