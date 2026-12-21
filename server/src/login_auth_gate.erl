@@ -169,10 +169,14 @@ positive_env(Key, Default) ->
     end.
 
 terminate(_Reason, State) ->
+    CurrentCounter = maps:get(admission_counter, State),
     case persistent_term:get({?MODULE, admission}, undefined) of
-        {Counter, _Limit} when Counter =:= maps:get(admission_counter, State) ->
-            persistent_term:erase({?MODULE, admission});
-        _ ->
+        {Counter, _Limit} ->
+            case Counter =:= CurrentCounter of
+                true -> persistent_term:erase({?MODULE, admission});
+                false -> ok
+            end;
+        undefined ->
             ok
     end,
     ok.
