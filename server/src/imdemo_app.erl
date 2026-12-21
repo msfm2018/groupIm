@@ -20,6 +20,7 @@ start(_StartType, _StartArgs) ->
                 {'_', [
                     {"/register", register_handler, []},
                     {"/login", login_handler, []},
+                    {"/logout", logout_handler, []},
                     {"/upload", upload_handler, []},
                     {"/files/:name", file_handler, []},
                     {"/ws", ws_handler, []}
