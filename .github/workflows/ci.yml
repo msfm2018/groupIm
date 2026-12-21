@@ -79,3 +79,23 @@ jobs:
           path: client/build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
+
+  windows-release-build:
+    name: Windows release build
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Build Windows release
+        run: >-
+          flutter build windows --release
+          --dart-define=GROUPIM_HTTP_BASE=http://127.0.0.1:8080
+          --dart-define=GROUPIM_WS_BASE=ws://127.0.0.1:8080/ws
