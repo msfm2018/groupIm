@@ -27,6 +27,7 @@
     remove_group_member/3,
     set_group_role/4,
     is_group_member/2,
+    group_history/3,
     are_friends/2,
     save_message/3,
     history/3
@@ -686,9 +687,9 @@ can_access_attachment(UserId, FileName)
                         nomatch -> false;
                         _ when ToId =:= <<"__group__">> -> true;
                         _ when FromId =:= UserId ->
-                            mnesia:read(friends, {UserId, ToId}, read) =/= [];
+                            can_read_message_target(UserId, ToId);
                         _ when ToId =:= UserId ->
-                            mnesia:read(friends, {UserId, FromId}, read) =/= [];
+                            can_read_message_target(UserId, FromId);
                         _ -> false
                     end;
                 (_, Found) -> Found
@@ -702,6 +703,37 @@ can_access_attachment(UserId, FileName)
     end;
 can_access_attachment(_, _) ->
     false.
+
+group_history(UserId, GroupId, Limit)
+        when is_binary(UserId), is_binary(GroupId),
+             is_integer(Limit), Limit > 0 ->
+    case mnesia:transaction(fun() ->
+        case mnesia:read(group_members, {GroupId, UserId}, read) of
+            [] -> {error, permission_denied};
+            [_] ->
+                Rows = mnesia:foldl(
+                    fun({messages, _Id, _From, ToId, _Content, _Ts} = Row, Acc)
+                            when ToId =:= GroupId -> [Row | Acc];
+                       (_, Acc) -> Acc
+                    end, [], messages),
+                Sorted = lists:sort(
+                    fun({messages, _, _, _, _, A}, {messages, _, _, _, _, B}) ->
+                        A =< B
+                    end, Rows),
+                LastRows = lists:sublist(lists:reverse(Sorted), Limit),
+                {ok, [
+                    #{from_id => From, to_id => To, message => Content,
+                      timestamp => Ts}
+                    || {messages, _Id, From, To, Content, Ts}
+                       <- lists:reverse(LastRows)
+                ]}
+        end
+    end) of
+        {atomic, {ok, Result}} -> {ok, Result};
+        {atomic, Error} -> Error;
+        {aborted, Reason} -> {error, Reason}
+    end;
+group_history(_, _, _) -> {error, invalid_arguments}.
 
 are_friends(UserId, FriendId) ->
     case mnesia:transaction(fun() ->
