@@ -308,7 +308,14 @@ class ChatController {
       callStatus.value = '当前无法发起通话';
       return;
     }
-    if (!friends.any((friend) => friend['user_id'] == peerId)) {
+    var isFriend = false;
+    for (var i = 0; i < friends.length; i++) {
+      if (friends[i]['user_id'] == peerId) {
+        isFriend = true;
+        break;
+      }
+    }
+    if (!isFriend) {
       callStatus.value = '只能呼叫已添加的好友';
       return;
     }
@@ -733,8 +740,14 @@ class ChatController {
           pendingRequests.removeWhere((item) => item['user_id'] == friendId);
           // Optimistically expose the newly accepted contact. The following
           // friend_list response replaces this placeholder with server data.
-          if (friendId.isNotEmpty &&
-              !friends.any((friend) => friend['user_id'] == friendId)) {
+          var alreadyFriend = false;
+          for (var i = 0; i < friends.length; i++) {
+            if (friends[i]['user_id'] == friendId) {
+              alreadyFriend = true;
+              break;
+            }
+          }
+          if (friendId.isNotEmpty && !alreadyFriend) {
             friends.add({
               'user_id': friendId,
               'nickname': friendId,
