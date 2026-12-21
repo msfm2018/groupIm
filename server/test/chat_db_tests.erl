@@ -19,6 +19,7 @@ chat_db_test_() ->
              ?_test(upload_content_validation_case()),
              ?_test(upload_quota_reservation_and_cleanup_case()),
              ?_test(upload_reservation_schema_migration_case()),
+             ?_test(legacy_attachment_quota_backfill_case()),
              ?_test(private_group_authorization_case()),
              ?_test(durable_group_delivery_device_ack_case()),
              ?_test(public_group_single_copy_selective_ack_case()),
@@ -344,6 +345,56 @@ upload_quota_reservation_and_cleanup_case() ->
         restore_test_env(upload_user_quota_bytes, PreviousQuota),
         restore_test_env(global_upload_quota_bytes, PreviousGlobalQuota),
         restore_test_env(upload_user_max_concurrent, PreviousConcurrent)
+    end.
+
+legacy_attachment_quota_backfill_case() ->
+    PreviousUploadDir = application:get_env(imdemo, upload_dir),
+    UploadDir = filename:join(
+        "/tmp",
+        "groupim_legacy_quota_" ++ integer_to_list(erlang:unique_integer([positive]))
+    ),
+    ok = filelib:ensure_dir(filename:join(UploadDir, "placeholder")),
+    try
+        UserId = <<"legacyowner">>,
+        PeerId = <<"legacypeer">>,
+        FileName = <<"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.jpg">>,
+        MessageId = <<888:128>>,
+        Content = <<"[img]/files/", FileName/binary>>,
+        {ok, UserId, _} =
+            chat_db:register(UserId, <<"secret123">>, <<"Legacy Owner">>),
+        {ok, PeerId, _} =
+            chat_db:register(PeerId, <<"secret123">>, <<"Legacy Peer">>),
+        ?assertEqual(ok, chat_db:add_friend(UserId, PeerId)),
+        mnesia:dirty_write({
+            messages, MessageId, UserId, PeerId, Content, 1700000003000
+        }),
+        mnesia:dirty_write({
+            message_attachments, {FileName, MessageId}, FileName, MessageId
+        }),
+        ok = file:write_file(
+            filename:join(UploadDir, binary_to_list(FileName)),
+            <<16#FF, 16#D8, 16#FF, 0>>),
+        ok = application:set_env(imdemo, upload_dir, UploadDir),
+        ?assertEqual(ok, upload_handler:backfill_legacy_attachment_quota()),
+        ?assertMatch(
+            [{uploaded_files, FileName, <<"__legacy__">>, 4, _, referenced}],
+            mnesia:dirty_read(uploaded_files, FileName)),
+        ?assertEqual(
+            [{upload_usage, global, 4, 0, 0}],
+            mnesia:dirty_read(upload_usage, global)),
+        ?assertEqual([], mnesia:dirty_read(upload_usage, UserId)),
+        ?assertEqual(
+            {ok, _, _},
+            chat_db:save_direct_message(PeerId, UserId, Content)),
+        ?assertEqual(
+            [{uploaded_files, FileName, <<"__legacy__">>, 4, _, referenced}],
+            mnesia:dirty_read(uploaded_files, FileName)),
+        ?assertEqual(
+            [{upload_usage, global, 4, 0, 0}],
+            mnesia:dirty_read(upload_usage, global))
+    after
+        _ = file:del_dir_r(UploadDir),
+        restore_test_env(upload_dir, PreviousUploadDir)
     end.
 
 upload_reservation_schema_migration_case() ->
