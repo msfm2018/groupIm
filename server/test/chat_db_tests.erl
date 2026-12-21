@@ -17,7 +17,7 @@ chat_db_test_() ->
              ?_test(upload_content_validation_case()),
              ?_test(private_group_authorization_case()),
              ?_test(cursor_pagination_is_stable_case()),
-             ?_test(history_page_performance_smoke_case()),
+             {timeout, 120, ?_test(history_page_performance_smoke_case())},
              ?_test(secondary_indexes_exist_case())
          ]
      end}.
@@ -249,7 +249,7 @@ history_page_performance_smoke_case() ->
         chat_db:register(<<"benchpeer">>, <<"secret123">>, <<"Bench Peer">>),
     ?assertEqual(ok, chat_db:add_friend(<<"benchuser">>, <<"benchpeer">>)),
     %% Isolated EUnit Mnesia schema only: never run this against production data.
-    Count = 10000,
+    Count = 100000,
     lists:foreach(
         fun(N) ->
             Id = <<N:128>>,
