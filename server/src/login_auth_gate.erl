@@ -22,6 +22,7 @@ init([]) ->
         max_queue => positive_env(login_auth_queue_max, 100000),
         active => #{},
         waiters => queue:new(),
+        queued => 0,
         waiter_refs => #{}
     }}.
 
@@ -33,12 +34,13 @@ handle_call(acquire, From = {Pid, _Tag}, State) ->
             {reply, ok, State#{active := Active#{Pid => Ref}}};
         false ->
             Waiters = maps:get(waiters, State),
-            case queue:len(Waiters) < maps:get(max_queue, State) of
+            case maps:get(queued, State) < maps:get(max_queue, State) of
                 true ->
                     Ref = erlang:monitor(process, Pid),
                     Entry = {Pid, From, Ref},
                     {noreply, State#{
                         waiters := queue:in(Entry, Waiters),
+                        queued := maps:get(queued, State) + 1,
                         waiter_refs := (maps:get(waiter_refs, State))#{Ref => Pid}
                     }};
                 false ->
@@ -76,6 +78,7 @@ handle_info({'DOWN', Ref, process, Pid, _Reason}, State) ->
                     ]),
                     {noreply, State#{
                         waiters := Waiters,
+                        queued := erlang:max(0, maps:get(queued, State) - 1),
                         waiter_refs := maps:remove(Ref, WaiterRefs)
                     }};
                 _ ->
@@ -99,6 +102,7 @@ dispatch(State) ->
                             dispatch(State#{
                                 active := Active#{Pid => Ref},
                                 waiters := RemainingQueue,
+                                queued := erlang:max(0, maps:get(queued, State) - 1),
                                 waiter_refs := maps:remove(
                                     Ref, maps:get(waiter_refs, State))
                             });
@@ -106,6 +110,7 @@ dispatch(State) ->
                             erlang:demonitor(Ref, [flush]),
                             dispatch(State#{
                                 waiters := RemainingQueue,
+                                queued := erlang:max(0, maps:get(queued, State) - 1),
                                 waiter_refs := maps:remove(
                                     Ref, maps:get(waiter_refs, State))
                             })
