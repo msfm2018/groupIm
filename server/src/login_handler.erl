@@ -38,7 +38,7 @@ handle_options(Req0, State) ->
 
 %% 登录请求
 handle_login(Req0, State) ->
-    case cowboy_req:read_body(Req0) of
+    case cowboy_req:read_body(Req0, #{length => 16384}) of
         {ok, Body, Req1} ->
             try
                 Data = jsx:decode(Body, [return_maps]),
