@@ -132,7 +132,12 @@ handle_msg(
             {<<"direct">>, _} -> chat_db:ack_delivery(UserId, DeviceId, MessageId);
             {<<"group">>, Seq} when is_integer(Seq) ->
                 chat_db:ack_public_group_delivery(UserId, DeviceId, Seq, MessageId);
-            {<<"group">>, _} -> chat_db:ack_group_delivery(UserId, DeviceId, MessageId);
+            {<<"group">>, _} ->
+                case chat_db:ack_public_group_delivery_by_id(UserId, DeviceId, MessageId) of
+                    {error, not_found} ->
+                        chat_db:ack_group_delivery(UserId, DeviceId, MessageId);
+                    Result -> Result
+                end;
             {<<"private_group">>, _} ->
                 chat_db:ack_group_delivery(UserId, DeviceId, MessageId);
             _ -> {error, invalid_room}
