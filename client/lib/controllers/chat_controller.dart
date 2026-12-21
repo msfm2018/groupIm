@@ -653,7 +653,9 @@ class ChatController {
           break;
 
         case 'call_failed':
-          callStatus.value = data['msg']?.toString() ?? '通话操作失败';
+          final message = data['msg']?.toString() ?? '通话操作失败';
+          status.value = message;
+          callStatus.value = message;
           unawaited(_finishCall());
           break;
 
