@@ -1,0 +1,126 @@
+-module(login_auth_gate).
+-behaviour(gen_server).
+
+-export([start_link/0, acquire/0, release/0]).
+-export([init/1, handle_call/3, handle_cast/2, handle_info/2,
+         terminate/2, code_change/3]).
+
+start_link() ->
+    gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
+
+%% Requests wait in a bounded FIFO queue. The caller process is monitored so
+%% disconnected/timed-out HTTP requests cannot leak queue entries or permits.
+acquire() ->
+    gen_server:call(?MODULE, acquire, infinity).
+
+release() ->
+    gen_server:cast(?MODULE, {release, self()}).
+
+init([]) ->
+    {ok, #{
+        max_active => positive_env(login_auth_max_concurrent, 64),
+        max_queue => positive_env(login_auth_queue_max, 100000),
+        active => #{},
+        waiters => queue:new(),
+        waiter_refs => #{}
+    }}.
+
+handle_call(acquire, From = {Pid, _Tag}, State) ->
+    Active = maps:get(active, State),
+    case map_size(Active) < maps:get(max_active, State) of
+        true ->
+            Ref = erlang:monitor(process, Pid),
+            {reply, ok, State#{active := Active#{Pid => Ref}}};
+        false ->
+            Waiters = maps:get(waiters, State),
+            case queue:len(Waiters) < maps:get(max_queue, State) of
+                true ->
+                    Ref = erlang:monitor(process, Pid),
+                    Entry = {Pid, From, Ref},
+                    {noreply, State#{
+                        waiters := queue:in(Entry, Waiters),
+                        waiter_refs := (maps:get(waiter_refs, State))#{Ref => Pid}
+                    }};
+                false ->
+                    {reply, overloaded, State}
+            end
+    end;
+handle_call(_Request, _From, State) ->
+    {reply, {error, bad_request}, State}.
+
+handle_cast({release, Pid}, State) ->
+    Active = maps:get(active, State),
+    case maps:take(Pid, Active) of
+        {Ref, Remaining} ->
+            erlang:demonitor(Ref, [flush]),
+            {noreply, dispatch(State#{active := Remaining})};
+        error ->
+            {noreply, State}
+    end;
+handle_cast(_Message, State) ->
+    {noreply, State}.
+
+handle_info({'DOWN', Ref, process, Pid, _Reason}, State) ->
+    Active = maps:get(active, State),
+    case maps:find(Pid, Active) of
+        {ok, Ref} ->
+            {noreply, dispatch(State#{active := maps:remove(Pid, Active)})};
+        _ ->
+            WaiterRefs = maps:get(waiter_refs, State),
+            case maps:find(Ref, WaiterRefs) of
+                {ok, Pid} ->
+                    Waiters = queue:from_list([
+                        Entry || Entry = {WaiterPid, _From, WaiterRef}
+                                     <- queue:to_list(maps:get(waiters, State)),
+                                 not (WaiterPid =:= Pid andalso WaiterRef =:= Ref)
+                    ]),
+                    {noreply, State#{
+                        waiters := Waiters,
+                        waiter_refs := maps:remove(Ref, WaiterRefs)
+                    }};
+                _ ->
+                    {noreply, State}
+            end
+    end;
+handle_info(_Info, State) ->
+    {noreply, State}.
+
+dispatch(State) ->
+    Active = maps:get(active, State),
+    case map_size(Active) < maps:get(max_active, State) of
+        false -> State;
+        true ->
+            case queue:out(maps:get(waiters, State)) of
+                {empty, _} -> State;
+                {{value, {Pid, From, Ref}}, RemainingQueue} ->
+                    case is_process_alive(Pid) of
+                        true ->
+                            gen_server:reply(From, ok),
+                            dispatch(State#{
+                                active := Active#{Pid => Ref},
+                                waiters := RemainingQueue,
+                                waiter_refs := maps:remove(
+                                    Ref, maps:get(waiter_refs, State))
+                            });
+                        false ->
+                            erlang:demonitor(Ref, [flush]),
+                            dispatch(State#{
+                                waiters := RemainingQueue,
+                                waiter_refs := maps:remove(
+                                    Ref, maps:get(waiter_refs, State))
+                            })
+                    end
+            end
+    end.
+
+positive_env(Key, Default) ->
+    case application:get_env(imdemo, Key, Default) of
+        Value when is_integer(Value), Value > 0 -> Value;
+        _ -> Default
+    end.
+
+terminate(_Reason, _State) ->
+    ok.
+
+code_change(_OldVersion, State, _Extra) ->
+    {ok, State}.
