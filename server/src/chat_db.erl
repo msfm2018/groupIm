@@ -581,7 +581,7 @@ login(Username, Password)
         when is_binary(Username), is_binary(Password) ->
     login_attempt(Username, Password, 2);
 login(_, _) ->
-    {error, <<"用户名或密码格式错误">>}.
+    {error, <<"用户名或密码格式错误"/utf8>>}.
 
 %% PBKDF2 is intentionally performed outside the Mnesia transaction. Holding
 %% a write lock on the user row during 210k hash iterations serializes logins
@@ -591,7 +591,7 @@ login_attempt(Username, Password, Retries) ->
         [{users, UserId, _Name, StoredHash, _Nickname}] ->
             case verify_password(Password, StoredHash) of
                 false ->
-                    {error, <<"账号或密码错误">>};
+                    {error, <<"账号或密码错误"/utf8>>};
                 true ->
                     NewHash = case is_legacy_password_hash(StoredHash) of
                         true -> password_hash(Password);
@@ -613,7 +613,7 @@ login_attempt(Username, Password, Retries) ->
                             [{users, UserId, _CurrentName, _ChangedHash, _CurrentNickname}] ->
                                 retry;
                             _ ->
-                                {error, <<"账号或密码错误">>}
+                                {error, <<"账号或密码错误"/utf8>>}
                         end
                     end) of
                         {atomic, retry} when Retries > 0 ->
@@ -628,7 +628,7 @@ login_attempt(Username, Password, Retries) ->
                     end
             end;
         _ ->
-            {error, <<"账号或密码错误">>}
+            {error, <<"账号或密码错误"/utf8>>}
     end.
 
 %% 注册新用户。用户名只允许 3-20 位英文字母、数字和下划线。
@@ -640,9 +640,9 @@ register(Username, Password, Nickname)
     ValidPassword = byte_size(Password) >= 6 andalso byte_size(Password) =< 64,
     ValidNickname = byte_size(Nickname) >= 1 andalso byte_size(Nickname) =< 90,
     case {ValidUsername, ValidPassword, ValidNickname} of
-        {false, _, _} -> {error, <<"用户名需为 3-20 位字母、数字或下划线">>};
-        {_, false, _} -> {error, <<"密码长度需为 6-64 位">>};
-        {_, _, false} -> {error, <<"昵称不能为空且不能超过 30 个汉字左右">>};
+        {false, _, _} -> {error, <<"用户名需为 3-20 位字母、数字或下划线"/utf8>>};
+        {_, false, _} -> {error, <<"密码长度需为 6-64 位"/utf8>>};
+        {_, _, false} -> {error, <<"昵称不能为空且不能超过 30 个汉字左右"/utf8>>};
         {true, true, true} ->
             Hash = password_hash(Password),
             case mnesia:transaction(fun() ->
@@ -655,7 +655,7 @@ register(Username, Password, Nickname)
                                       current_public_group_sequence()}),
                         {ok, Username, Nickname};
                     _ ->
-                        {error, <<"用户名已存在">>}
+                        {error, <<"用户名已存在"/utf8>>}
                 end
             end) of
                 {atomic, Result} -> Result;
@@ -664,7 +664,7 @@ register(Username, Password, Nickname)
             end
     end;
 register(_, _, _) ->
-    {error, <<"注册参数格式错误">>}.
+    {error, <<"注册参数格式错误"/utf8>>}.
 
 authenticate(Token) when is_binary(Token), byte_size(Token) > 0 ->
     Now = erlang:system_time(millisecond),
