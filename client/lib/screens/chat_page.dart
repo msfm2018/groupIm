@@ -147,7 +147,25 @@ class _ChatPageState extends State<ChatPage> {
                   onPressed: () {
                     final name = usernameController.text.trim();
                     final password = passwordController.text;
-                    if (!RegExp(r'^[A-Za-z0-9_]{3,20}
+                    if (!RegExp(r'^[A-Za-z0-9_]{3,20}$').hasMatch(name)) {
+                      chat.status.value = '用户名必须为 3-20 位字母、数字或下划线';
+                      return;
+                    }
+                    if (password.length < 6 || password.length > 64) {
+                      chat.status.value = '密码长度必须为 6-64 位';
+                      return;
+                    }
+                    if (registerMode) {
+                      final nickname = nicknameController.text.trim();
+                      if (nickname.isEmpty) {
+                        chat.status.value = '请输入昵称';
+                        return;
+                      }
+                      chat.register(name, password, nickname);
+                    } else {
+                      chat.login(name, password);
+                    }
+                  },
                   child: Text(registerMode ? '注册并登录' : '登录'),
                 ),
               ),
@@ -157,15 +175,7 @@ class _ChatPageState extends State<ChatPage> {
               ),
               const SizedBox(height: 8),
               Obx(() => Text(chat.status.value)),
-              if (!registerMode) ...[
-                const SizedBox(height: 12),
-                const Text(
-                  '演示账号：admin / alice / bob\n密码均为：123456',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.grey),
-                ),
-              ],
-            ],
+           ],
           ),
         ),
       ),
