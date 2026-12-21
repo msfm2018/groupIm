@@ -801,17 +801,6 @@ class ChatController {
   }
 
   Future<void> disconnect() async {
-    // Revoke the server-side session before clearing local credentials.
-    final currentToken = token.value;
-    if (currentToken.isNotEmpty) {
-      try {
-        await http.post(
-          Uri.parse('$httpBase/logout'),
-          headers: {'Authorization': 'Bearer $currentToken'},
-        );
-      } catch (e) {
-        debugPrint('服务端注销失败：$e');
-  Future<void> disconnect() async {
     final currentToken = token.value;
     if (currentToken.isNotEmpty) {
       try {
@@ -838,9 +827,15 @@ class ChatController {
     privateGroups.clear();
     groupInvites.clear();
     groupMemberRows.clear();
-    messages.clear();
     selectedFriend.value = '';
+    messages.clear();
     unread.value = {};
     status.value = '已退出';
   }
 
+  Future<void> dispose() async {
+    _recordTimer?.cancel();
+    await _recorder?.dispose();
+    await disconnect();
+  }
+}
