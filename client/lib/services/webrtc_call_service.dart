@@ -58,6 +58,24 @@ class WebRtcCallService {
     _renderersInitialized = true;
   }
 
+  /// Opens the local camera without creating a peer connection or starting a call.
+  /// Used by Settings > Camera preview to verify device access independently.
+  Future<void> startPreview() async {
+    if (_closed) throw StateError('通话服务已关闭');
+    await initialize();
+    _videoEnabled = true;
+    _localStream ??= await navigator.mediaDevices.getUserMedia({
+      'audio': false,
+      'video': {
+        'facingMode': 'user',
+        'width': {'ideal': 1280},
+        'height': {'ideal': 720},
+      },
+    });
+    localRenderer.srcObject = _localStream;
+    onChanged?.call();
+  }
+
   Future<void> startOutgoing({
     required bool video,
   }) async {
