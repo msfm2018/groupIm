@@ -23,10 +23,16 @@ bounded_key_cardinality_test() ->
             Ip1 = {10, 0, 0, 1},
             Ip2 = {10, 0, 0, 2},
             Ip3 = {10, 0, 0, 3},
+            %% A burst of successful authentication checks must not consume
+            %% failure-rate budget, even when key cardinality reaches overflow.
+            ?assertEqual(ok, login_rate_limiter:allow_attempt(Ip1, <<"alice">>)),
             ?assertEqual(ok, login_rate_limiter:allow_attempt(Ip1, <<"alice">>)),
             ?assertEqual(ok, login_rate_limiter:allow_attempt(Ip2, <<"bob">>)),
+            ok = login_rate_limiter:record_failure(Ip1, <<"alice">>),
+            ok = login_rate_limiter:record_failure(Ip2, <<"bob">>),
             ?assertMatch({error, _},
                 login_rate_limiter:allow_attempt(Ip3, <<"carol">>)),
+            ok = login_rate_limiter:record_failure(Ip3, <<"carol">>),
             State = sys:get_state(Pid),
             PairAttempts = maps:get(pair_attempts, State),
             IpAttempts = maps:get(ip_attempts, State),
@@ -34,6 +40,9 @@ bounded_key_cardinality_test() ->
             ?assert(maps:size(IpAttempts) =< 2),
             ?assert(maps:is_key('$overflow_pair', PairAttempts)),
             ?assert(maps:is_key('$overflow_ip', IpAttempts)),
+
+            ?assertMatch({error, _},
+                login_rate_limiter:allow_attempt({10, 0, 0, 4}, <<"dave">>)),
 
             ?assertEqual(ok, login_rate_limiter:allow_registration(Ip1)),
             ?assertEqual(ok, login_rate_limiter:allow_registration(Ip2)),
