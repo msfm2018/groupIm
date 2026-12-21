@@ -1,7 +1,7 @@
 -module(upload_handler).
 -behaviour(cowboy_handler).
 
-%% POST /upload?token=xxx   multipart/form-data，字段名 file
+%% POST /upload   Authorization: Bearer <token>，multipart/form-data，字段名 file
 %% 成功返回 {"code":0,"url":"/files/xxxx.jpg","kind":"image"|"video","size":123}
 
 -export([init/2, upload_dir/0, ext_info/1]).
@@ -76,8 +76,7 @@ init(Req0, State) ->
     end.
 
 handle_upload(Req0, State) ->
-    Qs = cowboy_req:parse_qs(Req0),
-    Token = proplists:get_value(<<"token">>, Qs, undefined),
+    Token = bearer_token(Req0),
     case chat_db:authenticate(Token) of
         {ok, _UserId} ->
             try
@@ -157,11 +156,17 @@ random_hex() ->
     Bin = crypto:strong_rand_bytes(16),
     list_to_binary([io_lib:format("~2.16.0b", [B]) || <<B>> <= Bin]).
 
+bearer_token(Req) ->
+    case cowboy_req:header(<<"authorization">>, Req) of
+        <<"Bearer ", Token/binary>> when byte_size(Token) > 0 -> Token;
+        _ -> undefined
+    end.
+
 cors_headers() ->
     #{
         <<"access-control-allow-origin">> => <<"*">>,
         <<"access-control-allow-methods">> => <<"POST, OPTIONS">>,
-        <<"access-control-allow-headers">> => <<"*">>
+        <<"access-control-allow-headers">> => <<"authorization, content-type">>
     }.
 
 reply(Req, Status, Map, State) ->
