@@ -23,7 +23,7 @@ rebar3 shell
 - `GET /files/:name`：通过 Authorization Bearer 下载文件，并按消息引用及会话参与关系授权。
 - `/ws`：WebSocket 连接；握手 URL 不携带 Token，连接后的首帧必须为 `{"type":"auth","token":"...","device_id":"..."}`。旧客户端可省略 device_id，服务端使用 `legacy_device` 兼容标识。
 
-HTTP CORS 使用精确来源白名单。通过应用环境变量 `imdemo.cors_allowed_origins` 配置，例如 Erlang 配置项 `{cors_allowed_origins, [<<"http://192.168.1.20:3000">>]}`；默认空列表，不向任意浏览器来源开放跨域访问。来源必须包含协议、主机和端口（如有），不支持通配符或模糊匹配。无 Origin 的原生桌面/移动客户端请求不受 CORS 限制。所有 HTTP OPTIONS 预检和 WebSocket 握手均按相同白名单检查，拒绝未配置的浏览器来源。CORS/Origin 检查只控制浏览器跨域访问，不代替 Token 认证、资源授权或 CSRF 防护。
+HTTP CORS 使用精确来源白名单。通过应用环境变量 `imdemo.cors_allowed_origins` 配置，例如 Erlang 配置项 `{cors_allowed_origins, [<<"http://192.168.1.20:3000">>]}`；默认空列表，不向任意浏览器来源开放跨域访问。来源必须包含协议、主机和端口（如有），不支持通配符或模糊匹配。无 Origin 的原生桌面/移动客户端请求不受 CORS 限制。所有 HTTP 请求（包括实际业务请求和 OPTIONS 预检）以及 WebSocket 握手均按相同白名单检查，拒绝携带未配置 Origin 的请求；无 Origin 的原生客户端仍可访问，但仍必须通过各接口自身的 Token 认证和资源授权。CORS/Origin 检查只控制浏览器来源，不代替 Token 认证、资源授权或 CSRF 防护。
 
 Token 默认有效期为 7 天。服务端在每条入站业务消息和推送前重新验证 Token。私聊要求双向好友关系；私有群的发送、历史、成员管理和附件访问均在服务端校验成员身份及角色。
 
