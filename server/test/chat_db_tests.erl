@@ -16,6 +16,7 @@ chat_db_test_() ->
              ?_test(friend_request_lifecycle_case()),
              ?_test(upload_content_validation_case()),
              ?_test(private_group_authorization_case()),
+             ?_test(cursor_pagination_is_stable_case()),
              ?_test(secondary_indexes_exist_case())
          ]
      end}.
@@ -198,6 +199,47 @@ private_group_authorization_case() ->
     ?assertEqual(ok, chat_db:leave_group(<<"owner1">>, GroupId2)),
     ?assertNot(chat_db:is_group_member(<<"owner1">>, GroupId2)),
     ?assert(chat_db:is_group_member(<<"admin1">>, GroupId2)).
+
+cursor_pagination_is_stable_case() ->
+    {ok, <<"pagealice">>, _} =
+        chat_db:register(<<"pagealice">>, <<"secret123">>, <<"Page Alice">>),
+    {ok, <<"pagebob">>, _} =
+        chat_db:register(<<"pagebob">>, <<"secret123">>, <<"Page Bob">>),
+    ?assertEqual(ok, chat_db:add_friend(<<"pagealice">>, <<"pagebob">>)),
+    %% Five messages share one timestamp. The binary ID is the tie-breaker.
+    Ts = 1700000000000,
+    lists:foreach(
+        fun(N) ->
+            Id = <<0:120, N:8>>,
+            mnesia:dirty_write({messages, Id, <<"pagealice">>, <<"pagebob">>,
+                                integer_to_binary(N), Ts})
+        end, lists:seq(1, 5)),
+    {ok, First} = chat_db:history_page(
+        <<"pagealice">>, <<"pagebob">>, 2, undefined, undefined),
+    FirstRows = maps:get(messages, First),
+    ?assertEqual(2, length(FirstRows)),
+    ?assert(maps:get(has_more, First)),
+    Cursor1 = maps:get(next_cursor, First),
+    {ok, Second} = chat_db:history_page(
+        <<"pagealice">>, <<"pagebob">>, 2,
+        maps:get(timestamp, Cursor1),
+        base64:decode(maps:get(message_id, Cursor1))),
+    SecondRows = maps:get(messages, Second),
+    ?assertEqual(2, length(SecondRows)),
+    ?assert(maps:get(has_more, Second)),
+    Cursor2 = maps:get(next_cursor, Second),
+    {ok, Third} = chat_db:history_page(
+        <<"pagealice">>, <<"pagebob">>, 2,
+        maps:get(timestamp, Cursor2),
+        base64:decode(maps:get(message_id, Cursor2))),
+    ThirdRows = maps:get(messages, Third),
+    ?assertEqual(1, length(ThirdRows)),
+    ?assertNot(maps:get(has_more, Third)),
+    AllIds = [maps:get(message_id, M)
+              || M <- FirstRows ++ SecondRows ++ ThirdRows],
+    ?assertEqual(5, length(lists:usort(AllIds))),
+    ?assertEqual(5, length(AllIds)),
+    ?assertEqual(null, maps:get(next_cursor, Third)).
 
 secondary_indexes_exist_case() ->
     MessageIndexes = mnesia:table_info(messages, index),
