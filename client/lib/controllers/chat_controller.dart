@@ -273,7 +273,9 @@ class ChatController {
   /// 在聊天列表顶部加载更早的消息。
   void loadOlderHistory() {
     if (!connected.value || !historyHasMore.value ||
-        historyLoading.value || _historyCursor == null) return;
+        historyLoading.value || _historyCursor == null) {
+      return;
+    }
     historyLoading.value = true;
     _loadingOlderHistory = true;
     _requestHistory(cursor: _historyCursor);
@@ -541,7 +543,10 @@ class ChatController {
           }
 
           if (_loadingOlderHistory) {
-            messages.insertAll(0, olderMessages);
+            final existingMessages = messages.toList();
+            messages
+              ..clear()
+              ..addAll([...olderMessages, ...existingMessages]);
           } else {
             messages.addAll(olderMessages);
           }
