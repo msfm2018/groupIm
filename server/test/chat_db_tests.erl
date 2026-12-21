@@ -308,7 +308,7 @@ attachment_index_backfill_case() ->
     ok = chat_db:start(),
     ?assertEqual(
         [{message_attachments, {FileName, MessageId}, FileName, MessageId}],
-        mnesia:index_read(message_attachments, FileName, 3)),
+        mnesia:dirty_index_read(message_attachments, FileName, 3)),
     ?assert(chat_db:can_access_attachment(<<"attachalice">>, FileName)),
     ?assert(chat_db:can_access_attachment(<<"attachbob">>, FileName)),
     ?assertNot(chat_db:can_access_attachment(<<"attachcarol">>, FileName)).
