@@ -652,19 +652,17 @@ websocket_info({deliver_pending, UserId},
     case chat_db:authenticate(Token) of
         {ok, UserId} ->
             case chat_db:pending_deliveries(UserId, 500) of
-                {ok, [Message | Rest]} ->
-                    self() ! {deliver_pending_batch, Rest, UserId},
-                    Payload = #{
-                        <<"type">> => <<"chat">>,
-                        <<"room">> => <<"direct">>,
-                        <<"message_id">> => maps:get(message_id, Message),
-                        <<"from">> => maps:get(from_id, Message),
-                        <<"to">> => maps:get(to_id, Message),
-                        <<"message">> => maps:get(message, Message),
-                        <<"timestamp">> => maps:get(timestamp, Message)
-                    },
-                    {reply, {text, jsx:encode(Payload)}, State};
-                {ok, []} -> {ok, State};
+                {ok, Messages} -> pending_delivery_reply(Messages, UserId, State);
+                {error, _} -> {ok, State}
+            end;
+        _ -> {stop, State}
+    end;
+websocket_info({deliver_pending_after, UserId, AfterTs, AfterId},
+               #{authenticated := true, user_id := UserId, token := Token} = State) ->
+    case chat_db:authenticate(Token) of
+        {ok, UserId} ->
+            case chat_db:pending_deliveries(UserId, 500, AfterTs, AfterId) of
+                {ok, Messages} -> pending_delivery_reply(Messages, UserId, State);
                 {error, _} -> {ok, State}
             end;
         _ -> {stop, State}
@@ -672,21 +670,7 @@ websocket_info({deliver_pending, UserId},
 websocket_info({deliver_pending_batch, [Message | Rest], UserId},
                #{authenticated := true, user_id := UserId, token := Token} = State) ->
     case chat_db:authenticate(Token) of
-        {ok, UserId} ->
-            case Rest of
-                [] -> ok;
-                _ -> self() ! {deliver_pending_batch, Rest, UserId}
-            end,
-            Payload = #{
-                <<"type">> => <<"chat">>,
-                <<"room">> => <<"direct">>,
-                <<"message_id">> => maps:get(message_id, Message),
-                <<"from">> => maps:get(from_id, Message),
-                <<"to">> => maps:get(to_id, Message),
-                <<"message">> => maps:get(message, Message),
-                <<"timestamp">> => maps:get(timestamp, Message)
-            },
-            {reply, {text, jsx:encode(Payload)}, State};
+        {ok, UserId} -> pending_delivery_reply([Message | Rest], UserId, State);
         _ -> {stop, State}
     end;
 websocket_info({ws_send, Data}, #{authenticated := true, token := Token} = State) ->
@@ -697,6 +681,28 @@ websocket_info({ws_send, Data}, #{authenticated := true, token := Token} = State
 
 websocket_info(_Info, State) ->
     {ok, State}.
+
+pending_delivery_reply([], _UserId, State) ->
+    {ok, State};
+pending_delivery_reply([Message | Rest], UserId, State) ->
+    case Rest of
+        [] ->
+            MessageId = base64:decode(maps:get(message_id, Message)),
+            self() ! {deliver_pending_after, UserId,
+                      maps:get(timestamp, Message), MessageId};
+        _ ->
+            self() ! {deliver_pending_batch, Rest, UserId}
+    end,
+    Payload = #{
+        <<"type">> => <<"chat">>,
+        <<"room">> => <<"direct">>,
+        <<"message_id">> => maps:get(message_id, Message),
+        <<"from">> => maps:get(from_id, Message),
+        <<"to">> => maps:get(to_id, Message),
+        <<"message">> => maps:get(message, Message),
+        <<"timestamp">> => maps:get(timestamp, Message)
+    },
+    {reply, {text, jsx:encode(Payload)}, State}.
 
 %% ============================================================
 %% 连接断开
