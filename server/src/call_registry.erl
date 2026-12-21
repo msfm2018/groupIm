@@ -180,11 +180,18 @@ handle_call({hangup, UserId, SessionPid, CallId}, _From, State) ->
                         true -> maps:get(callee_pid, Call);
                         false -> maps:get(caller_pid, Call)
                     end,
-                    send_pid(PeerPid, #{
+                    HangupPayload = #{
                         <<"type">> => <<"call_hangup">>,
                         <<"call_id">> => CallId,
                         <<"from_user_id">> => UserId
-                    }),
+                    },
+                    case {CallerSession, maps:get(callee_pid, Call)} of
+                        {true, undefined} ->
+                            _ = chat_registry:send_to(maps:get(callee, Call),
+                                                       HangupPayload);
+                        _ ->
+                            send_pid(PeerPid, HangupPayload)
+                    end,
                     {reply, ok, remove_call(CallId, Call, NewState)};
                 false ->
                     {reply, {error, forbidden}, NewState}
