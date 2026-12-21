@@ -258,7 +258,7 @@ class _ChatPageState extends State<ChatPage> {
           }
         }
         if (title == id) {
-          for (final user in chat.onlineUsers) {
+          for (final user in chat.onlineUsers.value) {
             if (user['user_id'] == id) {
               title = (user['nickname'] ?? id).toString();
               break;
