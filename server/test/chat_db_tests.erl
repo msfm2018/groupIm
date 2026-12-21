@@ -13,7 +13,8 @@ chat_db_test_() ->
              ?_test(expired_token_is_removed_case()),
              ?_test(legacy_password_is_rehashed_on_login_case()),
              ?_test(friend_relationship_and_history_case()),
-             ?_test(friend_request_lifecycle_case())
+             ?_test(friend_request_lifecycle_case()),
+             ?_test(upload_content_validation_case())
          ]
      end}.
 
@@ -117,3 +118,15 @@ friend_request_lifecycle_case() ->
     ?assertEqual(ok, chat_db:request_friend(<<"requester">>, <<"recipient">>)),
     ?assertEqual(ok, chat_db:reject_friend_request(<<"recipient">>, <<"requester">>)),
     ?assertEqual([], chat_db:pending_friend_requests(<<"recipient">>)).
+
+upload_content_validation_case() ->
+    Path = filename:join(
+        "/tmp",
+        "groupim_upload_validation_" ++ integer_to_list(erlang:unique_integer([positive]))
+    ),
+    ok = file:write_file(Path, <<16#FF, 16#D8, 16#FF, 0>>),
+    ?assert(upload_handler:valid_content(Path, <<".jpg">>)),
+    ?assertNot(upload_handler:valid_content(Path, <<".png">>)),
+    ok = file:write_file(Path, <<>>),
+    ?assertNot(upload_handler:valid_content(Path, <<".txt">>)),
+    ok = file:delete(Path).
