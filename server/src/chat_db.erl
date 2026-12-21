@@ -100,8 +100,6 @@ create_tables() ->
         {user_devices, [id, user_id, device_id, created_at, last_seen]},
         {message_deliveries_v2, [id, user_id, device_id, message_id, created_at]},
         {group_message_deliveries, [id, user_id, device_id, message_id, room, conversation_id, created_at]},
-        {public_group_messages, [seq, message_id, from_id, content, timestamp]},
-        {public_group_devices, [id, user_id, device_id, acked_seq, acked_gaps]},
         {schema_migrations, [version, applied_at]}
     ],
     lists:foreach(fun create_table/1, Tables),
@@ -118,6 +116,7 @@ create_tables() ->
             backfill_message_timeline(),
             backfill_message_attachments(),
             backfill_group_delivery_timeline(),
+            ensure_public_group_cutover(),
             maybe_seed(),
             ok;
         {timeout, BadTables} ->
@@ -495,6 +494,10 @@ register(Username, Password, Nickname)
                 case mnesia:read(users, Username, write) of
                     [] ->
                         mnesia:write({users, Username, Username, Hash, Nickname}),
+                        LegacyKey = {Username, <<"legacy_device">>},
+                        mnesia:write({public_group_devices, LegacyKey, Username,
+                                      <<"legacy_device">>,
+                                      current_public_group_sequence(), []}),
                         {ok, Username, Nickname};
                     _ ->
                         {error, <<"用户名已存在">>}
@@ -1167,13 +1170,62 @@ current_public_group_sequence() ->
         [] -> 0
     end.
 
+ensure_public_group_cutover() ->
+    case mnesia:transaction(fun() ->
+        case mnesia:read(schema_migrations, public_group_cutover_seq, write) of
+            [] ->
+                mnesia:write({schema_migrations, public_group_cutover_seq,
+                              current_public_group_sequence()});
+            [_] -> ok
+        end
+    end) of
+        {atomic, ok} -> ok;
+        {aborted, Reason} -> erlang:error({public_group_cutover_failed, Reason})
+    end.
+
+public_group_cutover_sequence() ->
+    case mnesia:read(schema_migrations, public_group_cutover_seq, read) of
+        [{schema_migrations, public_group_cutover_seq, Seq}] -> Seq;
+        [] -> current_public_group_sequence()
+    end.
+
 ensure_public_group_device(UserId, DeviceId) ->
+    ensure_public_group_device(UserId, DeviceId, public_group_cutover_sequence()).
+
+ensure_public_group_device(UserId, DeviceId, InitialSeq) ->
     Key = {UserId, DeviceId},
     case mnesia:read(public_group_devices, Key, write) of
         [] ->
             mnesia:write({public_group_devices, Key, UserId, DeviceId,
-                          current_public_group_sequence(), []});
+                          InitialSeq, []});
         [_] -> ok
+    end.
+
+register_public_group_device(UserId, DeviceId, ExistingDevices, DeviceAlreadyKnown) ->
+    Key = {UserId, DeviceId},
+    case mnesia:read(public_group_devices, Key, write) of
+        [_] -> ok;
+        [] when DeviceId =/= <<"legacy_device">>, ExistingDevices =:= [] ->
+            LegacyKey = {UserId, <<"legacy_device">>},
+            case mnesia:read(public_group_devices, LegacyKey, write) of
+                [{public_group_devices, LegacyKey, UserId, <<"legacy_device">>,
+                  LegacyAcked, LegacyGaps}] ->
+                    mnesia:write({public_group_devices, Key, UserId, DeviceId,
+                                  LegacyAcked, LegacyGaps}),
+                    mnesia:delete({public_group_devices, LegacyKey});
+                [] ->
+                    ensure_public_group_device(
+                        UserId, DeviceId, public_group_cutover_sequence())
+            end;
+        [] when DeviceAlreadyKnown ->
+            ensure_public_group_device(
+                UserId, DeviceId, public_group_cutover_sequence());
+        [] when ExistingDevices =:= [] ->
+            ensure_public_group_device(
+                UserId, DeviceId, public_group_cutover_sequence());
+        [] ->
+            ensure_public_group_device(
+                UserId, DeviceId, current_public_group_sequence())
     end.
 
 acknowledge_public_group_sequence(UserId, DeviceId, Seq) ->
@@ -1405,7 +1457,10 @@ register_device(UserId, DeviceId)
     Now = erlang:system_time(millisecond),
     case mnesia:transaction(fun() ->
         Key = {UserId, DeviceId},
-        ensure_public_group_device(UserId, DeviceId),
+        ExistingDevices = mnesia:index_read(user_devices, UserId, 3),
+        DeviceAlreadyKnown = mnesia:read(user_devices, Key, write) =/= [],
+        register_public_group_device(
+            UserId, DeviceId, ExistingDevices, DeviceAlreadyKnown),
         case mnesia:read(user_devices, Key, write) of
             [{user_devices, Key, UserId, DeviceId, CreatedAt, _}] ->
                 mnesia:write({user_devices, Key, UserId, DeviceId, CreatedAt, Now});
