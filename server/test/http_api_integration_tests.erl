@@ -9,6 +9,7 @@ http_register_login_logout_test_() ->
 setup() ->
     PreviousMnesiaDir = application:get_env(mnesia, dir),
     PreviousPort = application:get_env(imdemo, http_port),
+    PreviousCorsOrigins = application:get_env(imdemo, cors_allowed_origins),
     _ = application:stop(mnesia),
     Dir = filename:join(
         "/tmp",
@@ -17,6 +18,7 @@ setup() ->
     ok = filelib:ensure_dir(filename:join(Dir, "placeholder")),
     ok = application:set_env(mnesia, dir, Dir),
     ok = application:set_env(imdemo, http_port, 0),
+    ok = application:set_env(imdemo, cors_allowed_origins, [<<"https://client.example">>]),
     ok = chat_db:start(),
     {ok, StartedApps} = application:ensure_all_started(inets),
     {ok, CowboyApps} = application:ensure_all_started(cowboy),
@@ -26,11 +28,13 @@ setup() ->
     #{dir => Dir, port => Port, supervisor => Sup,
       started_apps => StartedApps ++ CowboyApps,
       previous_mnesia_dir => PreviousMnesiaDir,
-      previous_port => PreviousPort}.
+      previous_port => PreviousPort,
+      previous_cors_origins => PreviousCorsOrigins}.
 
 cleanup(#{dir := Dir, supervisor := Sup, started_apps := StartedApps,
           previous_mnesia_dir := PreviousMnesiaDir,
-          previous_port := PreviousPort}) ->
+          previous_port := PreviousPort,
+          previous_cors_origins := PreviousCorsOrigins}) ->
     _ = catch supervisor:terminate_child(Sup, http_listener),
     _ = catch supervisor:terminate_child(Sup, pg),
     _ = catch gen_server:stop(Sup, normal, 15000),
@@ -41,12 +45,25 @@ cleanup(#{dir := Dir, supervisor := Sup, started_apps := StartedApps,
     _ = file:del_dir_r(Dir),
     restore_env(mnesia, dir, PreviousMnesiaDir),
     restore_env(imdemo, http_port, PreviousPort),
+    restore_env(imdemo, cors_allowed_origins, PreviousCorsOrigins),
     ok.
 
 restore_env(App, Key, {ok, Value}) -> application:set_env(App, Key, Value);
 restore_env(App, Key, undefined) -> application:unset_env(App, Key).
 
 http_register_login_logout(#{port := Port}) ->
+    {ok, {{_, 204, _}, AllowedHeaders, _}} =
+        httpc:request(options,
+            {url(Port, "/register"), [{"origin", "https://client.example"}]},
+            [{timeout, 5000}], [{body_format, binary}]),
+    ?assertEqual("https://client.example",
+        proplists:get_value("access-control-allow-origin", AllowedHeaders)),
+    {ok, {{_, 403, _}, DeniedHeaders, _}} =
+        httpc:request(options,
+            {url(Port, "/register"), [{"origin", "https://attacker.example"}]},
+            [{timeout, 5000}], [{body_format, binary}]),
+    ?assertEqual(undefined,
+        proplists:get_value("access-control-allow-origin", DeniedHeaders)),
     Suffix = integer_to_binary(erlang:unique_integer([positive])),
     Username = <<"httpuser", Suffix/binary>>,
     Password = <<"integration-secret-123">>,
