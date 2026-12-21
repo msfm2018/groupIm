@@ -316,6 +316,25 @@ http_register_login_logout(#{port := Port, upload_dir := UploadDir}) ->
             {url(Port, "/login"), [], "application/json", OtherLoginBody},
             [{timeout, 5000}], [{body_format, binary}]),
 
+    %% The oversized registration request and the two successful account
+    %% creations above count toward the per-source registration window.
+    InvalidRegisterBody = <<"not-json">>,
+    lists:foreach(
+        fun(_) ->
+            {ok, {{_, 400, _}, _, _}} =
+                httpc:request(post,
+                    {url(Port, "/register"), [], "application/json",
+                     InvalidRegisterBody},
+                    [{timeout, 5000}], [{body_format, binary}])
+        end,
+        lists:seq(1, 2)),
+    {ok, {{_, 429, _}, RegistrationRateHeaders, _}} =
+        httpc:request(post,
+            {url(Port, "/register"), [], "application/json", InvalidRegisterBody},
+            [{timeout, 5000}], [{body_format, binary}]),
+    ?assertNotEqual(undefined,
+        proplists:get_value("retry-after", RegistrationRateHeaders)),
+
     %% Exhaust the source-IP/account upload bucket and verify the HTTP handler
     %% rejects the next upload before creating another file.
     lists:foreach(
