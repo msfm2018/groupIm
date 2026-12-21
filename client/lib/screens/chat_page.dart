@@ -82,6 +82,34 @@ class _ChatPageState extends State<ChatPage> {
                 );
               }),
               actions: [
+                Obx(() {
+                  final id = chat.selectedFriend.value;
+                  var canCall = false;
+                  for (var i = 0; i < chat.friends.length; i++) {
+                    final friend = chat.friends[i];
+                    if (friend['user_id'] == id &&
+                        friend['online'] == true) {
+                      canCall = true;
+                      break;
+                    }
+                  }
+                  if (!canCall) return const SizedBox.shrink();
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: '语音通话',
+                        onPressed: () => chat.startCall(id),
+                        icon: const Icon(Icons.call_rounded),
+                      ),
+                      IconButton(
+                        tooltip: '视频通话',
+                        onPressed: () => chat.startCall(id, video: true),
+                        icon: const Icon(Icons.videocam_rounded),
+                      ),
+                    ],
+                  );
+                }),
                 IconButton(
                   tooltip: '退出登录',
                   onPressed: chat.disconnect,
