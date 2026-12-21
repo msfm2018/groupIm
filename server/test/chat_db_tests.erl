@@ -17,6 +17,7 @@ chat_db_test_() ->
              ?_test(upload_content_validation_case()),
              ?_test(private_group_authorization_case()),
              ?_test(cursor_pagination_is_stable_case()),
+             ?_test(history_page_performance_smoke_case()),
              ?_test(secondary_indexes_exist_case())
          ]
      end}.
@@ -240,6 +241,32 @@ cursor_pagination_is_stable_case() ->
     ?assertEqual(5, length(lists:usort(AllIds))),
     ?assertEqual(5, length(AllIds)),
     ?assertEqual(null, maps:get(next_cursor, Third)).
+
+history_page_performance_smoke_case() ->
+    {ok, <<"benchuser">>, _} =
+        chat_db:register(<<"benchuser">>, <<"secret123">>, <<"Bench User">>),
+    {ok, <<"benchpeer">>, _} =
+        chat_db:register(<<"benchpeer">>, <<"secret123">>, <<"Bench Peer">>),
+    ?assertEqual(ok, chat_db:add_friend(<<"benchuser">>, <<"benchpeer">>)),
+    %% Isolated EUnit Mnesia schema only: never run this against production data.
+    Count = 10000,
+    lists:foreach(
+        fun(N) ->
+            Id = <<N:128/unsigned-big>>,
+            mnesia:dirty_write({
+                messages, Id, <<"benchuser">>, <<"benchpeer">>,
+                <<"benchmark-message">>, 1800000000000 + N
+            })
+        end, lists:seq(1, Count)),
+    {Micros, {ok, Page}} = timer:tc(fun() ->
+        chat_db:history_page(
+            <<"benchuser">>, <<"benchpeer">>, 100, undefined, undefined)
+    end),
+    ?assertEqual(100, length(maps:get(messages, Page))),
+    ?assert(maps:get(has_more, Page)),
+    io:format(
+        "[BENCH] history_page rows=~p page_size=100 elapsed_ms=~.3f~n",
+        [Count, Micros / 1000]).
 
 secondary_indexes_exist_case() ->
     MessageIndexes = mnesia:table_info(messages, index),
