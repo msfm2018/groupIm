@@ -44,7 +44,7 @@ register_login_and_revoke_test() ->
 expired_token_is_removed_test() ->
     Token = <<"expired-token">>,
     CreatedAt = erlang:system_time(millisecond) - 604800001,
-    mnesia:dirty_write({tokens, Token, <<"admin">>, CreatedAt}),
+    mnesia:dirty_write({tokens, Token, <<"expired-user">>, CreatedAt}),
     ?assertEqual({error, expired_token}, chat_db:authenticate(Token)),
     ?assertEqual([], mnesia:dirty_read(tokens, Token)).
 
