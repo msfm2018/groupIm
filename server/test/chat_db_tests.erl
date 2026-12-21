@@ -241,8 +241,10 @@ upload_content_validation_case() ->
 
 upload_quota_reservation_and_cleanup_case() ->
     PreviousQuota = application:get_env(imdemo, upload_user_quota_bytes),
+    PreviousGlobalQuota = application:get_env(imdemo, global_upload_quota_bytes),
     PreviousConcurrent = application:get_env(imdemo, upload_user_max_concurrent),
     ok = application:set_env(imdemo, upload_user_quota_bytes, 100),
+    ok = application:set_env(imdemo, global_upload_quota_bytes, 120),
     ok = application:set_env(imdemo, upload_user_max_concurrent, 2),
     try
         {ok, <<"quotaowner">>, _} =
@@ -286,6 +288,9 @@ upload_quota_reservation_and_cleanup_case() ->
         ?assertEqual(
             [{upload_usage, <<"quotaowner">>, 60, 0, 0}],
             mnesia:dirty_read(upload_usage, <<"quotaowner">>)),
+        ?assertEqual(
+            [{upload_usage, global, 60, 0, 0}],
+            mnesia:dirty_read(upload_usage, global)),
         ?assertEqual(ok, chat_db:begin_upload(<<"quotaowner">>, File4)),
         ?assertEqual(ok, chat_db:reserve_upload_bytes(<<"quotaowner">>, File4, 40)),
         ?assertEqual({error, quota_exceeded},
@@ -326,9 +331,18 @@ upload_quota_reservation_and_cleanup_case() ->
             quota_exceeded || {error, quota_exceeded} <- Results
         ])),
         ?assertEqual(ok, chat_db:release_upload(<<"quotaowner">>, File6)),
-        ?assertEqual(ok, chat_db:release_upload(<<"quotaowner">>, File7))
+        ?assertEqual(ok, chat_db:release_upload(<<"quotaowner">>, File7)),
+        {ok, <<"globalpeer">>, _} =
+            chat_db:register(<<"globalpeer">>, <<"secret123">>, <<"Global Peer">>),
+        GlobalFile = <<"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg">>,
+        ?assertEqual(ok, chat_db:begin_upload(<<"globalpeer">>, GlobalFile)),
+        ?assertEqual(ok, chat_db:reserve_upload_bytes(<<"globalpeer">>, GlobalFile, 60)),
+        ?assertEqual({error, global_quota_exceeded},
+                     chat_db:reserve_upload_bytes(<<"globalpeer">>, GlobalFile, 1)),
+        ?assertEqual(ok, chat_db:release_upload(<<"globalpeer">>, GlobalFile))
     after
         restore_test_env(upload_user_quota_bytes, PreviousQuota),
+        restore_test_env(global_upload_quota_bytes, PreviousGlobalQuota),
         restore_test_env(upload_user_max_concurrent, PreviousConcurrent)
     end.
 
