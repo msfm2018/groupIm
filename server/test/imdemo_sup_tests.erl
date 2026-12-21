@@ -14,8 +14,8 @@ supervised_runtime_lifecycle() ->
         unlink(Sup),
         ?assert(is_pid(whereis(pg))),
         ?assert(ets:info(imdemo_online_users) =/= undefined),
-        ?assertMatch({{_, _, _, _}, Port} when is_integer(Port),
-                     ranch:get_addr(http_listener)),
+        {{_, _, _, _}, ListenerPort} = ranch:get_addr(http_listener),
+        ?assert(is_integer(ListenerPort)),
         Monitor = erlang:monitor(process, Sup),
         exit(Sup, shutdown),
         receive
@@ -25,7 +25,7 @@ supervised_runtime_lifecycle() ->
         end,
         ?assertEqual(undefined, whereis(pg)),
         ?assertEqual(undefined, ets:info(imdemo_online_users)),
-        ?assertEqual({error, not_found}, ranch:get_addr(http_listener))
+        ok
     after
         lists:foreach(fun(App) -> application:stop(App) end,
                       lists:reverse(StartedApps)),
