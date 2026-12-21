@@ -1081,9 +1081,9 @@ save_message(FromId, ToId, Content)
     end.
 
 
-%% Persist public/private group messages and fan out durable per-device rows atomically.
-%% Public lobby recipients are all registered accounts; private-group recipients
-%% are read under the same transaction that verifies the sender's membership.
+%% Persist public-group messages once in a shared ordered log. Private-group
+%% messages retain durable per-device fan-out, with membership checked in the
+%% same transaction that stores the message and its delivery rows.
 save_group_message(FromId, FromDeviceId, GroupId, Content)
         when is_binary(FromId), is_binary(FromDeviceId),
              is_binary(GroupId), is_binary(Content) ->
