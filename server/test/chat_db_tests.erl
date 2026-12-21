@@ -133,7 +133,14 @@ durable_direct_delivery_ack_case() ->
     ?assertEqual({ok, []}, chat_db:pending_deliveries(<<"deliverbob">>, 20)),
     %% ACK is idempotent and a removed friendship blocks future durable sends.
     ?assertEqual(ok, chat_db:ack_delivery(<<"deliverbob">>, MessageId)),
+    DirectFile = <<"dddddddddddddddddddddddddddddddd.jpg">>,
+    {ok, _} = chat_db:save_message(
+        <<"deliveralice">>, <<"deliverbob">>,
+        <<"[img]/files/", DirectFile/binary>>
+    ),
+    ?assert(chat_db:can_access_attachment(<<"deliverbob">>, DirectFile)),
     ?assertEqual(ok, chat_db:remove_friend(<<"deliveralice">>, <<"deliverbob">>)),
+    ?assertNot(chat_db:can_access_attachment(<<"deliverbob">>, DirectFile)),
     ?assertMatch({error, _}, chat_db:save_direct_message(
         <<"deliveralice">>, <<"deliverbob">>, <<"must not queue">>)).
 
@@ -279,6 +286,8 @@ private_group_authorization_case() ->
                  chat_db:leave_group(<<"owner1">>, GroupId)),
     ?assertEqual(ok, chat_db:remove_group_member(<<"admin1">>, GroupId, <<"member1">>)),
     ?assertNot(chat_db:is_group_member(<<"member1">>, GroupId)),
+    ?assertNot(chat_db:can_access_attachment(
+        <<"member1">>, <<"cccccccccccccccccccccccccccccccc.jpg">>)),
     ?assertEqual({error, permission_denied},
                  chat_db:group_history(<<"member1">>, GroupId, 20)),
     ?assertEqual(ok, chat_db:remove_group_member(<<"owner1">>, GroupId, <<"admin1">>)),
