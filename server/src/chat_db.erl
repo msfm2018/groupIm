@@ -1252,7 +1252,7 @@ acknowledge_public_group_sequence(UserId, DeviceId, Seq) ->
     case Seq =< Acked of
         true -> ok;
         false when Seq =:= Acked + 1 ->
-            NewAcked = advance_public_ack(UserId, DeviceId, Acked),
+            NewAcked = advance_public_ack(UserId, DeviceId, Seq),
             mnesia:write({public_group_devices, Key, UserId, DeviceId, NewAcked});
         false ->
             GapKey = {UserId, DeviceId, Seq},
