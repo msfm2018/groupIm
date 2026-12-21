@@ -296,7 +296,7 @@ attachment_index_backfill_case() ->
         chat_db:register(<<"attachcarol">>, <<"secret123">>, <<"Attach Carol">>),
     ?assertEqual(ok, chat_db:add_friend(<<"attachalice">>, <<"attachbob">>)),
     FileName = <<"dddddddddddddddddddddddddddddddd.jpg">>,
-    MessageId = <<4:128>>,
+    MessageId = <<999:128>>,
     Timestamp = 1700000002000,
     mnesia:dirty_write({
         messages, MessageId, <<"attachalice">>, <<"attachbob">>,
