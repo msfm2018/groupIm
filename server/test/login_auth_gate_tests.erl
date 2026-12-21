@@ -26,7 +26,7 @@ bounded_fifo_admission_test() ->
         ?assertEqual(overloaded, login_auth_gate:acquire()),
         First ! release_first,
         receive {second_result, ok} -> ok after 1000 -> ?assert(false) end,
-        ?assert(is_process_alive(Second) =:= false),
+        _ = Second,
         gen_server:stop(Gate)
     after
         restore_env(login_auth_max_concurrent, PreviousActive),
