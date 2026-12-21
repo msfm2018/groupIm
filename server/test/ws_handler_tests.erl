@@ -9,7 +9,8 @@ private_group_protocol_authorization_test_() ->
      fun(_Dir) ->
          [
              ?_test(non_member_cannot_send_or_read_private_group_case()),
-             ?_test(direct_message_reconnect_delivery_and_ack_case())
+             ?_test(direct_message_reconnect_delivery_and_ack_case()),
+             ?_test(private_group_reconnect_delivery_and_ack_case())
          ]
      end}.
 
@@ -74,6 +75,47 @@ direct_message_reconnect_delivery_and_ack_case() ->
     ?assertEqual(<<"message_acked">>,
                  maps:get(<<"type">>, jsx:decode(AckReply, [return_maps]))),
     ?assertEqual({ok, []}, chat_db:pending_deliveries(<<"receiverws">>, 20)).
+
+private_group_reconnect_delivery_and_ack_case() ->
+    {ok, <<"groupownerws">>, _} =
+        chat_db:register(<<"groupownerws">>, <<"secret123">>, <<"Owner">>),
+    {ok, <<"groupmemberws">>, _} =
+        chat_db:register(<<"groupmemberws">>, <<"secret123">>, <<"Member">>),
+    {ok, <<"groupownerws">>, _, _OwnerToken} =
+        chat_db:login(<<"groupownerws">>, <<"secret123">>),
+    {ok, <<"groupmemberws">>, _, MemberToken} =
+        chat_db:login(<<"groupmemberws">>, <<"secret123">>),
+    OwnerDevice = <<"owner-ws-device-123">>,
+    MemberDevice = <<"member-ws-device-123">>,
+    ?assertEqual(ok, chat_db:register_device(<<"groupownerws">>, OwnerDevice)),
+    ?assertEqual(ok, chat_db:register_device(<<"groupmemberws">>, MemberDevice)),
+    {ok, GroupId} = chat_db:create_group(<<"groupownerws">>, <<"Reconnect Room">>),
+    ?assertEqual(ok, chat_db:invite_group_member(
+        <<"groupownerws">>, GroupId, <<"groupmemberws">>)),
+    ?assertEqual(ok, chat_db:accept_group_invite(<<"groupmemberws">>, GroupId)),
+    {ok, _Timestamp, MessageId} = chat_db:save_group_message(
+        <<"groupownerws">>, OwnerDevice, GroupId, <<"group queued message">>),
+    MemberState = #{
+        authenticated => true, token => MemberToken,
+        user_id => <<"groupmemberws">>, device_id => MemberDevice,
+        nickname => <<"Member">>
+    },
+    {reply, {text, DeliveryReply}, _} = ws_handler:websocket_info(
+        {deliver_group_pending, <<"groupmemberws">>, MemberDevice}, MemberState),
+    Delivery = jsx:decode(DeliveryReply, [return_maps]),
+    ?assertEqual(<<"chat">>, maps:get(<<"type">>, Delivery)),
+    ?assertEqual(<<"private_group">>, maps:get(<<"room">>, Delivery)),
+    ?assertEqual(GroupId, maps:get(<<"group_id">>, Delivery)),
+    ?assertEqual(MessageId, maps:get(<<"message_id">>, Delivery)),
+    Ack = #{<<"type">> => <<"message_ack">>,
+            <<"room">> => <<"private_group">>,
+            <<"message_id">> => MessageId},
+    {reply, {text, AckReply}, _} = ws_handler:websocket_handle(
+        {text, jsx:encode(Ack)}, MemberState),
+    ?assertEqual(<<"message_acked">>,
+                 maps:get(<<"type">>, jsx:decode(AckReply, [return_maps]))),
+    ?assertEqual({ok, []}, chat_db:pending_group_deliveries(
+        <<"groupmemberws">>, MemberDevice, 20, undefined, undefined)).
 
 non_member_cannot_send_or_read_private_group_case() ->
     {ok, <<"ownerws">>, _} =
