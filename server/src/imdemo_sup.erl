@@ -7,8 +7,27 @@ start_link() ->
     supervisor:start_link({local, ?MODULE}, ?MODULE, []).
 
 init([]) ->
-    %% chat_registry 使用 OTP pg + ETS，无需独立进程
-    Children = [],
+    %% The supervisor owns the online-user ETS table. It remains alive for the
+    %% application lifetime and recreates the table if the supervisor restarts.
+    chat_registry:ensure_started(),
+    Children = [
+        #{
+            id => pg,
+            start => {pg, start_link, []},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [pg]
+        },
+        #{
+            id => http_listener,
+            start => {imdemo_listener, start_link, []},
+            restart => permanent,
+            shutdown => 5000,
+            type => worker,
+            modules => [imdemo_listener]
+        }
+    ],
     {ok, {
         #{strategy => one_for_one, intensity => 5, period => 10},
         Children
