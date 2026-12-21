@@ -769,11 +769,7 @@ group_history(UserId, GroupId, Limit)
         case mnesia:read(group_members, {GroupId, UserId}, read) of
             [] -> {error, permission_denied};
             [_] ->
-                Rows = mnesia:foldl(
-                    fun({messages, _Id, _From, ToId, _Content, _Ts} = Row, Acc)
-                            when ToId =:= GroupId -> [Row | Acc];
-                       (_, Acc) -> Acc
-                    end, [], messages),
+                Rows = mnesia:index_read(messages, GroupId, 4),
                 Sorted = lists:sort(
                     fun({messages, _, _, _, _, A}, {messages, _, _, _, _, B}) ->
                         A =< B
@@ -821,61 +817,36 @@ save_message(FromId, ToId, Content)
 
 history(UserId, FriendId, Limit)
         when is_integer(Limit), Limit > 0 ->
-
     case mnesia:transaction(fun() ->
-        Rows = mnesia:foldl(
-            fun
-                %% 群聊：查询所有发送到公共聊天室的消息
-                ({messages, _Id, _FromId, <<"__group__">>, _Content, _Ts} = Row, Acc)
-                        when FriendId =:= <<"__group__">> ->
-                    [Row | Acc];
-
-                %% 单聊：查询双方互相发送的消息
-                ({messages, _Id, FromId, ToId, _Content, _Ts} = Row, Acc)
-                        when FriendId =/= <<"__group__">>,
-                             ((FromId =:= UserId andalso ToId =:= FriendId)
-                              orelse
-                              (FromId =:= FriendId andalso ToId =:= UserId)) ->
-                    [Row | Acc];
-
-                (_, Acc) ->
-                    Acc
-            end,
-            [],
-            messages
-        ),
-
+        Rows = case FriendId of
+            <<"__group__">> ->
+                mnesia:index_read(messages, <<"__group__">>, 4);
+            _ ->
+                Sent = [
+                    Row || {messages, _Id, _From, ToId, _Content, _Ts} = Row
+                               <- mnesia:index_read(messages, UserId, 3),
+                           ToId =:= FriendId
+                ],
+                Received = [
+                    Row || {messages, _Id, FromId, _To, _Content, _Ts} = Row
+                               <- mnesia:index_read(messages, UserId, 4),
+                           FromId =:= FriendId
+                ],
+                lists:usort(Sent ++ Received)
+        end,
         Sorted = lists:sort(
-            fun(
-                {messages, _, _, _, _, A},
-                {messages, _, _, _, _, B}
-            ) ->
+            fun({messages, _, _, _, _, A}, {messages, _, _, _, _, B}) ->
                 A =< B
-            end,
-            Rows
-        ),
-
-        LastRows = lists:sublist(
-            lists:reverse(Sorted),
-            Limit
-        ),
-
+            end, Rows),
+        LastRows = lists:sublist(lists:reverse(Sorted), Limit),
         [
-            #{
-                from_id => From,
-                to_id => To,
-                message => Content,
-                timestamp => Ts
-            }
-            ||
-            {messages, _Id, From, To, Content, Ts}
-            <- lists:reverse(LastRows)
+            #{from_id => From, to_id => To, message => Content,
+              timestamp => Ts}
+            || {messages, _Id, From, To, Content, Ts}
+               <- lists:reverse(LastRows)
         ]
-
     end) of
-        {atomic, Result} ->
-            Result;
-
+        {atomic, Result} -> Result;
         {aborted, Reason} ->
             io:format("[DB] history error: ~p~n", [Reason]),
             []
