@@ -331,12 +331,16 @@ request_friend(FromId, ToId)
                 case mnesia:read(friends, {FromId, ToId}, read) of
                     [_ | _] -> {error, already_friends};
                     [] ->
-                        case mnesia:read(friend_requests, {FromId, ToId}, write) of
-                            [_ | _] -> {error, request_exists};
+                        case mnesia:read(friend_requests, {ToId, FromId}, write) of
+                            [_ | _] -> {error, incoming_request_exists};
                             [] ->
-                                mnesia:write({friend_requests, {FromId, ToId},
-                                              FromId, ToId, Now}),
-                                ok
+                                case mnesia:read(friend_requests, {FromId, ToId}, write) of
+                                    [_ | _] -> {error, request_exists};
+                                    [] ->
+                                        mnesia:write({friend_requests, {FromId, ToId},
+                                                      FromId, ToId, Now}),
+                                        ok
+                                end
                         end
                 end
         end
