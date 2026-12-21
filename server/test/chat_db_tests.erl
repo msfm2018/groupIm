@@ -14,7 +14,8 @@ chat_db_test_() ->
              ?_test(legacy_password_is_rehashed_on_login_case()),
              ?_test(friend_relationship_and_history_case()),
              ?_test(friend_request_lifecycle_case()),
-             ?_test(upload_content_validation_case())
+             ?_test(upload_content_validation_case()),
+             ?_test(private_group_authorization_case())
          ]
      end}.
 
@@ -130,3 +131,57 @@ upload_content_validation_case() ->
     ok = file:write_file(Path, <<>>),
     ?assertNot(upload_handler:valid_content(Path, <<".txt">>)),
     ok = file:delete(Path).
+
+private_group_authorization_case() ->
+    {ok, <<"owner1">>, _} =
+        chat_db:register(<<"owner1">>, <<"secret123">>, <<"Owner">>),
+    {ok, <<"admin1">>, _} =
+        chat_db:register(<<"admin1">>, <<"secret123">>, <<"Admin">>),
+    {ok, <<"member1">>, _} =
+        chat_db:register(<<"member1">>, <<"secret123">>, <<"Member">>),
+    {ok, <<"outsider1">>, _} =
+        chat_db:register(<<"outsider1">>, <<"secret123">>, <<"Outsider">>),
+    {ok, GroupId} = chat_db:create_group(<<"owner1">>, <<"Project Room">>),
+    ?assertMatch(<<"grp_", _/binary>>, GroupId),
+    ?assert(chat_db:is_group_member(<<"owner1">>, GroupId)),
+    ?assertNot(chat_db:is_group_member(<<"outsider1">>, GroupId)),
+    ?assertEqual(ok, chat_db:invite_group_member(<<"owner1">>, GroupId, <<"admin1">>)),
+    ?assertEqual(ok, chat_db:invite_group_member(<<"owner1">>, GroupId, <<"member1">>)),
+    ?assertEqual({error, permission_denied},
+                 chat_db:invite_group_member(<<"member1">>, GroupId, <<"outsider1">>)),
+    ?assertEqual(2, length(chat_db:pending_group_invites(<<"owner1">>)) +
+                   length(chat_db:pending_group_invites(<<"admin1">>)) +
+                   length(chat_db:pending_group_invites(<<"member1">>)) +
+                   length(chat_db:pending_group_invites(<<"outsider1">>))),
+    ?assertEqual(ok, chat_db:accept_group_invite(<<"admin1">>, GroupId)),
+    ?assertEqual(ok, chat_db:accept_group_invite(<<"member1">>, GroupId)),
+    ?assertEqual(ok, chat_db:set_group_role(<<"owner1">>, GroupId, <<"admin1">>, admin)),
+    ?assertEqual(ok, chat_db:invite_group_member(<<"admin1">>, GroupId, <<"outsider1">>)),
+    ?assertEqual(ok, chat_db:accept_group_invite(<<"outsider1">>, GroupId)),
+    ?assertEqual({error, permission_denied},
+                 chat_db:set_group_role(<<"admin1">>, GroupId, <<"member1">>, admin)),
+    ?assertEqual({error, permission_denied},
+                 chat_db:group_members(GroupId, <<"outsider1">>)),
+    {ok, Members} = chat_db:group_members(GroupId, <<"member1">>),
+    ?assertEqual(4, length(Members)),
+    {ok, _} = chat_db:save_message(
+        <<"owner1">>, GroupId,
+        <<"[img]/files/cccccccccccccccccccccccccccccccc.jpg">>
+    ),
+    ?assertMatch({ok, [_]}, chat_db:group_history(<<"member1">>, GroupId, 20)),
+    ?assertEqual({error, permission_denied},
+                 chat_db:group_history(<<"outsider2">>, GroupId, 20)),
+    ?assert(chat_db:can_access_attachment(
+        <<"member1">>, <<"cccccccccccccccccccccccccccccccc.jpg">>)),
+    ?assertNot(chat_db:can_access_attachment(
+        <<"outsider2">>, <<"cccccccccccccccccccccccccccccccc.jpg">>)),
+    ?assertEqual({error, owner_must_transfer_ownership},
+                 chat_db:leave_group(<<"owner1">>, GroupId)),
+    ?assertEqual(ok, chat_db:remove_group_member(<<"admin1">>, GroupId, <<"member1">>)),
+    ?assertNot(chat_db:is_group_member(<<"member1">>, GroupId)),
+    ?assertEqual({error, permission_denied},
+                 chat_db:group_history(<<"member1">>, GroupId, 20)),
+    ?assertEqual(ok, chat_db:remove_group_member(<<"owner1">>, GroupId, <<"admin1">>)),
+    ?assertEqual(ok, chat_db:remove_group_member(<<"owner1">>, GroupId, <<"outsider1">>)),
+    ?assertEqual(ok, chat_db:leave_group(<<"owner1">>, GroupId)),
+    ?assertEqual([], chat_db:list_groups(<<"owner1">>)).
