@@ -34,6 +34,7 @@
     save_message/3,
     save_direct_message/3,
     pending_deliveries/2,
+    pending_deliveries/4,
     ack_delivery/2,
     history/3,
     history_page/5
@@ -994,13 +995,30 @@ save_direct_message(_, _, _) ->
     {error, invalid_arguments}.
 
 %% Return oldest unacknowledged direct messages for a reconnecting recipient.
-pending_deliveries(UserId, Limit)
-        when is_binary(UserId), is_integer(Limit), Limit > 0, Limit =< 500 ->
+pending_deliveries(UserId, Limit) ->
+    pending_deliveries(UserId, Limit, undefined, undefined).
+
+pending_deliveries(UserId, Limit, AfterTs, AfterId)
+        when is_binary(UserId), is_integer(Limit), Limit > 0, Limit =< 500,
+             ((AfterTs =:= undefined andalso AfterId =:= undefined) orelse
+              (is_integer(AfterTs) andalso is_binary(AfterId) andalso
+               byte_size(AfterId) =:= 16)) ->
     case mnesia:transaction(fun() ->
         Rows = mnesia:index_read(message_deliveries, UserId, 3),
-        Ordered = lists:sublist(
-            lists:sort(fun(A, B) -> element(5, A) =< element(5, B) end, Rows),
-            Limit),
+        Ordered = lists:sort(
+            fun(A, B) ->
+                {element(5, A), element(4, A)} =<
+                {element(5, B), element(4, B)}
+            end, Rows),
+        Eligible = case {AfterTs, AfterId} of
+            {undefined, undefined} -> Ordered;
+            {Ts, Id} ->
+                [Row || Row = {message_deliveries, _Key, _User, MessageId, Created}
+                            <- Ordered,
+                        Created > Ts orelse
+                        (Created =:= Ts andalso MessageId > Id)]
+        end,
+        Selected = lists:sublist(Eligible, Limit),
         [
             begin
                 [{messages, MessageId, FromId, ToId, Content, Timestamp}] =
@@ -1008,13 +1026,14 @@ pending_deliveries(UserId, Limit)
                 #{message_id => base64:encode(MessageId), from_id => FromId,
                   to_id => ToId, message => Content, timestamp => Timestamp}
             end
-            || {message_deliveries, {_Recipient, MessageId}, _User, MessageId, _Created} <- Ordered
+            || {message_deliveries, {_Recipient, MessageId}, _User, MessageId, _Created}
+                   <- Selected
         ]
     end) of
         {atomic, Messages} -> {ok, Messages};
         {aborted, Reason} -> {error, Reason}
     end;
-pending_deliveries(_, _) ->
+pending_deliveries(_, _, _, _) ->
     {error, invalid_arguments}.
 
 %% An ACK can only remove a delivery row belonging to the authenticated user.
