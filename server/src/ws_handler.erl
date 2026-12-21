@@ -159,6 +159,64 @@ handle_msg(
     end;
 
 %% ============================================================
+%% 好友申请 / 接受 / 拒绝
+%% ============================================================
+
+handle_msg(
+    #{<<"type">> := <<"friend_request">>, <<"friend_id">> := FriendId},
+    State
+) when is_binary(FriendId), byte_size(FriendId) > 0 ->
+    MyId = maps:get(user_id, State),
+    case chat_db:request_friend(MyId, FriendId) of
+        ok -> send_json(#{<<"type">> => <<"friend_request_sent">>,
+                          <<"friend_id">> => FriendId}, State);
+        {error, already_friends} -> send_error(<<"你们已经是好友">>, State);
+        {error, request_exists} -> send_error(<<"好友申请已发送">>, State);
+        {error, friend_not_found} -> send_error(<<"用户不存在">>, State);
+        {error, _} -> send_error(<<"好友申请发送失败">>, State)
+    end;
+
+handle_msg(
+    #{<<"type">> := <<"friend_requests">>},
+    State
+) ->
+    Requests = [
+        #{<<"user_id">> => maps:get(user_id, R),
+          <<"nickname">> => maps:get(nickname, R),
+          <<"created_at">> => maps:get(created_at, R)}
+        || R <- chat_db:pending_friend_requests(maps:get(user_id, State))
+    ],
+    send_json(#{<<"type">> => <<"friend_requests">>,
+                <<"requests">> => Requests}, State);
+
+handle_msg(
+    #{<<"type">> := <<"friend_accept">>, <<"friend_id">> := FromId},
+    State
+) when is_binary(FromId), byte_size(FromId) > 0 ->
+    MyId = maps:get(user_id, State),
+    case chat_db:accept_friend_request(MyId, FromId) of
+        ok ->
+            _ = chat_registry:send_to(FromId, #{
+                <<"type">> => <<"friend_added">>,
+                <<"user_id">> => MyId
+            }),
+            send_json(#{<<"type">> => <<"friend_added">>,
+                        <<"user_id">> => FromId}, State);
+        _ -> send_error(<<"好友申请不存在或已处理">>, State)
+    end;
+
+handle_msg(
+    #{<<"type">> := <<"friend_reject">>, <<"friend_id">> := FromId},
+    State
+) when is_binary(FromId), byte_size(FromId) > 0 ->
+    MyId = maps:get(user_id, State),
+    case chat_db:reject_friend_request(MyId, FromId) of
+        ok -> send_json(#{<<"type">> => <<"friend_rejected">>,
+                          <<"user_id">> => FromId}, State);
+        _ -> send_error(<<"好友申请不存在或已处理">>, State)
+    end;
+
+%% ============================================================
 %% 获取在线用户列表（所有已登录用户，可直接私聊）
 %% ============================================================
 
