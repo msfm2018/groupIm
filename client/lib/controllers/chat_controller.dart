@@ -19,19 +19,19 @@ import '../services/webrtc_call_service.dart';
 
 class ChatController {
   final AuthService _authService = AuthService();
-  final username = ''.obs;
-  final nickname = ''.obs;
-  final token = ''.obs;
+  final username = ''.rx;
+  final nickname = ''.rx;
+  final token = ''.rx;
 
-  final status = '未登录'.obs;
-  final connected = false.obs;
-  final loggedIn = false.obs;
-  final uploading = false.obs;
+  final status = '未登录'.rx;
+  final connected = false.rx;
+  final loggedIn = false.rx;
+  final uploading = false.rx;
 
   // 语音录制状态
-  final recording = false.obs;
-  final cancelling = false.obs; // 手指上滑到取消区
-  final recordSeconds = 0.obs;
+  final recording = false.rx;
+  final cancelling = false.rx; // 手指上滑到取消区
+  final recordSeconds = 0.rx;
   AudioRecorder? _recorder;
   Timer? _recordTimer;
   DateTime? _recordStart;
@@ -39,25 +39,27 @@ class ChatController {
   bool _stopRequested = false;
 
   // 好友通讯录（包含离线好友）；在线用户仅作为状态缓存，不直接展示为联系人。
-  final friends = <Map<String, dynamic>>[].obsList;
-  final onlineUsers = <Map<String, dynamic>>[].obsList;
-  final pendingRequests = <Map<String, dynamic>>[].obsList;
-  final privateGroups = <Map<String, dynamic>>[].obsList;
-  final groupInvites = <Map<String, dynamic>>[].obsList;
-  final groupMemberRows = <Map<String, dynamic>>[].obsList;
-  final groupMembersGroupId = ''.obs;
-  final messages = <ChatMessage>[].obsList;
-  final historyHasMore = false.obs;
-  final historyLoading = false.obs;
+  final friends = <Map<String, dynamic>>[].rxList;
+  final onlineUsers = <Map<String, dynamic>>[].rxList;
+  final pendingRequests = <Map<String, dynamic>>[].rxList;
+  final privateGroups = <Map<String, dynamic>>[].rxList;
+  final groupInvites = <Map<String, dynamic>>[].rxList;
+  final groupMemberRows = <Map<String, dynamic>>[].rxList;
+  final groupMembersGroupId = ''.rx;
+  final messages = <ChatMessage>[].rxList;
+  /// Latest known message per conversation, retained while switching chats.
+  final conversationLastMessages = <String, ChatMessage>{}.rx;
+  final historyHasMore = false.rx;
+  final historyLoading = false.rx;
   Map<String, dynamic>? _historyCursor;
   bool _loadingOlderHistory = false;
-  final selectedFriend = ''.obs;
+  final selectedFriend = ''.rx;
 
   // One-to-one WebRTC call state.
-  final callState = 'idle'.obs; // idle, outgoing, incoming, connecting, connected
-  final callPeerId = ''.obs;
-  final callMedia = 'audio'.obs;
-  final callStatus = ''.obs;
+  final callState = 'idle'.rx; // idle, outgoing, incoming, connecting, connected
+  final callPeerId = ''.rx;
+  final callMedia = 'audio'.rx;
+  final callStatus = ''.rx;
   String? _activeCallId;
   Timer? _callDisconnectTimer;
   Future<void> _callSignalQueue = Future<void>.value();
@@ -66,8 +68,8 @@ class ChatController {
   List<Map<String, dynamic>>? _cachedIceServers;
   DateTime? _cachedIceExpiry;
   final Map<String, Completer<Map<String, dynamic>>> _pendingIceConfigRequests = {};
-  final callMicrophoneEnabled = true.obs;
-  final callCameraEnabled = true.obs;
+  final callMicrophoneEnabled = true.rx;
+  final callCameraEnabled = true.rx;
   String? preferredCameraDeviceId;
 
   void setPreferredCameraDevice(String? deviceId) {
@@ -91,8 +93,8 @@ class ChatController {
     await _callService?.switchCamera();
   }
 
-  /// 私聊未读数量：userId -> count
-  final unread = <String, int>{}.obs;
+  /// 会话未读数量：peerId -> count
+  final unread = <String, int>{}.rx;
 
   WsClient? _ws;
   String? _deviceId;
@@ -643,8 +645,8 @@ class ChatController {
     historyLoading.value = false;
     _loadingOlderHistory = false;
 
-    // 打开该会话时清零未读
-    if (friendId != groupPeerId && unread.value.containsKey(friendId)) {
+    // 打开任何会话时清零未读（私聊、私有群和公共群）。
+    if (unread.value.containsKey(friendId)) {
       final next = Map<String, int>.from(unread.value);
       next.remove(friendId);
       unread.value = next;
@@ -730,11 +732,22 @@ class ChatController {
       ..addAll(updatedFriends);
   }
 
-  void _incUnread(String fromId) {
-    if (fromId.isEmpty || fromId == username.value) return;
-    if (selectedFriend.value == fromId) return; // 正在看这个会话，不算未读
+  void _rememberLastMessage(ChatMessage message) {
+    final current = conversationLastMessages.value;
+    final previous = current[message.peerId];
+    if (previous == null || message.timestamp >= previous.timestamp) {
+      conversationLastMessages.value = {
+        ...current,
+        message.peerId: message,
+      };
+    }
+  }
+
+  void _incUnread(String peerId) {
+    if (peerId.isEmpty || peerId == username.value) return;
+    if (selectedFriend.value == peerId) return; // 正在看这个会话，不算未读
     final next = Map<String, int>.from(unread.value);
-    next[fromId] = (next[fromId] ?? 0) + 1;
+    next[peerId] = (next[peerId] ?? 0) + 1;
     unread.value = next;
   }
 
@@ -1089,16 +1102,16 @@ class ChatController {
                   : (from == username.value ? to : from);
 
           final messageId = data['message_id']?.toString();
-          _mergeUniqueMessages([
-            ChatMessage(
-              from: from,
-              to: to,
-              peerId: peerId,
-              message: (data['message'] ?? '').toString(),
-              timestamp: (data['timestamp'] ?? 0) as int,
-              messageId: messageId,
-            ),
-          ]);
+          final incomingMessage = ChatMessage(
+            from: from,
+            to: to,
+            peerId: peerId,
+            message: (data['message'] ?? '').toString(),
+            timestamp: (data['timestamp'] ?? 0) as int,
+            messageId: messageId,
+          );
+          _mergeUniqueMessages([incomingMessage]);
+          _rememberLastMessage(incomingMessage);
 
           // Direct and group messages remain pending until this device ACKs.
           // Repeated ACKs are safe if the previous acknowledgement was lost.
@@ -1118,10 +1131,10 @@ class ChatController {
             });
           }
 
-          // 私聊来消息且当前没在看这个人 → 未读 + 状态栏提示
-          if (!isGroup && from != username.value) {
-            _incUnread(from);
-            if (selectedFriend.value != from) {
+          // 所有会话（私聊、私有群、公共群）都维护未读数。
+          if (from != username.value) {
+            _incUnread(peerId);
+            if (!isGroup && selectedFriend.value != peerId) {
               String who = from;
               for (var i = 0; i < onlineUsers.length; i++) {
                 final user = onlineUsers[i];
@@ -1164,6 +1177,9 @@ class ChatController {
             ));
           }
 
+          for (final message in olderMessages) {
+            _rememberLastMessage(message);
+          }
           _mergeUniqueMessages(
             olderMessages,
             prepend: _loadingOlderHistory,
@@ -1234,15 +1250,15 @@ class ChatController {
     }
 
     // 本地先显示，服务端负责保存和转发。
-    messages.add(
-      ChatMessage(
-        from: username.value,
-        to: isPublicGroup ? groupPeerId : friendId,
-        peerId: friendId,
-        message: content,
-        timestamp: DateTime.now().millisecondsSinceEpoch,
-      ),
+    final outgoingMessage = ChatMessage(
+      from: username.value,
+      to: isPublicGroup ? groupPeerId : friendId,
+      peerId: friendId,
+      message: content,
+      timestamp: DateTime.now().millisecondsSinceEpoch,
     );
+    messages.add(outgoingMessage);
+    _rememberLastMessage(outgoingMessage);
     return true;
   }
 
@@ -1509,6 +1525,7 @@ class ChatController {
     groupMemberRows.clear();
     selectedFriend.value = '';
     messages.clear();
+    conversationLastMessages.value = {};
     _historyCursor = null;
     historyHasMore.value = false;
     historyLoading.value = false;
