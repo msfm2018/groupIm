@@ -167,6 +167,7 @@ class ChatController {
         _failPendingIceConfigRequests(StateError('WebSocket 已断开'));
         _cachedIceServers = null;
         _cachedIceExpiry = null;
+        _callIceServers = null;
         connected.value = false;
         status.value = '连接已断开';
         if (callState.value != 'idle') {
@@ -332,11 +333,11 @@ class ChatController {
     final requestId = _newCallId();
     final completer = Completer<Map<String, dynamic>>();
     _pendingIceConfigRequests[requestId] = completer;
-    _ws!.sendJson({
-      'type': 'rtc_ice_config_request',
-      'request_id': requestId,
-    });
     try {
+      _ws!.sendJson({
+        'type': 'rtc_ice_config_request',
+        'request_id': requestId,
+      });
       final response = await completer.future.timeout(
         const Duration(seconds: 10),
         onTimeout: () => throw TimeoutException('获取 TURN 配置超时'),
@@ -1462,6 +1463,10 @@ class ChatController {
 
     _ws?.close();
     _ws = null;
+    _cachedIceServers = null;
+    _cachedIceExpiry = null;
+    _callIceServers = null;
+    _failPendingIceConfigRequests(StateError('客户端已断开'));
 
     connected.value = false;
     loggedIn.value = false;
