@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import '../core/app_config.dart';
+
 /// Owns the media plane for a one-to-one call. Signaling is supplied by the
 /// authenticated groupIm WebSocket; audio/video packets never pass through
 /// the Erlang server.
@@ -48,6 +50,7 @@ class WebRtcCallService {
       ...iceServers,
     ],
     'sdpSemantics': 'unified-plan',
+    'iceTransportPolicy': forceTurnRelay ? 'relay' : 'all',
   };
 
   Future<void> initialize() async {
