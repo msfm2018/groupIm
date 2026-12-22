@@ -289,7 +289,9 @@ class _ChatPageState extends State<ChatPage> {
             ),
       bottomNavigationBar: Rx(() {
         if (_isWide || !chat.loggedIn.value || _mobileConversationOpen ||
-            chat.callState.value != 'idle') return const SizedBox.shrink();
+            chat.callState.value != 'idle') {
+          return const SizedBox.shrink();
+        }
         return Container(
           decoration: const BoxDecoration(
             color: Colors.white,
