@@ -58,7 +58,7 @@ class ChatController {
   String? _localDeletionOwner;
 
   /// Contacts hidden only in this account's local address book.
-  final hiddenFriendIds = <String>[].rxList;
+  final hiddenConversationIds = <String>[].rxList;
 
   // One-to-one WebRTC call state.
   final callState = 'idle'.rx; // idle, outgoing, incoming, connecting, connected
@@ -124,7 +124,7 @@ class ChatController {
       nickname.value = data['nickname'] ?? username.value;
       token.value = data['token'];
       await _loadLocalDeletedMessages();
-      await _loadLocallyHiddenFriends();
+      await _loadLocallyHiddenConversations();
       loggedIn.value = true;
       await connect();
     } catch (e) {
@@ -761,29 +761,29 @@ class ChatController {
     );
   }
 
-  Future<void> _loadLocallyHiddenFriends() async {
+  Future<void> _loadLocallyHiddenConversations() async {
     final owner = username.value;
-    hiddenFriendIds.clear();
+    hiddenConversationIds.clear();
     if (owner.isEmpty) return;
     final preferences = await SharedPreferences.getInstance();
     if (username.value != owner) return;
-    hiddenFriendIds.addAll(
-      preferences.getStringList('groupim.hidden_friends.$owner') ?? const [],
+    hiddenConversationIds.addAll(
+      preferences.getStringList('groupim.hidden_conversations.$owner') ?? const [],
     );
   }
 
-  bool isFriendHidden(String friendId) => hiddenFriendIds.contains(friendId);
+  bool isConversationHidden(String friendId) => hiddenConversationIds.contains(friendId);
 
   /// Hide a contact from this account's own list without changing the server friendship.
-  Future<void> hideFriendLocally(String friendId) async {
+  Future<void> hideConversationLocally(String friendId) async {
     final owner = username.value;
     final id = friendId.trim();
-    if (owner.isEmpty || id.isEmpty || hiddenFriendIds.contains(id)) return;
-    hiddenFriendIds.add(id);
+    if (owner.isEmpty || id.isEmpty || hiddenConversationIds.contains(id)) return;
+    hiddenConversationIds.add(id);
     final preferences = await SharedPreferences.getInstance();
     await preferences.setStringList(
-      'groupim.hidden_friends.$owner',
-      hiddenFriendIds.value.toList(growable: false),
+      'groupim.hidden_conversations.$owner',
+      hiddenConversationIds.value.toList(growable: false),
     );
     if (selectedFriend.value == id) selectGroup();
   }
