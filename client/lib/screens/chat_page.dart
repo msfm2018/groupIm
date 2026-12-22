@@ -2199,6 +2199,7 @@ Widget voiceHoldButton() {
           child: Obx(() {
             final query = _mobileSearchQuery.trim().toLowerCase();
             final friends = chat.friends.where((friend) {
+              if (chat.isFriendHidden(friend['user_id'].toString())) return false;
               final name = (friend['nickname'] ?? friend['user_id']).toString().toLowerCase();
               final id = friend['user_id'].toString().toLowerCase();
               return query.isEmpty || name.contains(query) || id.contains(query);
