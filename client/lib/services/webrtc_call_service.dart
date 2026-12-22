@@ -13,11 +13,13 @@ class WebRtcCallService {
     this.onChanged,
     this.onSignal,
     this.onError,
+    this.preferredCameraDeviceId,
   });
 
   final VoidCallback? onChanged;
   final void Function(String type, Map<String, dynamic> payload)? onSignal;
   final void Function(Object error)? onError;
+  final String? preferredCameraDeviceId;
 
   final RTCVideoRenderer localRenderer = RTCVideoRenderer();
   final RTCVideoRenderer remoteRenderer = RTCVideoRenderer();
@@ -213,6 +215,7 @@ class WebRtcCallService {
       'offerToReceiveAudio': 1,
       'offerToReceiveVideo': video ? 1 : 0,
     });
+    debugPrint('WebRTC outgoing offer SDP:\n${offer.sdp}');
     await pc.setLocalDescription(offer);
     _sendSignal('offer', {
       'sdp': offer.sdp,
@@ -244,6 +247,7 @@ class WebRtcCallService {
           if (_peerConnection == null) {
             await _prepare(video: _videoEnabled);
           }
+          debugPrint('WebRTC incoming offer SDP:\n$sdp');
           await _peerConnection!.setRemoteDescription(
             RTCSessionDescription(sdp, descriptionType),
           );
@@ -253,6 +257,7 @@ class WebRtcCallService {
             'offerToReceiveAudio': 1,
             'offerToReceiveVideo': _videoEnabled ? 1 : 0,
           });
+          debugPrint('WebRTC outgoing answer SDP:\n${answer.sdp}');
           await _peerConnection!.setLocalDescription(answer);
           _sendSignal('answer', {
             'sdp': answer.sdp,
@@ -313,9 +318,16 @@ class WebRtcCallService {
     // never reuse a camera-preview stream (which is intentionally video-only)
     // as a call stream, otherwise the microphone sender is missing.
     if (_localStream == null) {
+      final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+      final selectedCamera = isWindows
+          ? (preferredCameraDeviceId?.trim() ?? '')
+          : '';
       final videoConstraints = <String, dynamic>{
-        // Facing mode is meaningful for mobile front/back cameras, but can
-        // confuse some Windows UVC/virtual-camera drivers.
+        // Use the same enumerated Windows camera device that succeeded in
+        // the preview dialog. Windows' implicit default device is unreliable
+        // on some UVC/virtual-camera drivers.
+        if (video && selectedCamera.isNotEmpty)
+          'deviceId': selectedCamera,
         if (video &&
             (defaultTargetPlatform == TargetPlatform.android ||
                 defaultTargetPlatform == TargetPlatform.iOS))
@@ -323,10 +335,22 @@ class WebRtcCallService {
         'width': {'ideal': 640},
         'height': {'ideal': 480},
       };
-      _localStream = await navigator.mediaDevices.getUserMedia({
-        'audio': true,
-        'video': video ? videoConstraints : false,
-      });
+      try {
+        _localStream = await navigator.mediaDevices.getUserMedia({
+          'audio': true,
+          'video': video ? videoConstraints : false,
+        });
+      } catch (error) {
+        if (!video || selectedCamera.isEmpty) rethrow;
+        debugPrint('WebRTC selected Windows camera failed, retry default: $error');
+        _localStream = await navigator.mediaDevices.getUserMedia({
+          'audio': true,
+          'video': {
+            'width': {'ideal': 640},
+            'height': {'ideal': 480},
+          },
+        });
+      }
     }
     debugPrint(
       'WebRTC local media ready: audioTracks=${_localStream!.getAudioTracks().length}, '
