@@ -13,6 +13,7 @@ private_group_protocol_authorization_test_() ->
              ?_test(private_group_reconnect_delivery_and_ack_case()),
              ?_test(public_group_reconnect_delivery_and_ack_case()),
              ?_test(non_friend_cannot_start_call_case()),
+             ?_test(turn_ice_config_uses_short_lived_pion_rest_credentials_case()),
              ?_test(oversized_chat_message_is_rejected_case())
          ]
      end}.
