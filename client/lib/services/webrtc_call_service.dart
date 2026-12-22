@@ -315,12 +315,18 @@ class WebRtcCallService {
     Map<String, dynamic> selectedConstraints, {
     required bool fallbackToDefault,
   }) async {
-    final attempts = <Map<String, dynamic>>[selectedConstraints];
+    // The Windows preview log proves that this camera backend rejects the
+    // ideal width/height constraints but succeeds with deviceId alone.
+    // Keep that exact working form in the call path as well.
+    final attempts = <dynamic>[selectedConstraints];
+    final selectedId = selectedConstraints['deviceId']?.toString() ?? '';
+    if (selectedId.isNotEmpty) {
+      attempts.add({'deviceId': selectedId});
+    }
     if (fallbackToDefault) {
-      attempts.add({
-        'width': {'ideal': 640},
-        'height': {'ideal': 480},
-      });
+      attempts.add(true);
+    } else if (selectedId.isEmpty) {
+      attempts.add(true);
     }
 
     Object? lastError;
