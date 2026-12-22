@@ -324,23 +324,30 @@ class ChatController {
     final expiry = _cachedIceExpiry;
     if (cached != null && expiry != null &&
         expiry.isAfter(DateTime.now().add(const Duration(minutes: 5)))) {
+      debugPrint('[TURN] 使用缓存 ICE 配置，serverCount=${cached.length}');
       return List<Map<String, dynamic>>.from(cached);
     }
     if (!connected.value || _ws == null) {
+      debugPrint('[TURN] 请求失败：WebSocket 未连接/未认证，connected=${connected.value}');
       throw StateError('WebSocket 尚未认证，无法获取 TURN 配置');
     }
 
     final requestId = _newCallId();
     final completer = Completer<Map<String, dynamic>>();
     _pendingIceConfigRequests[requestId] = completer;
+    debugPrint('[TURN] 请求配置开始，requestId=$requestId');
     try {
+      debugPrint('[TURN] 发送 rtc_ice_config_request，requestId=$requestId');
       _ws!.sendJson({
         'type': 'rtc_ice_config_request',
         'request_id': requestId,
       });
       final response = await completer.future.timeout(
         const Duration(seconds: 10),
-        onTimeout: () => throw TimeoutException('获取 TURN 配置超时'),
+        onTimeout: () {
+          debugPrint('[TURN] 请求超时（10秒），requestId=$requestId');
+          throw TimeoutException('获取 TURN 配置超时');
+        },
       );
       final rawServers = response['ice_servers'];
       if (rawServers is! List) {
@@ -365,7 +372,12 @@ class ChatController {
       }
       _cachedIceServers = servers;
       _cachedIceExpiry = DateTime.fromMillisecondsSinceEpoch(expiresAt * 1000);
+      debugPrint('[TURN] 配置获取成功，requestId=$requestId，serverCount=${servers.length}，expiresAt=$expiresAt');
       return List<Map<String, dynamic>>.from(servers);
+    } catch (error, stackTrace) {
+      debugPrint('[TURN] 配置获取失败，requestId=$requestId，error=$error');
+      debugPrintStack(stackTrace: stackTrace);
+      rethrow;
     } finally {
       _pendingIceConfigRequests.remove(requestId);
     }
@@ -403,6 +415,7 @@ class ChatController {
     try {
       _callIceServers = await _requestIceServers();
     } catch (error) {
+      debugPrint('[TURN] 发起通话前获取配置失败：$error');
       callStatus.value = '获取 TURN 配置失败：$error';
       status.value = callStatus.value;
       return;
@@ -428,6 +441,16 @@ class ChatController {
     if (id == null || callState.value != 'incoming') return;
     try {
       _callIceServers = await _requestIceServers();
+    } catch (error) {
+      debugPrint('[TURN] 接听来电前获取配置失败：$error');
+      final message = '获取 TURN 配置失败：$error';
+      status.value = message;
+      callStatus.value = message;
+      _ws?.sendJson({'type': 'call_reject', 'call_id': id});
+      await _finishCall();
+      return;
+    }
+    try {
       if (_activeCallId != id || callState.value != 'incoming') return;
       final service = _createCallService(id);
       await service.acceptIncoming(video: callMedia.value == 'video');
@@ -773,8 +796,12 @@ class ChatController {
         case 'rtc_ice_config':
           final requestId = data['request_id']?.toString() ?? '';
           final pending = _pendingIceConfigRequests[requestId];
+          final servers = data['ice_servers'];
+          debugPrint('[TURN] 收到配置响应，requestId=$requestId，matched=${pending != null}，serverCount=${servers is List ? servers.length : 0}');
           if (pending != null && !pending.isCompleted) {
             pending.complete(data);
+          } else {
+            debugPrint('[TURN] 忽略未匹配或已完成的配置响应，requestId=$requestId');
           }
           break;
 
@@ -1162,6 +1189,9 @@ class ChatController {
         case 'error':
           final requestId = data['request_id']?.toString() ?? '';
           final pending = _pendingIceConfigRequests[requestId];
+          if (requestId.isNotEmpty) {
+            debugPrint('[TURN] 收到服务端 error，requestId=$requestId，matched=${pending != null}，message=${data['msg']}');
+          }
           if (pending != null && !pending.isCompleted) {
             pending.completeError(
               StateError(data['msg']?.toString() ?? '获取 TURN 配置失败'),
