@@ -164,6 +164,7 @@ class _ChatPageState extends State<ChatPage> {
                 TextButton(
                   onPressed: () async {
                     try {
+                      chat.setPreferredCameraDevice(selectedDeviceId);
                       await service.stopPreview();
                       await service.startPreview(deviceId: selectedDeviceId);
                       setDialogState(() => status = '摄像头已启动，正在显示实时画面。');
