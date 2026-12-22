@@ -645,6 +645,13 @@ class ChatController {
   }
 
   void selectFriend(String friendId) {
+    // 打开私聊即代表会话重新活跃：从消息列表隐藏的好友会话应立即恢复显示。
+    // 公共群和私有群不参与好友会话恢复。
+    if (friendId.isNotEmpty &&
+        friendId != groupPeerId &&
+        !friendId.startsWith('grp_')) {
+      _restoreConversationLocally(friendId);
+    }
     selectedFriend.value = friendId;
     messages.clear();
     _historyCursor = null;
@@ -1205,6 +1212,11 @@ class ChatController {
               : isPublicGroup
                   ? groupPeerId
                   : (from == username.value ? to : from);
+
+          // 收到好友的新私聊消息也视为会话重新活跃，恢复到左侧消息列表。
+          if (!isGroup && from != username.value && peerId.isNotEmpty) {
+            _restoreConversationLocally(peerId);
+          }
 
           final messageId = data['message_id']?.toString();
           final incomingMessage = ChatMessage(
