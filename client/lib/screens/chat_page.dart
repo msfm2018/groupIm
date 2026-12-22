@@ -2687,7 +2687,7 @@ Widget voiceHoldButton() {
                           PopupMenuItem(value: 'hide', child: Text('从我的列表移除')),
                         ],
                       ),
-                    ),
+                    );
                   }),
               ],
             );
