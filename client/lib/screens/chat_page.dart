@@ -38,6 +38,7 @@ class _ChatPageState extends State<ChatPage> {
   bool voiceMode = false; // true：显示“按住 说话”
   int _mobileTab = 0;
   int _desktopTab = 0; // 0：消息，1：通讯录
+  String? _desktopContactProfileId;
   bool _mobileConversationOpen = false;
   double _downY = 0;
 
@@ -1138,10 +1139,7 @@ Widget chatView() {
                           messageInput(),
                         ],
                       )
-                    : const Center(
-                        child: Text('选择一个联系人开始聊天',
-                            style: TextStyle(color: Color(0xFF999999), fontSize: 15)),
-                      ),
+                    : _desktopContactProfile(),
               ),
             ),
           ],
@@ -2229,13 +2227,13 @@ Widget voiceHoldButton() {
                             color: friend['online'] == true
                                 ? const Color(0xFF07C160)
                                 : const Color(0xFFCCCCCC)),
+                        selected: _desktopContactProfileId == id,
                         onTap: () {
                           setState(() {
-                            _desktopTab = 0;
+                            _desktopContactProfileId = id;
                             _mobileSearchQuery = '';
                             _mobileSearchController.clear();
                           });
-                          chat.selectFriend(id);
                         },
                       ),
                       const Divider(height: 1, indent: 68),
@@ -2247,6 +2245,164 @@ Widget voiceHoldButton() {
           }),
         ),
       ],
+    );
+  }
+
+  /// 微信式好友资料页：选择好友后先展示资料，再由用户决定发消息或通话。
+  Widget _desktopContactProfile() {
+    return Obx(() {
+      final id = _desktopContactProfileId;
+      if (id == null || id.isEmpty) {
+        return const Center(
+          child: Text('选择一个联系人查看资料',
+              style: TextStyle(color: Color(0xFF999999), fontSize: 15)),
+        );
+      }
+
+      final matches = chat.friends.where(
+        (friend) => friend['user_id'].toString() == id,
+      );
+      if (matches.isEmpty) {
+        return const Center(
+          child: Text('该好友资料暂不可用',
+              style: TextStyle(color: Color(0xFF999999), fontSize: 15)),
+        );
+      }
+
+      final friend = matches.first;
+      final name = (friend['nickname'] ?? id).toString();
+      final online = friend['online'] == true;
+
+      return Container(
+        color: Colors.white,
+        alignment: Alignment.topCenter,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 56),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _mobileAvatar(name, radius: 42),
+                    const SizedBox(width: 22),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(name,
+                              style: const TextStyle(
+                                  fontSize: 23, fontWeight: FontWeight.w600,
+                                  color: Color(0xFF191919))),
+                          const SizedBox(height: 10),
+                          Text('GroupIM ID：$id',
+                              style: const TextStyle(
+                                  fontSize: 14, color: Color(0xFF777777))),
+                          const SizedBox(height: 9),
+                          Row(
+                            children: [
+                              Icon(Icons.circle, size: 9,
+                                  color: online
+                                      ? const Color(0xFF07C160)
+                                      : const Color(0xFFBDBDBD)),
+                              const SizedBox(width: 7),
+                              Text(online ? '在线' : '离线',
+                                  style: const TextStyle(
+                                      fontSize: 13, color: Color(0xFF777777))),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 34),
+                const Divider(color: Color(0xFFEDEDED)),
+                const SizedBox(height: 18),
+                const Text('个人信息',
+                    style: TextStyle(
+                        fontSize: 14, color: Color(0xFF888888),
+                        fontWeight: FontWeight.w500)),
+                const SizedBox(height: 18),
+                _desktopProfileInfoRow('昵称', name),
+                _desktopProfileInfoRow('GroupIM ID', id),
+                _desktopProfileInfoRow('状态', online ? '在线' : '离线'),
+                const SizedBox(height: 42),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF07C160),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 24, vertical: 14),
+                      ),
+                      onPressed: () {
+                        chat.selectFriend(id);
+                        setState(() => _desktopTab = 0);
+                      },
+                      icon: const Icon(Icons.chat_bubble_outline, size: 19),
+                      label: const Text('发信息'),
+                    ),
+                    const SizedBox(width: 14),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: online
+                            ? const Color(0xFF333333)
+                            : const Color(0xFFAAAAAA),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 14),
+                      ),
+                      onPressed: online ? () => chat.startCall(id) : null,
+                      icon: const Icon(Icons.call_outlined, size: 19),
+                      label: const Text('语音通话'),
+                    ),
+                    const SizedBox(width: 14),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: online
+                            ? const Color(0xFF333333)
+                            : const Color(0xFFAAAAAA),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 14),
+                      ),
+                      onPressed: online
+                          ? () => chat.startCall(id, video: true)
+                          : null,
+                      icon: const Icon(Icons.videocam_outlined, size: 19),
+                      label: const Text('视频通话'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    });
+  }
+
+  Widget _desktopProfileInfoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 120,
+            child: Text(label,
+                style: const TextStyle(
+                    fontSize: 14, color: Color(0xFF888888))),
+          ),
+          Expanded(
+            child: Text(value,
+                style: const TextStyle(
+                    fontSize: 14, color: Color(0xFF333333))),
+          ),
+        ],
+      ),
     );
   }
 
