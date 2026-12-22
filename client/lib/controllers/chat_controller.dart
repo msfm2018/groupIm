@@ -63,6 +63,12 @@ class ChatController {
   WebRtcCallService? _callService;
   final callMicrophoneEnabled = true.obs;
   final callCameraEnabled = true.obs;
+  String? preferredCameraDeviceId;
+
+  void setPreferredCameraDevice(String? deviceId) {
+    preferredCameraDeviceId = deviceId?.trim().isNotEmpty == true ? deviceId!.trim() : null;
+    debugPrint('Preferred call camera device: ${preferredCameraDeviceId ?? 'system default'}');
+  }
 
   WebRtcCallService? get activeCallService => _callService;
 
@@ -379,6 +385,7 @@ class ChatController {
     final existing = _callService;
     if (existing != null) return existing;
     final service = WebRtcCallService(
+      preferredCameraDeviceId: preferredCameraDeviceId,
       onChanged: () {
         final state = _callService?.connectionState.toLowerCase() ?? '';
         if (state.contains('connected')) {
