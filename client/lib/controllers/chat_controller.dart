@@ -47,6 +47,8 @@ class ChatController {
   final groupMemberRows = <Map<String, dynamic>>[].obsList;
   final groupMembersGroupId = ''.obs;
   final messages = <ChatMessage>[].obsList;
+  /// Latest known message per conversation, retained while switching chats.
+  final conversationLastMessages = <String, ChatMessage>{}.obs;
   final historyHasMore = false.obs;
   final historyLoading = false.obs;
   Map<String, dynamic>? _historyCursor;
@@ -730,6 +732,17 @@ class ChatController {
       ..addAll(updatedFriends);
   }
 
+  void _rememberLastMessage(ChatMessage message) {
+    final current = conversationLastMessages.value;
+    final previous = current[message.peerId];
+    if (previous == null || message.timestamp >= previous.timestamp) {
+      conversationLastMessages.value = {
+        ...current,
+        message.peerId: message,
+      };
+    }
+  }
+
   void _incUnread(String fromId) {
     if (fromId.isEmpty || fromId == username.value) return;
     if (selectedFriend.value == fromId) return; // 正在看这个会话，不算未读
@@ -1089,16 +1102,16 @@ class ChatController {
                   : (from == username.value ? to : from);
 
           final messageId = data['message_id']?.toString();
-          _mergeUniqueMessages([
-            ChatMessage(
-              from: from,
-              to: to,
-              peerId: peerId,
-              message: (data['message'] ?? '').toString(),
-              timestamp: (data['timestamp'] ?? 0) as int,
-              messageId: messageId,
-            ),
-          ]);
+          final incomingMessage = ChatMessage(
+            from: from,
+            to: to,
+            peerId: peerId,
+            message: (data['message'] ?? '').toString(),
+            timestamp: (data['timestamp'] ?? 0) as int,
+            messageId: messageId,
+          );
+          _mergeUniqueMessages([incomingMessage]);
+          _rememberLastMessage(incomingMessage);
 
           // Direct and group messages remain pending until this device ACKs.
           // Repeated ACKs are safe if the previous acknowledgement was lost.
@@ -1164,6 +1177,9 @@ class ChatController {
             ));
           }
 
+          for (final message in olderMessages) {
+            _rememberLastMessage(message);
+          }
           _mergeUniqueMessages(
             olderMessages,
             prepend: _loadingOlderHistory,
@@ -1234,15 +1250,15 @@ class ChatController {
     }
 
     // 本地先显示，服务端负责保存和转发。
-    messages.add(
-      ChatMessage(
-        from: username.value,
-        to: isPublicGroup ? groupPeerId : friendId,
-        peerId: friendId,
-        message: content,
-        timestamp: DateTime.now().millisecondsSinceEpoch,
-      ),
+    final outgoingMessage = ChatMessage(
+      from: username.value,
+      to: isPublicGroup ? groupPeerId : friendId,
+      peerId: friendId,
+      message: content,
+      timestamp: DateTime.now().millisecondsSinceEpoch,
     );
+    messages.add(outgoingMessage);
+    _rememberLastMessage(outgoingMessage);
     return true;
   }
 
