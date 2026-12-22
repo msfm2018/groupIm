@@ -776,6 +776,21 @@ class ChatController {
 
   bool isConversationHidden(String friendId) => hiddenConversationIds.contains(friendId);
 
+  /// Restore a hidden conversation when this account sends a new message to that friend.
+  void _restoreConversationLocally(String friendId) {
+    final owner = username.value;
+    final id = friendId.trim();
+    if (owner.isEmpty || id.isEmpty || !hiddenConversationIds.contains(id)) return;
+    hiddenConversationIds.remove(id);
+    SharedPreferences.getInstance().then((preferences) async {
+      if (username.value != owner) return;
+      await preferences.setStringList(
+        'groupim.hidden_conversations.$owner',
+        hiddenConversationIds.value.toList(growable: false),
+      );
+    });
+  }
+
   /// Hide a conversation from this account's message list; keep the contact and friendship.
   Future<void> hideConversationLocally(String friendId) async {
     final owner = username.value;
@@ -1332,6 +1347,9 @@ class ChatController {
     }
 
     final isPublicGroup = friendId == groupPeerId;
+    if (!isPublicGroup && !friendId.startsWith('grp_')) {
+      _restoreConversationLocally(friendId);
+    }
     if (isPublicGroup) {
       _ws?.sendJson({'type': 'chat', 'message': content});
     } else {
