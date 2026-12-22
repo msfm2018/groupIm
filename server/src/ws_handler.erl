@@ -805,7 +805,7 @@ issue_turn_ice_config(RequestId, State) ->
     LastIssued = maps:get(turn_config_last_issued_at, State, undefined),
     case LastIssued of
         Last when is_integer(Last), Now - Last < 3000 ->
-            send_error(<<"TURN 配置请求过于频繁，请稍后重试">>, State);
+            send_turn_error(RequestId, <<"TURN 配置请求过于频繁，请稍后重试">>, State);
         _ ->
             case {os:getenv("GROUPIM_TURN_SECRET"),
                   os:getenv("GROUPIM_TURN_URL")} of
@@ -835,7 +835,9 @@ issue_turn_ice_config(RequestId, State) ->
                         turn_config_last_issued_at => Now
                     });
                 _ ->
-                    send_error(<<"TURN 服务未配置，请检查服务器环境变量 GROUPIM_TURN_SECRET 和 GROUPIM_TURN_URL">>, State)
+                    send_turn_error(RequestId,
+                        <<"TURN 服务未配置，请检查服务器环境变量 GROUPIM_TURN_SECRET 和 GROUPIM_TURN_URL">>,
+                        State)
             end
     end.
 
@@ -848,6 +850,11 @@ optional_turn_tcp_server(Username, Password) ->
         _ ->
             []
     end.
+
+send_turn_error(RequestId, Message, State) ->
+    send_json(#{<<"type">> => <<"error">>,
+                <<"request_id">> => RequestId,
+                <<"msg">> => Message}, State).
 
 send_error(Message, State) ->
     send_json(#{
