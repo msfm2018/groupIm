@@ -14,8 +14,3 @@ const String groupPeerId = '__group__';
 
 const int maxUploadBytes = 100 * 1024 * 1024;
 
-/// Optional TURN relay settings. Supply short-lived credentials at build time
-/// or inject them from a trusted runtime configuration; never commit secrets.
-const String turnUrl = String.fromEnvironment('GROUPIM_TURN_URL');
-const String turnUsername = String.fromEnvironment('GROUPIM_TURN_USERNAME');
-const String turnCredential = String.fromEnvironment('GROUPIM_TURN_CREDENTIAL');
