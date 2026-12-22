@@ -477,7 +477,7 @@ class _ChatPageState extends State<ChatPage> {
     ),
   );
 
-  Widget _mobileContactsPage() => Container(
+  Widget _mobileContactsPage() => Material(
     color: Colors.white,
     child: Column(
       children: [
