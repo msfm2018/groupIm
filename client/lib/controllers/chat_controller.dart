@@ -19,19 +19,19 @@ import '../services/webrtc_call_service.dart';
 
 class ChatController {
   final AuthService _authService = AuthService();
-  final username = ''.obs;
-  final nickname = ''.obs;
-  final token = ''.obs;
+  final username = ''.rx;
+  final nickname = ''.rx;
+  final token = ''.rx;
 
-  final status = '未登录'.obs;
-  final connected = false.obs;
-  final loggedIn = false.obs;
-  final uploading = false.obs;
+  final status = '未登录'.rx;
+  final connected = false.rx;
+  final loggedIn = false.rx;
+  final uploading = false.rx;
 
   // 语音录制状态
-  final recording = false.obs;
-  final cancelling = false.obs; // 手指上滑到取消区
-  final recordSeconds = 0.obs;
+  final recording = false.rx;
+  final cancelling = false.rx; // 手指上滑到取消区
+  final recordSeconds = 0.rx;
   AudioRecorder? _recorder;
   Timer? _recordTimer;
   DateTime? _recordStart;
@@ -39,27 +39,27 @@ class ChatController {
   bool _stopRequested = false;
 
   // 好友通讯录（包含离线好友）；在线用户仅作为状态缓存，不直接展示为联系人。
-  final friends = <Map<String, dynamic>>[].obsList;
-  final onlineUsers = <Map<String, dynamic>>[].obsList;
-  final pendingRequests = <Map<String, dynamic>>[].obsList;
-  final privateGroups = <Map<String, dynamic>>[].obsList;
-  final groupInvites = <Map<String, dynamic>>[].obsList;
-  final groupMemberRows = <Map<String, dynamic>>[].obsList;
-  final groupMembersGroupId = ''.obs;
-  final messages = <ChatMessage>[].obsList;
+  final friends = <Map<String, dynamic>>[].rxList;
+  final onlineUsers = <Map<String, dynamic>>[].rxList;
+  final pendingRequests = <Map<String, dynamic>>[].rxList;
+  final privateGroups = <Map<String, dynamic>>[].rxList;
+  final groupInvites = <Map<String, dynamic>>[].rxList;
+  final groupMemberRows = <Map<String, dynamic>>[].rxList;
+  final groupMembersGroupId = ''.rx;
+  final messages = <ChatMessage>[].rxList;
   /// Latest known message per conversation, retained while switching chats.
-  final conversationLastMessages = <String, ChatMessage>{}.obs;
-  final historyHasMore = false.obs;
-  final historyLoading = false.obs;
+  final conversationLastMessages = <String, ChatMessage>{}.rx;
+  final historyHasMore = false.rx;
+  final historyLoading = false.rx;
   Map<String, dynamic>? _historyCursor;
   bool _loadingOlderHistory = false;
-  final selectedFriend = ''.obs;
+  final selectedFriend = ''.rx;
 
   // One-to-one WebRTC call state.
-  final callState = 'idle'.obs; // idle, outgoing, incoming, connecting, connected
-  final callPeerId = ''.obs;
-  final callMedia = 'audio'.obs;
-  final callStatus = ''.obs;
+  final callState = 'idle'.rx; // idle, outgoing, incoming, connecting, connected
+  final callPeerId = ''.rx;
+  final callMedia = 'audio'.rx;
+  final callStatus = ''.rx;
   String? _activeCallId;
   Timer? _callDisconnectTimer;
   Future<void> _callSignalQueue = Future<void>.value();
@@ -68,8 +68,8 @@ class ChatController {
   List<Map<String, dynamic>>? _cachedIceServers;
   DateTime? _cachedIceExpiry;
   final Map<String, Completer<Map<String, dynamic>>> _pendingIceConfigRequests = {};
-  final callMicrophoneEnabled = true.obs;
-  final callCameraEnabled = true.obs;
+  final callMicrophoneEnabled = true.rx;
+  final callCameraEnabled = true.rx;
   String? preferredCameraDeviceId;
 
   void setPreferredCameraDevice(String? deviceId) {
@@ -94,7 +94,7 @@ class ChatController {
   }
 
   /// 私聊未读数量：userId -> count
-  final unread = <String, int>{}.obs;
+  final unread = <String, int>{}.rx;
 
   WsClient? _ws;
   String? _deviceId;
