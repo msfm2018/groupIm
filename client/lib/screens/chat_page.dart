@@ -401,7 +401,7 @@ class _ChatPageState extends State<ChatPage> {
                     'group': true,
                     'subtitle': '群聊 · ${group['owner_id'] == chat.username.value ? '群主' : '群成员'}',
                   }),
-              ...chat.friends.map((friend) => {
+              ...chat.friends.where((friend) => !chat.isConversationHidden(friend['user_id'].toString())).map((friend) => {
                     'id': friend['user_id'].toString(),
                     'title': (friend['nickname'] ?? friend['user_id']).toString(),
                     'group': false,
@@ -511,7 +511,6 @@ class _ChatPageState extends State<ChatPage> {
           child: Obx(() {
             final query = _mobileSearchQuery.trim().toLowerCase();
             final friends = chat.friends.where((friend) {
-              if (chat.isFriendHidden(friend['user_id'].toString())) return false;
               final name = (friend['nickname'] ?? friend['user_id']).toString().toLowerCase();
               final id = friend['user_id'].toString().toLowerCase();
               return query.isEmpty || name.contains(query) || id.contains(query);
@@ -2199,7 +2198,6 @@ Widget voiceHoldButton() {
           child: Obx(() {
             final query = _mobileSearchQuery.trim().toLowerCase();
             final friends = chat.friends.where((friend) {
-              if (chat.isFriendHidden(friend['user_id'].toString())) return false;
               final name = (friend['nickname'] ?? friend['user_id']).toString().toLowerCase();
               final id = friend['user_id'].toString().toLowerCase();
               return query.isEmpty || name.contains(query) || id.contains(query);
@@ -2476,7 +2474,7 @@ Widget voiceHoldButton() {
             final groupSelected = selectedId == groupPeerId;
             final unreadMap = chat.unread.value;
             final visibleFriends = chat.friends
-                .where((friend) => !chat.isFriendHidden(friend['user_id'].toString()))
+                .where((friend) => !chat.isConversationHidden(friend['user_id'].toString()))
                 .toList();
 
             return ListView(
@@ -2658,14 +2656,14 @@ Widget voiceHoldButton() {
                       unreadCount: count,
                       onTap: () => _selectAndClose(() => chat.selectFriend(id)),
                       trailing: PopupMenuButton<String>(
-                        tooltip: '好友操作',
+                        tooltip: '会话操作',
                         onSelected: (action) async {
                           if (action == 'hide') {
                             final confirmed = await showDialog<bool>(
                               context: context,
                               builder: (dialogContext) => AlertDialog(
-                                title: const Text('从我的列表移除？'),
-                                content: Text('将从你的好友列表中隐藏“$name”。不会删除好友关系，对方不会受到影响。'),
+                                title: const Text('从消息列表移除？'),
+                                content: Text('将从消息列表中移除与“$name”的会话。好友仍保留在通讯录中，不会解除好友关系。'),
                                 actions: [
                                   TextButton(
                                     onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -2679,12 +2677,12 @@ Widget voiceHoldButton() {
                               ),
                             );
                             if (confirmed == true) {
-                              await chat.hideFriendLocally(id);
+                              await chat.hideConversationLocally(id);
                             }
                           }
                         },
                         itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'hide', child: Text('从我的列表移除')),
+                          PopupMenuItem(value: 'hide', child: Text('从消息列表移除')),
                         ],
                       ),
                     );
