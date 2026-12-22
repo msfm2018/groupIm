@@ -400,7 +400,8 @@ class ChatController {
           // "disconnected" contains the substring "connected". Match exact
           // states so a transient outage is never mistaken for success.
           callStatus.value = '网络暂时中断，正在尝试恢复…';
-          _callDisconnectTimer ??= Timer(const Duration(seconds: 12), () {
+          _callDisconnectTimer?.cancel();
+          _callDisconnectTimer = Timer(const Duration(seconds: 12), () {
             final latest = _callService?.connectionState.toLowerCase() ?? '';
             if (latest == 'disconnected' && callState.value != 'idle') {
               status.value = '网络中断，通话已结束';
@@ -409,7 +410,8 @@ class ChatController {
           });
         } else if (state == 'failed') {
           callStatus.value = '媒体连接暂时失败，正在等待网络恢复…';
-          _callDisconnectTimer ??= Timer(const Duration(seconds: 12), () {
+          _callDisconnectTimer?.cancel();
+          _callDisconnectTimer = Timer(const Duration(seconds: 12), () {
             final latest = _callService?.connectionState.toLowerCase() ?? '';
             if (latest == 'failed' && callState.value != 'idle') {
               status.value = '点对点媒体连接失败，请重试';
