@@ -1,4 +1,4 @@
-# groupIm
+# groupIm  $env:CL = "/wd4819"
 
 一个基于 Flutter + Erlang/OTP + Cowboy + Mnesia 的即时通讯项目。客户端使用 RxFlare 管理响应式状态、RxWS 承载 WebSocket 通信，支持文字、图片、视频、文件、语音消息及一对一 WebRTC 音视频通话。
 
