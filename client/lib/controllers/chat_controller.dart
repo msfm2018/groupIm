@@ -743,11 +743,11 @@ class ChatController {
     }
   }
 
-  void _incUnread(String fromId) {
-    if (fromId.isEmpty || fromId == username.value) return;
-    if (selectedFriend.value == fromId) return; // 正在看这个会话，不算未读
+  void _incUnread(String peerId) {
+    if (peerId.isEmpty || peerId == username.value) return;
+    if (selectedFriend.value == peerId) return; // 正在看这个会话，不算未读
     final next = Map<String, int>.from(unread.value);
-    next[fromId] = (next[fromId] ?? 0) + 1;
+    next[peerId] = (next[peerId] ?? 0) + 1;
     unread.value = next;
   }
 
