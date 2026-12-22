@@ -249,12 +249,15 @@ class _ChatPageState extends State<ChatPage> {
                       }
                     },
                     itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'friend', child: ListTile(
-                        leading: Icon(Icons.person_add_alt_1), title: Text('添加朋友'), dense: true)),
-                      PopupMenuItem(value: 'group', child: ListTile(
-                        leading: Icon(Icons.groups_outlined), title: Text('创建群聊'), dense: true)),
-                      PopupMenuItem(value: 'refresh', child: ListTile(
-                        leading: Icon(Icons.refresh), title: Text('刷新消息'), dense: true)),
+                      PopupMenuItem(value: 'friend', child: Row(children: [
+                      Icon(Icons.person_add_alt_1), SizedBox(width: 12), Text('添加朋友'),
+                    ])),
+                    PopupMenuItem(value: 'group', child: Row(children: [
+                      Icon(Icons.groups_outlined), SizedBox(width: 12), Text('创建群聊'),
+                    ])),
+                    PopupMenuItem(value: 'refresh', child: Row(children: [
+                      Icon(Icons.refresh), SizedBox(width: 12), Text('刷新消息'),
+                    ])),
                     ],
                   ),
                 if (_mobileConversationOpen)
@@ -309,20 +312,12 @@ class _ChatPageState extends State<ChatPage> {
             unselectedFontSize: 11,
             iconSize: 22,
             items: const [
-              BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_outline), activeIcon: Icon(Icons.chat_bubble), label: '微信'),
+              BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_outline), activeIcon: Icon(Icons.chat_bubble), label: '消息'),
               BottomNavigationBarItem(icon: Icon(Icons.contacts_outlined), activeIcon: Icon(Icons.contacts), label: '通讯录'),
               BottomNavigationBarItem(icon: Icon(Icons.explore_outlined), activeIcon: Icon(Icons.explore), label: '发现'),
               BottomNavigationBarItem(icon: Icon(Icons.person_outline), activeIcon: Icon(Icons.person), label: '我'),
             ],
           ),
-        );
-      }),
-      // 窄屏用 Drawer 放好友列表
-      drawer: Rx(() {
-        if (!chat.loggedIn.value || _isWide) return const SizedBox.shrink();
-        return Drawer(
-          width: math.min(300, MediaQuery.sizeOf(context).width * 0.82),
-          child: SafeArea(child: friendPanel()),
         );
       }),
       body: Rx(() {
@@ -510,7 +505,7 @@ class _ChatPageState extends State<ChatPage> {
                   title: const Text('群聊'),
                   subtitle: Text('${chat.privateGroups.length} 个群聊'),
                   trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
-                  onTap: () => setState(() => _mobileTab = 2),
+                  onTap: _showMobileGroupsSheet,
                 ),
                 const Divider(height: 1, indent: 72),
                 const Padding(
@@ -548,7 +543,7 @@ class _ChatPageState extends State<ChatPage> {
     ),
   );
 
-  Widget _showFriendRequestsSheet() {
+  void _showFriendRequestsSheet() {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -592,7 +587,6 @@ class _ChatPageState extends State<ChatPage> {
         ),
       ),
     );
-    return const SizedBox.shrink();
   }
 
   Widget _mobileDiscoverPage() => Container(
@@ -602,41 +596,36 @@ class _ChatPageState extends State<ChatPage> {
         const SizedBox(height: 10),
         ListTile(
           tileColor: Colors.white,
-          leading: _mobileAvatar('朋友圈', color: const Color(0xFF5B8CFF)),
-          title: const Text('朋友圈'),
+          leading: _mobileAvatar('公共群聊', group: true),
+          title: const Text('公共群聊'),
+          subtitle: const Text('进入所有在线成员可见的群聊'),
           trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
-          onTap: () {},
+          onTap: () => _selectAndClose(chat.selectGroup),
         ),
         const SizedBox(height: 10),
         ListTile(
           tileColor: Colors.white,
-          leading: _mobileAvatar('扫一扫', color: const Color(0xFF07C160)),
-          title: const Text('扫一扫'),
-          trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
-          onTap: () {},
-        ),
-        ListTile(
-          tileColor: Colors.white,
-          leading: _mobileAvatar('摇一摇', color: const Color(0xFF07C160)),
-          title: const Text('摇一摇'),
-          trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
-          onTap: () {},
-        ),
-        const SizedBox(height: 10),
-        ListTile(
-          tileColor: Colors.white,
-          leading: _mobileAvatar('群聊', group: true),
-          title: const Text('群聊'),
+          leading: _mobileAvatar('我的群聊', group: true),
+          title: const Text('我的群聊'),
           subtitle: Text('${chat.privateGroups.length} 个群组'),
           trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
-          onTap: () => _showMobileGroupsSheet(),
+          onTap: _showMobileGroupsSheet,
         ),
+        const SizedBox(height: 10),
         ListTile(
           tileColor: Colors.white,
-          leading: _mobileAvatar('添加好友', color: const Color(0xFFFA9D3B)),
+          leading: _mobileAvatar('添加朋友', color: const Color(0xFFFA9D3B)),
           title: const Text('添加朋友'),
           trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
           onTap: _showAddFriendDialog,
+        ),
+        const SizedBox(height: 10),
+        ListTile(
+          tileColor: Colors.white,
+          leading: _mobileAvatar('摄像头', color: const Color(0xFF5B8CFF)),
+          title: const Text('摄像头预览'),
+          trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
+          onTap: _showCameraPreview,
         ),
       ],
     ),
@@ -703,7 +692,7 @@ class _ChatPageState extends State<ChatPage> {
                     children: [
                       Text(nickname, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 7),
-                      Text('微信号：${chat.username.value}',
+                      Text('账号：${chat.username.value}',
                         style: const TextStyle(fontSize: 13, color: Color(0xFF999999))),
                     ],
                   ),
@@ -718,16 +707,10 @@ class _ChatPageState extends State<ChatPage> {
         const SizedBox(height: 10),
         ListTile(
           tileColor: Colors.white,
-          leading: _mobileAvatar('服务', color: const Color(0xFF07C160)),
-          title: const Text('服务'),
+          leading: _mobileAvatar('个人资料', color: const Color(0xFF07C160)),
+          title: const Text('个人资料'),
           trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
-        ),
-        const SizedBox(height: 10),
-        ListTile(
-          tileColor: Colors.white,
-          leading: _mobileAvatar('设置', color: const Color(0xFF8A8A8A)),
-          title: const Text('设置'),
-          trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
+          onTap: _showProfileDialog,
         ),
         ListTile(
           tileColor: Colors.white,
