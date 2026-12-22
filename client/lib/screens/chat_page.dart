@@ -34,6 +34,8 @@ class _ChatPageState extends State<ChatPage> {
   bool registerMode = false;
   final messageController = TextEditingController();
   bool voiceMode = false; // true：显示“按住 说话”
+  int _mobileTab = 0;
+  bool _mobileConversationOpen = false;
   double _downY = 0;
 
   /// 宽屏（桌面 / 平板横屏）阈值
@@ -199,6 +201,7 @@ class _ChatPageState extends State<ChatPage> {
   void _selectAndClose(VoidCallback select) {
     select();
     if (!_isWide) {
+      setState(() => _mobileConversationOpen = true);
       _scaffoldKey.currentState?.closeDrawer();
     }
   }
@@ -213,30 +216,30 @@ class _ChatPageState extends State<ChatPage> {
           : AppBar(
               backgroundColor: const Color(0xFFF7F8FA),
               elevation: 0,
-              title: const Text('groupIm'),
-              leading: Rx(() {
-                if (!chat.loggedIn.value) return const SizedBox.shrink();
-                return IconButton(
-                  icon: const Icon(Icons.menu),
-                  onPressed: () => _scaffoldKey.currentState?.openDrawer(),
-                );
-              }),
+              title: Text(_mobileConversationOpen
+                  ? _mobileChatTitle()
+                  : const ['消息', '通讯录', '发现', '我的'][_mobileTab]),
+              leading: _mobileConversationOpen
+                  ? IconButton(
+                      tooltip: '返回会话列表',
+                      icon: const Icon(Icons.arrow_back),
+                      onPressed: () => setState(() => _mobileConversationOpen = false),
+                    )
+                  : null,
               actions: [
-                Obx(() {
-                  final id = chat.selectedFriend.value;
-                  var canCall = false;
-                  for (var i = 0; i < chat.friends.length; i++) {
-                    final friend = chat.friends[i];
-                    if (friend['user_id'] == id &&
-                        friend['online'] == true) {
-                      canCall = true;
-                      break;
-                    }
-                  }
-                  if (!canCall) return const SizedBox.shrink();
-                  return Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
+                if (!_mobileConversationOpen && _mobileTab == 0)
+                  IconButton(
+                    tooltip: '发起聊天 / 添加好友',
+                    onPressed: _showAddFriendDialog,
+                    icon: const Icon(Icons.person_add_alt_1),
+                  ),
+                if (_mobileConversationOpen)
+                  Obx(() {
+                    final id = chat.selectedFriend.value;
+                    final online = chat.friends.any((f) =>
+                        f['user_id'] == id && f['online'] == true);
+                    if (!online) return const SizedBox.shrink();
+                    return Row(mainAxisSize: MainAxisSize.min, children: [
                       IconButton(
                         tooltip: '语音通话',
                         onPressed: () => chat.startCall(id),
@@ -247,21 +250,30 @@ class _ChatPageState extends State<ChatPage> {
                         onPressed: () => chat.startCall(id, video: true),
                         icon: const Icon(Icons.videocam_rounded),
                       ),
-                    ],
-                  );
-                }),
-                IconButton(
-                  tooltip: '摄像头预览',
-                  onPressed: _showCameraPreview,
-                  icon: const Icon(Icons.camera_alt_outlined),
-                ),
-                IconButton(
-                  tooltip: '退出登录',
-                  onPressed: chat.disconnect,
-                  icon: const Icon(Icons.logout),
-                ),
+                    ]);
+                  }),
+                if (!_mobileConversationOpen && _mobileTab == 3)
+                  IconButton(
+                    tooltip: '摄像头预览',
+                    onPressed: _showCameraPreview,
+                    icon: const Icon(Icons.camera_alt_outlined),
+                  ),
               ],
             ),
+      bottomNavigationBar: Rx(() {
+        if (_isWide || !chat.loggedIn.value || _mobileConversationOpen ||
+            chat.callState.value != 'idle') return const SizedBox.shrink();
+        return NavigationBar(
+          selectedIndex: _mobileTab,
+          onDestinationSelected: (index) => setState(() => _mobileTab = index),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: '消息'),
+            NavigationDestination(icon: Icon(Icons.contacts_outlined), selectedIcon: Icon(Icons.contacts), label: '通讯录'),
+            NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: '发现'),
+            NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: '我的'),
+          ],
+        );
+      }),
       // 窄屏用 Drawer 放好友列表
       drawer: Rx(() {
         if (!chat.loggedIn.value || _isWide) return const SizedBox.shrink();
@@ -271,13 +283,120 @@ class _ChatPageState extends State<ChatPage> {
         );
       }),
       body: Rx(() {
-        if (!chat.loggedIn.value) {
-          return loginView();
+        if (!chat.loggedIn.value) return loginView();
+        if (_isWide) return chatView();
+        if (_mobileConversationOpen) return chatView();
+        switch (_mobileTab) {
+          case 0:
+            return _mobileMessagesPage();
+          case 1:
+            return _mobileContactsPage();
+          case 2:
+            return _mobileDiscoverPage();
+          default:
+            return _mobileMePage();
         }
-        return chatView();
       }),
     );
   }
+
+  String _mobileChatTitle() {
+    final id = chat.selectedFriend.value;
+    if (id == groupPeerId) return '公共群聊';
+    for (final group in chat.privateGroups) {
+      if (group['group_id'] == id) return (group['name'] ?? id).toString();
+    }
+    for (final friend in chat.friends) {
+      if (friend['user_id'] == id) return (friend['nickname'] ?? id).toString();
+    }
+    return id.isEmpty ? '聊天' : id;
+  }
+
+  Widget _mobileMessagesPage() => Column(
+    children: [
+      _mobileSearchBar('搜索聊天'),
+      Expanded(child: friendPanel()),
+    ],
+  );
+
+  Widget _mobileContactsPage() => Column(
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+        child: Row(children: [
+          Expanded(child: Text('新的朋友', style: Theme.of(context).textTheme.titleMedium)),
+          if (chat.pendingRequests.isNotEmpty)
+            CircleAvatar(radius: 12, backgroundColor: Colors.red,
+              child: Text('${chat.pendingRequests.length}', style: const TextStyle(color: Colors.white, fontSize: 11))),
+          IconButton(onPressed: _showAddFriendDialog, icon: const Icon(Icons.person_add_alt_1)),
+        ]),
+      ),
+      const Divider(height: 1),
+      Expanded(child: friendPanel()),
+    ],
+  );
+
+  Widget _mobileDiscoverPage() => ListView(
+    children: [
+      const SizedBox(height: 12),
+      ListTile(
+        leading: const CircleAvatar(backgroundColor: Color(0xFFE7F5EC), child: Icon(Icons.groups_rounded, color: Color(0xFF07C160))),
+        title: const Text('公开群聊'),
+        subtitle: const Text('进入 GroupIM 公共群'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () { chat.selectGroup(); setState(() { _mobileConversationOpen = true; }); },
+      ),
+      const Divider(indent: 72),
+      ListTile(
+        leading: const CircleAvatar(backgroundColor: Color(0xFFEAF1FF), child: Icon(Icons.group_add_outlined, color: Color(0xFF3977D5))),
+        title: const Text('我的群组'),
+        subtitle: Text('${chat.privateGroups.length} 个群组'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () { setState(() => _mobileTab = 0); },
+      ),
+      const Divider(indent: 72),
+      ListTile(
+        leading: const CircleAvatar(backgroundColor: Color(0xFFFFF3E5), child: Icon(Icons.person_add_alt_1, color: Color(0xFFE49A32))),
+        title: const Text('添加好友'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: _showAddFriendDialog,
+      ),
+    ],
+  );
+
+  Widget _mobileMePage() => ListView(
+    children: [
+      const SizedBox(height: 18),
+      ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        leading: CircleAvatar(radius: 30, backgroundColor: const Color(0xFFE7F5EC),
+          child: Text(chat.nickname.value.isEmpty ? '?' : chat.nickname.value.characters.first,
+            style: const TextStyle(fontSize: 24, color: Color(0xFF078B49)))),
+        title: Text(chat.nickname.value, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 18)),
+        subtitle: Text('账号：${chat.username.value}'),
+      ),
+      const Divider(height: 12),
+      ListTile(leading: const Icon(Icons.videocam_outlined), title: const Text('摄像头预览'), trailing: const Icon(Icons.chevron_right), onTap: _showCameraPreview),
+      ListTile(leading: const Icon(Icons.settings_outlined), title: const Text('设置'), subtitle: const Text('当前账号与应用设置')),
+      ListTile(leading: const Icon(Icons.logout_rounded, color: Colors.red), title: const Text('退出登录', style: TextStyle(color: Colors.red)), onTap: chat.disconnect),
+    ],
+  );
+
+  Widget _mobileSearchBar(String hint) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+    child: TextField(
+      readOnly: true,
+      onTap: _showAddFriendDialog,
+      decoration: InputDecoration(
+        hintText: hint,
+        prefixIcon: const Icon(Icons.search),
+        isDense: true,
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+      ),
+    ),
+  );
 
   Widget loginView() {
     final maxW = math.min(360.0, MediaQuery.sizeOf(context).width - 32);
