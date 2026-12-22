@@ -487,6 +487,8 @@ handle_msg(#{<<"type">> := <<"rtc_ice_config_request">>,
              <<"request_id">> := RequestId}, State)
         when is_binary(RequestId), byte_size(RequestId) >= 8,
              byte_size(RequestId) =< 128 ->
+    io:format("[TURN] ICE 配置请求已收到 user_id=~p request_id=~p~n",
+              [maps:get(user_id, State, undefined), RequestId]),
     issue_turn_ice_config(RequestId, State);
 
 %% ============================================================
@@ -802,6 +804,7 @@ send_json(Data, State) ->
 
 issue_turn_ice_config(RequestId, State) ->
     Now = erlang:monotonic_time(millisecond),
+    io:format("[TURN] 开始签发 ICE 配置 request_id=~p~n", [RequestId]),
     LastIssued = maps:get(turn_config_last_issued_at, State, undefined),
     case LastIssued of
         Last when is_integer(Last), Now - Last < 3000 ->
@@ -825,6 +828,8 @@ issue_turn_ice_config(RequestId, State) ->
                           <<"credential">> => Password}
                         | optional_turn_tcp_server(Username, Password)
                     ],
+                    io:format("[TURN] ICE 配置签发成功 user_id=~p request_id=~p server_count=~p ttl_seconds=3600~n",
+                              [UserId, RequestId, length(IceServers)]),
                     Reply = #{
                         <<"type">> => <<"rtc_ice_config">>,
                         <<"request_id">> => RequestId,
@@ -835,6 +840,8 @@ issue_turn_ice_config(RequestId, State) ->
                         turn_config_last_issued_at => Now
                     });
                 _ ->
+                    io:format("[TURN] 配置缺失：GROUPIM_TURN_SECRET 或 GROUPIM_TURN_URL 未设置 request_id=~p~n",
+                              [RequestId]),
                     send_turn_error(RequestId,
                         <<"TURN 服务未配置，请检查服务器环境变量 GROUPIM_TURN_SECRET 和 GROUPIM_TURN_URL">>,
                         State#{turn_config_last_issued_at => Now})
