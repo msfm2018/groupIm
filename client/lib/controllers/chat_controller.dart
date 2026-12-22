@@ -640,7 +640,6 @@ class ChatController {
   void selectFriend(String friendId) {
     selectedFriend.value = friendId;
     messages.clear();
-    conversationLastMessages.value = {};
     _historyCursor = null;
     historyHasMore.value = false;
     historyLoading.value = false;
@@ -1526,6 +1525,7 @@ class ChatController {
     groupMemberRows.clear();
     selectedFriend.value = '';
     messages.clear();
+    conversationLastMessages.value = {};
     _historyCursor = null;
     historyHasMore.value = false;
     historyLoading.value = false;
