@@ -2473,6 +2473,9 @@ Widget voiceHoldButton() {
             final selectedId = chat.selectedFriend.value;
             final groupSelected = selectedId == groupPeerId;
             final unreadMap = chat.unread.value;
+            final visibleFriends = chat.friends
+                .where((friend) => !chat.isFriendHidden(friend['user_id'].toString()))
+                .toList();
 
             return ListView(
               children: [
@@ -2606,7 +2609,7 @@ Widget voiceHoldButton() {
                   }),
                   const Divider(height: 1),
                 ],
-                if (chat.friends.isEmpty)
+                if (visibleFriends.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(20),
                     child: Text(
@@ -2616,7 +2619,7 @@ Widget voiceHoldButton() {
                     ),
                   )
                 else
-                  ...chat.friends.map((friend) {
+                  ...visibleFriends.map((friend) {
                     final id = friend['user_id'].toString();
                     final name = (friend['nickname'] ?? id).toString();
                     final isOnline = friend['online'] == true;
@@ -2652,7 +2655,36 @@ Widget voiceHoldButton() {
                       ),
                       unreadCount: count,
                       onTap: () => _selectAndClose(() => chat.selectFriend(id)),
-                    );
+                      trailing: PopupMenuButton<String>(
+                        tooltip: '好友操作',
+                        onSelected: (action) async {
+                          if (action == 'hide') {
+                            final confirmed = await showDialog<bool>(
+                              context: context,
+                              builder: (dialogContext) => AlertDialog(
+                                title: const Text('从我的列表移除？'),
+                                content: Text('将从你的好友列表中隐藏“$name”。不会删除好友关系，对方不会受到影响。'),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                                    child: const Text('取消'),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () => Navigator.of(dialogContext).pop(true),
+                                    child: const Text('移除'),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (confirmed == true) {
+                              await chat.hideFriendLocally(id);
+                            }
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'hide', child: Text('从我的列表移除')),
+                        ],
+                      ),
                   }),
               ],
             );
@@ -2843,6 +2875,7 @@ Widget voiceHoldButton() {
     required Widget leading,
     required int unreadCount,
     required VoidCallback onTap,
+    Widget? trailing,
   }) {
     final scheme = Theme.of(context).colorScheme;
 
@@ -2902,7 +2935,8 @@ Widget voiceHoldButton() {
                       style: const TextStyle(color: Colors.white, fontSize: 12),
                     ),
                   ),
-                if (selected)
+                if (trailing != null) trailing!,
+                if (selected && trailing == null)
                   Icon(Icons.check_circle, color: scheme.primary, size: 22),
               ],
             ),
