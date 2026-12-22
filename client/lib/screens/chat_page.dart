@@ -33,6 +33,8 @@ class _ChatPageState extends State<ChatPage> {
   final nicknameController = TextEditingController();
   bool registerMode = false;
   final messageController = TextEditingController();
+  final _mobileSearchController = TextEditingController();
+  String _mobileSearchQuery = '';
   bool voiceMode = false; // true：显示“按住 说话”
   int _mobileTab = 0;
   bool _mobileConversationOpen = false;
@@ -50,6 +52,7 @@ class _ChatPageState extends State<ChatPage> {
     passwordController.dispose();
     nicknameController.dispose();
     messageController.dispose();
+    _mobileSearchController.dispose();
     super.dispose();
   }
 
@@ -214,11 +217,16 @@ class _ChatPageState extends State<ChatPage> {
       appBar: _isWide
           ? null
           : AppBar(
-              backgroundColor: const Color(0xFFF7F8FA),
+              backgroundColor: Colors.white,
+              foregroundColor: const Color(0xFF191919),
               elevation: 0,
-              title: Text(_mobileConversationOpen
-                  ? _mobileChatTitle()
-                  : const ['消息', '通讯录', '发现', '我的'][_mobileTab]),
+              scrolledUnderElevation: 0,
+              title: Text(
+                _mobileConversationOpen
+                    ? _mobileChatTitle()
+                    : const ['消息', '通讯录', '发现', '我'][_mobileTab],
+                style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w600),
+              ),
               leading: _mobileConversationOpen
                   ? IconButton(
                       tooltip: '返回会话列表',
@@ -228,10 +236,26 @@ class _ChatPageState extends State<ChatPage> {
                   : null,
               actions: [
                 if (!_mobileConversationOpen && _mobileTab == 0)
-                  IconButton(
-                    tooltip: '发起聊天 / 添加好友',
-                    onPressed: _showAddFriendDialog,
-                    icon: const Icon(Icons.person_add_alt_1),
+                  PopupMenuButton<String>(
+                    tooltip: '更多',
+                    icon: const Icon(Icons.add_circle_outline_rounded),
+                    onSelected: (action) {
+                      if (action == 'friend') {
+                        _showAddFriendDialog();
+                      } else if (action == 'group') {
+                        _showCreateGroupDialog();
+                      } else if (action == 'refresh') {
+                        chat.requestOnlineList();
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'friend', child: ListTile(
+                        leading: Icon(Icons.person_add_alt_1), title: Text('添加朋友'), dense: true)),
+                      PopupMenuItem(value: 'group', child: ListTile(
+                        leading: Icon(Icons.groups_outlined), title: Text('创建群聊'), dense: true)),
+                      PopupMenuItem(value: 'refresh', child: ListTile(
+                        leading: Icon(Icons.refresh), title: Text('刷新消息'), dense: true)),
+                    ],
                   ),
                 if (_mobileConversationOpen)
                   Obx(() {
@@ -263,15 +287,34 @@ class _ChatPageState extends State<ChatPage> {
       bottomNavigationBar: Rx(() {
         if (_isWide || !chat.loggedIn.value || _mobileConversationOpen ||
             chat.callState.value != 'idle') return const SizedBox.shrink();
-        return NavigationBar(
-          selectedIndex: _mobileTab,
-          onDestinationSelected: (index) => setState(() => _mobileTab = index),
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat_bubble), label: '消息'),
-            NavigationDestination(icon: Icon(Icons.contacts_outlined), selectedIcon: Icon(Icons.contacts), label: '通讯录'),
-            NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: '发现'),
-            NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: '我的'),
-          ],
+        return Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(top: BorderSide(color: Color(0xFFEDEDED), width: 0.6)),
+          ),
+          child: BottomNavigationBar(
+            currentIndex: _mobileTab,
+            onTap: (index) => setState(() {
+              _mobileTab = index;
+              _mobileConversationOpen = false;
+              _mobileSearchController.clear();
+              _mobileSearchQuery = '';
+            }),
+            type: BottomNavigationBarType.fixed,
+            backgroundColor: Colors.white,
+            elevation: 0,
+            selectedItemColor: const Color(0xFF07C160),
+            unselectedItemColor: const Color(0xFF777777),
+            selectedFontSize: 11,
+            unselectedFontSize: 11,
+            iconSize: 22,
+            items: const [
+              BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_outline), activeIcon: Icon(Icons.chat_bubble), label: '微信'),
+              BottomNavigationBarItem(icon: Icon(Icons.contacts_outlined), activeIcon: Icon(Icons.contacts), label: '通讯录'),
+              BottomNavigationBarItem(icon: Icon(Icons.explore_outlined), activeIcon: Icon(Icons.explore), label: '发现'),
+              BottomNavigationBarItem(icon: Icon(Icons.person_outline), activeIcon: Icon(Icons.person), label: '我'),
+            ],
+          ),
         );
       }),
       // 窄屏用 Drawer 放好友列表
@@ -312,91 +355,483 @@ class _ChatPageState extends State<ChatPage> {
     return id.isEmpty ? '聊天' : id;
   }
 
-  Widget _mobileMessagesPage() => Column(
-    children: [
-      _mobileSearchBar('搜索聊天'),
-      Expanded(child: friendPanel()),
-    ],
+  Widget _mobileMessagesPage() => Container(
+    color: Colors.white,
+    child: Column(
+      children: [
+        _mobileSearchBar('搜索'),
+        Expanded(
+          child: Obx(() {
+            final lastMessages = chat.conversationLastMessages.value;
+            final unread = chat.unread.value;
+            final query = _mobileSearchQuery.trim().toLowerCase();
+            final entries = <Map<String, dynamic>>[
+              {
+                'id': groupPeerId,
+                'title': '公共群聊',
+                'group': true,
+                'subtitle': 'GroupIM 公共群',
+              },
+              ...chat.privateGroups.map((group) => {
+                    'id': group['group_id'].toString(),
+                    'title': (group['name'] ?? group['group_id']).toString(),
+                    'group': true,
+                    'subtitle': '群聊 · ${group['owner_id'] == chat.username.value ? '群主' : '群成员'}',
+                  }),
+              ...chat.friends.map((friend) => {
+                    'id': friend['user_id'].toString(),
+                    'title': (friend['nickname'] ?? friend['user_id']).toString(),
+                    'group': false,
+                    'subtitle': friend['online'] == true ? '在线' : '离线',
+                  }),
+            ];
+            entries.sort((a, b) {
+              final aTime = lastMessages[a['id']]?.timestamp ?? 0;
+              final bTime = lastMessages[b['id']]?.timestamp ?? 0;
+              return bTime.compareTo(aTime);
+            });
+            final filtered = entries.where((entry) {
+              if (query.isEmpty) return true;
+              final id = entry['id'].toString().toLowerCase();
+              final title = entry['title'].toString().toLowerCase();
+              final preview = _mobileMessagePreview(lastMessages[entry['id']]).toLowerCase();
+              return id.contains(query) || title.contains(query) || preview.contains(query);
+            }).toList();
+
+            if (filtered.isEmpty) {
+              return const Center(
+                child: Text('没有找到相关会话', style: TextStyle(color: Color(0xFF999999))),
+              );
+            }
+            return ListView.separated(
+              itemCount: filtered.length,
+              separatorBuilder: (_, __) => const Divider(
+                height: 1, thickness: 0.5, indent: 84, color: Color(0xFFEDEDED),
+              ),
+              itemBuilder: (context, index) {
+                final entry = filtered[index];
+                final id = entry['id'].toString();
+                final title = entry['title'].toString();
+                final message = lastMessages[id] as ChatMessage?;
+                final count = unread[id] ?? 0;
+                return InkWell(
+                  onTap: () => _selectAndClose(() {
+                    if (id == groupPeerId) {
+                      chat.selectGroup();
+                    } else {
+                      chat.selectFriend(id);
+                    }
+                  }),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                    child: Row(
+                      children: [
+                        _mobileAvatar(title, group: entry['group'] == true, radius: 26),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 16, color: Color(0xFF191919), fontWeight: FontWeight.w500)),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(_mobileConversationTime(message?.timestamp),
+                                    style: const TextStyle(fontSize: 11, color: Color(0xFF999999))),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(_mobileMessagePreview(message),
+                                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 13, color: Color(0xFF999999))),
+                                  ),
+                                  if (count > 0) ...[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                                      padding: const EdgeInsets.symmetric(horizontal: 5),
+                                      alignment: Alignment.center,
+                                      decoration: const BoxDecoration(color: Color(0xFFFA5151), shape: BoxShape.circle),
+                                      child: Text(count > 99 ? '99+' : '$count',
+                                        style: const TextStyle(color: Colors.white, fontSize: 10, height: 1.2)),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            );
+          }),
+        ),
+      ],
+    ),
   );
 
-  Widget _mobileContactsPage() => Column(
-    children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-        child: Row(children: [
-          Expanded(child: Text('新的朋友', style: Theme.of(context).textTheme.titleMedium)),
-          if (chat.pendingRequests.isNotEmpty)
-            CircleAvatar(radius: 12, backgroundColor: Colors.red,
-              child: Text('${chat.pendingRequests.length}', style: const TextStyle(color: Colors.white, fontSize: 11))),
-          IconButton(onPressed: _showAddFriendDialog, icon: const Icon(Icons.person_add_alt_1)),
-        ]),
-      ),
-      const Divider(height: 1),
-      Expanded(child: friendPanel()),
-    ],
+  Widget _mobileContactsPage() => Container(
+    color: Colors.white,
+    child: Column(
+      children: [
+        _mobileSearchBar('搜索联系人'),
+        Expanded(
+          child: Obx(() {
+            final query = _mobileSearchQuery.trim().toLowerCase();
+            final friends = chat.friends.where((friend) {
+              final name = (friend['nickname'] ?? friend['user_id']).toString().toLowerCase();
+              final id = friend['user_id'].toString().toLowerCase();
+              return query.isEmpty || name.contains(query) || id.contains(query);
+            }).toList();
+            return ListView(
+              children: [
+                ListTile(
+                  leading: _mobileAvatar('新的朋友', color: const Color(0xFFFA9D3B)),
+                  title: const Text('新的朋友'),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (chat.pendingRequests.isNotEmpty)
+                      _mobileUnreadBadge(chat.pendingRequests.length),
+                    const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
+                  ]),
+                  onTap: () => _showFriendRequestsSheet(),
+                ),
+                const Divider(height: 1, indent: 72),
+                ListTile(
+                  leading: _mobileAvatar('群聊', group: true),
+                  title: const Text('群聊'),
+                  subtitle: Text('${chat.privateGroups.length} 个群聊'),
+                  trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
+                  onTap: () => setState(() => _mobileTab = 2),
+                ),
+                const Divider(height: 1, indent: 72),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 18, 16, 8),
+                  child: Text('我的好友', style: TextStyle(fontSize: 13, color: Color(0xFF888888))),
+                ),
+                if (friends.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('暂无匹配的好友', textAlign: TextAlign.center,
+                      style: TextStyle(color: Color(0xFF999999))),
+                  ),
+                ...friends.map((friend) {
+                  final id = friend['user_id'].toString();
+                  final name = (friend['nickname'] ?? id).toString();
+                  return Column(
+                    children: [
+                      ListTile(
+                        leading: _mobileAvatar(name),
+                        title: Text(name),
+                        subtitle: Text(id, style: const TextStyle(fontSize: 12, color: Color(0xFF999999))),
+                        trailing: Icon(Icons.circle, size: 8,
+                          color: friend['online'] == true ? const Color(0xFF07C160) : const Color(0xFFCCCCCC)),
+                        onTap: () => _selectAndClose(() => chat.selectFriend(id)),
+                      ),
+                      const Divider(height: 1, indent: 72),
+                    ],
+                  );
+                }),
+              ],
+            );
+          }),
+        ),
+      ],
+    ),
   );
 
-  Widget _mobileDiscoverPage() => ListView(
-    children: [
-      const SizedBox(height: 12),
-      ListTile(
-        leading: const CircleAvatar(backgroundColor: Color(0xFFE7F5EC), child: Icon(Icons.groups_rounded, color: Color(0xFF07C160))),
-        title: const Text('公开群聊'),
-        subtitle: const Text('进入 GroupIM 公共群'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () { chat.selectGroup(); setState(() { _mobileConversationOpen = true; }); },
+  Widget _showFriendRequestsSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheetContext).height * 0.65,
+          child: Obx(() {
+            if (chat.pendingRequests.isEmpty) {
+              return const Center(child: Text('暂无新的好友申请'));
+            }
+            return ListView(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.all(18),
+                  child: Text('新的朋友', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                ),
+                ...chat.pendingRequests.map((request) {
+                  final id = request['user_id'].toString();
+                  final name = (request['nickname'] ?? id).toString();
+                  return ListTile(
+                    leading: _mobileAvatar(name),
+                    title: Text(name),
+                    subtitle: Text(id),
+                    trailing: Wrap(spacing: 4, children: [
+                      IconButton(
+                        tooltip: '接受',
+                        onPressed: () => chat.acceptFriendRequest(id),
+                        icon: const Icon(Icons.check_circle, color: Color(0xFF07C160)),
+                      ),
+                      IconButton(
+                        tooltip: '拒绝',
+                        onPressed: () => chat.rejectFriendRequest(id),
+                        icon: const Icon(Icons.close, color: Color(0xFF999999)),
+                      ),
+                    ]),
+                  );
+                }),
+              ],
+            );
+          }),
+        ),
       ),
-      const Divider(indent: 72),
-      ListTile(
-        leading: const CircleAvatar(backgroundColor: Color(0xFFEAF1FF), child: Icon(Icons.group_add_outlined, color: Color(0xFF3977D5))),
-        title: const Text('我的群组'),
-        subtitle: Text('${chat.privateGroups.length} 个群组'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () { setState(() => _mobileTab = 0); },
-      ),
-      const Divider(indent: 72),
-      ListTile(
-        leading: const CircleAvatar(backgroundColor: Color(0xFFFFF3E5), child: Icon(Icons.person_add_alt_1, color: Color(0xFFE49A32))),
-        title: const Text('添加好友'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: _showAddFriendDialog,
-      ),
-    ],
+    );
+    return const SizedBox.shrink();
+  }
+
+  Widget _mobileDiscoverPage() => Container(
+    color: const Color(0xFFF5F5F5),
+    child: ListView(
+      children: [
+        const SizedBox(height: 10),
+        ListTile(
+          tileColor: Colors.white,
+          leading: _mobileAvatar('朋友圈', color: const Color(0xFF5B8CFF)),
+          title: const Text('朋友圈'),
+          trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
+          onTap: () {},
+        ),
+        const SizedBox(height: 10),
+        ListTile(
+          tileColor: Colors.white,
+          leading: _mobileAvatar('扫一扫', color: const Color(0xFF07C160)),
+          title: const Text('扫一扫'),
+          trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
+          onTap: () {},
+        ),
+        ListTile(
+          tileColor: Colors.white,
+          leading: _mobileAvatar('摇一摇', color: const Color(0xFF07C160)),
+          title: const Text('摇一摇'),
+          trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
+          onTap: () {},
+        ),
+        const SizedBox(height: 10),
+        ListTile(
+          tileColor: Colors.white,
+          leading: _mobileAvatar('群聊', group: true),
+          title: const Text('群聊'),
+          subtitle: Text('${chat.privateGroups.length} 个群组'),
+          trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
+          onTap: () => _showMobileGroupsSheet(),
+        ),
+        ListTile(
+          tileColor: Colors.white,
+          leading: _mobileAvatar('添加好友', color: const Color(0xFFFA9D3B)),
+          title: const Text('添加朋友'),
+          trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
+          onTap: _showAddFriendDialog,
+        ),
+      ],
+    ),
   );
 
-  Widget _mobileMePage() => ListView(
-    children: [
-      const SizedBox(height: 18),
-      ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        leading: CircleAvatar(radius: 30, backgroundColor: const Color(0xFFE7F5EC),
-          child: Text(chat.nickname.value.isEmpty ? '?' : chat.nickname.value.characters.first,
-            style: const TextStyle(fontSize: 24, color: Color(0xFF078B49)))),
-        title: Text(chat.nickname.value, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 18)),
-        subtitle: Text('账号：${chat.username.value}'),
+  void _showMobileGroupsSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheetContext).height * 0.7,
+          child: Obx(() => ListView(
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(18),
+                child: Text('我的群聊', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              ),
+              ListTile(
+                leading: _mobileAvatar('公共群聊', group: true),
+                title: const Text('公共群聊'),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  _selectAndClose(chat.selectGroup);
+                },
+              ),
+              ...chat.privateGroups.map((group) {
+                final id = group['group_id'].toString();
+                final name = (group['name'] ?? id).toString();
+                return ListTile(
+                  leading: _mobileAvatar(name, group: true),
+                  title: Text(name),
+                  subtitle: Text(id),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    _selectAndClose(() => chat.selectFriend(id));
+                  },
+                );
+              }),
+            ],
+          )),
+        ),
       ),
-      const Divider(height: 12),
-      ListTile(leading: const Icon(Icons.videocam_outlined), title: const Text('摄像头预览'), trailing: const Icon(Icons.chevron_right), onTap: _showCameraPreview),
-      ListTile(leading: const Icon(Icons.settings_outlined), title: const Text('设置'), subtitle: const Text('当前账号与应用设置')),
-      ListTile(leading: const Icon(Icons.logout_rounded, color: Colors.red), title: const Text('退出登录', style: TextStyle(color: Colors.red)), onTap: chat.disconnect),
-    ],
+    );
+  }
+
+  Widget _mobileMePage() => Container(
+    color: const Color(0xFFF5F5F5),
+    child: ListView(
+      children: [
+        Container(
+          color: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 26),
+          child: Obx(() {
+            final nickname = chat.nickname.value.trim().isEmpty
+                ? chat.username.value : chat.nickname.value;
+            return Row(
+              children: [
+                _mobileAvatar(nickname, radius: 32),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(nickname, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 7),
+                      Text('微信号：${chat.username.value}',
+                        style: const TextStyle(fontSize: 13, color: Color(0xFF999999))),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.qr_code_2, color: Color(0xFF999999), size: 24),
+                const SizedBox(width: 8),
+                const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
+              ],
+            );
+          }),
+        ),
+        const SizedBox(height: 10),
+        ListTile(
+          tileColor: Colors.white,
+          leading: _mobileAvatar('服务', color: const Color(0xFF07C160)),
+          title: const Text('服务'),
+          trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
+        ),
+        const SizedBox(height: 10),
+        ListTile(
+          tileColor: Colors.white,
+          leading: _mobileAvatar('设置', color: const Color(0xFF8A8A8A)),
+          title: const Text('设置'),
+          trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
+        ),
+        ListTile(
+          tileColor: Colors.white,
+          leading: _mobileAvatar('摄像头', color: const Color(0xFF8A8A8A)),
+          title: const Text('摄像头预览'),
+          trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
+          onTap: _showCameraPreview,
+        ),
+        const SizedBox(height: 10),
+        ListTile(
+          tileColor: Colors.white,
+          leading: const Icon(Icons.logout_rounded, color: Colors.red),
+          title: const Text('退出登录', style: TextStyle(color: Colors.red)),
+          onTap: chat.disconnect,
+        ),
+      ],
+    ),
   );
 
   Widget _mobileSearchBar(String hint) => Padding(
     padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-    child: TextField(
-      readOnly: true,
-      onTap: _showAddFriendDialog,
-      decoration: InputDecoration(
-        hintText: hint,
-        prefixIcon: const Icon(Icons.search),
-        isDense: true,
-        filled: true,
-        fillColor: Colors.white,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+    child: SizedBox(
+      height: 36,
+      child: TextField(
+        controller: _mobileSearchController,
+        onChanged: (value) => setState(() => _mobileSearchQuery = value),
+        style: const TextStyle(fontSize: 14),
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: const TextStyle(color: Color(0xFF999999), fontSize: 14),
+          prefixIcon: const Icon(Icons.search, size: 19, color: Color(0xFF999999)),
+          suffixIcon: _mobileSearchQuery.isEmpty ? null : IconButton(
+            icon: const Icon(Icons.close, size: 17),
+            onPressed: () {
+              _mobileSearchController.clear();
+              setState(() => _mobileSearchQuery = '');
+            },
+          ),
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 8),
+          filled: true,
+          fillColor: const Color(0xFFF2F2F2),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(7), borderSide: BorderSide.none),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(7), borderSide: BorderSide.none),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(7), borderSide: BorderSide.none),
+        ),
       ),
     ),
   );
+
+  Widget _mobileAvatar(
+    String label, {
+    bool group = false,
+    double radius = 23,
+    Color? color,
+  }) {
+    final background = color ?? (group ? const Color(0xFFDCEFE4) : const Color(0xFFE8E8E8));
+    final initial = label.isEmpty ? '?' : String.fromCharCode(label.runes.first);
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: background,
+      child: group
+          ? Icon(Icons.groups_rounded, color: const Color(0xFF16864A), size: radius * 1.05)
+          : Text(initial, style: TextStyle(
+              color: const Color(0xFF333333),
+              fontSize: radius * 0.78,
+              fontWeight: FontWeight.w500,
+            )),
+    );
+  }
+
+  Widget _mobileUnreadBadge(int count) => Container(
+    constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+    padding: const EdgeInsets.symmetric(horizontal: 5),
+    alignment: Alignment.center,
+    decoration: const BoxDecoration(color: Color(0xFFFA5151), shape: BoxShape.circle),
+    child: Text(count > 99 ? '99+' : '$count',
+      style: const TextStyle(color: Colors.white, fontSize: 10)),
+  );
+
+  String _mobileMessagePreview(ChatMessage? message) {
+    if (message == null) return '点击开始聊天';
+    final prefix = message.isMine(chat.username.value) ? '我：' : '';
+    switch (message.kind) {
+      case MsgKind.image: return '${prefix}[图片]';
+      case MsgKind.video: return '${prefix}[视频]';
+      case MsgKind.voice: return '${prefix}[语音]';
+      case MsgKind.file: return '${prefix}[文件]';
+      case MsgKind.text: return '$prefix${message.message.replaceAll('\n', ' ')}';
+    }
+  }
+
+  String _mobileConversationTime(int? timestamp) {
+    if (timestamp == null || timestamp <= 0) return '';
+    final date = DateTime.fromMillisecondsSinceEpoch(timestamp);
+    final now = DateTime.now();
+    if (date.year == now.year && date.month == now.month && date.day == now.day) {
+      final hour = date.hour.toString().padLeft(2, '0');
+      final minute = date.minute.toString().padLeft(2, '0');
+      return '$hour:$minute';
+    }
+    if (date.year == now.year) return '${date.month}/${date.day}';
+    return '${date.year}/${date.month}/${date.day}';
+  }
 
   Widget loginView() {
     final maxW = math.min(360.0, MediaQuery.sizeOf(context).width - 32);
