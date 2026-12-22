@@ -62,6 +62,10 @@ class ChatController {
   Timer? _callDisconnectTimer;
   Future<void> _callSignalQueue = Future<void>.value();
   WebRtcCallService? _callService;
+  List<Map<String, dynamic>>? _callIceServers;
+  List<Map<String, dynamic>>? _cachedIceServers;
+  DateTime? _cachedIceExpiry;
+  final Map<String, Completer<Map<String, dynamic>>> _pendingIceConfigRequests = {};
   final callMicrophoneEnabled = true.obs;
   final callCameraEnabled = true.obs;
   String? preferredCameraDeviceId;
@@ -160,6 +164,9 @@ class ChatController {
       });
 
       _closeSub = client.onClose.listen((_) {
+        _failPendingIceConfigRequests(StateError('WebSocket 已断开'));
+        _cachedIceServers = null;
+        _cachedIceExpiry = null;
         connected.value = false;
         status.value = '连接已断开';
         if (callState.value != 'idle') {
@@ -311,6 +318,65 @@ class ChatController {
     return base64UrlEncode(bytes).replaceAll('=', '');
   }
 
+  Future<List<Map<String, dynamic>>> _requestIceServers() async {
+    final cached = _cachedIceServers;
+    final expiry = _cachedIceExpiry;
+    if (cached != null && expiry != null &&
+        expiry.isAfter(DateTime.now().add(const Duration(minutes: 5)))) {
+      return List<Map<String, dynamic>>.from(cached);
+    }
+    if (!connected.value || _ws == null) {
+      throw StateError('WebSocket 尚未认证，无法获取 TURN 配置');
+    }
+
+    final requestId = _newCallId();
+    final completer = Completer<Map<String, dynamic>>();
+    _pendingIceConfigRequests[requestId] = completer;
+    _ws!.sendJson({
+      'type': 'rtc_ice_config_request',
+      'request_id': requestId,
+    });
+    try {
+      final response = await completer.future.timeout(
+        const Duration(seconds: 10),
+        onTimeout: () => throw TimeoutException('获取 TURN 配置超时'),
+      );
+      final rawServers = response['ice_servers'];
+      if (rawServers is! List) {
+        throw const FormatException('服务器返回的 ICE 服务器列表无效');
+      }
+      final servers = rawServers
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+      final hasTurn = servers.any((server) {
+        final urls = server['urls']?.toString() ?? '';
+        return urls.startsWith('turn:') &&
+            (server['username']?.toString().isNotEmpty ?? false) &&
+            (server['credential']?.toString().isNotEmpty ?? false);
+      });
+      if (!hasTurn) {
+        throw const FormatException('服务器没有返回有效的 TURN 临时凭据');
+      }
+      final expiresAt = response['expires_at'];
+      if (expiresAt is! int) {
+        throw const FormatException('TURN 凭据缺少有效期');
+      }
+      _cachedIceServers = servers;
+      _cachedIceExpiry = DateTime.fromMillisecondsSinceEpoch(expiresAt * 1000);
+      return List<Map<String, dynamic>>.from(servers);
+    } finally {
+      _pendingIceConfigRequests.remove(requestId);
+    }
+  }
+
+  void _failPendingIceConfigRequests(Object error) {
+    for (final completer in _pendingIceConfigRequests.values) {
+      if (!completer.isCompleted) completer.completeError(error);
+    }
+    _pendingIceConfigRequests.clear();
+  }
+
   Future<void> startCall(String peerId, {bool video = false}) async {
     if (!connected.value || peerId.isEmpty || peerId == username.value ||
         peerId.startsWith('grp_') || peerId == groupPeerId) {
@@ -333,6 +399,15 @@ class ChatController {
       return;
     }
 
+    try {
+      _callIceServers = await _requestIceServers();
+    } catch (error) {
+      callStatus.value = '获取 TURN 配置失败：$error';
+      status.value = callStatus.value;
+      return;
+    }
+    if (!connected.value || callState.value != 'idle') return;
+
     final id = _newCallId();
     _activeCallId = id;
     callPeerId.value = peerId;
@@ -351,6 +426,8 @@ class ChatController {
     final id = _activeCallId;
     if (id == null || callState.value != 'incoming') return;
     try {
+      _callIceServers = await _requestIceServers();
+      if (_activeCallId != id || callState.value != 'incoming') return;
       final service = _createCallService(id);
       await service.acceptIncoming(video: callMedia.value == 'video');
       await service.setMicrophoneEnabled(callMicrophoneEnabled.value);
@@ -388,6 +465,8 @@ class ChatController {
     if (existing != null) return existing;
     final service = WebRtcCallService(
       preferredCameraDeviceId: preferredCameraDeviceId,
+      iceServers: _callIceServers ??
+          (throw StateError('创建 PeerConnection 前尚未获取 TURN 配置')),
       onChanged: () {
         final state = _callService?.connectionState.toLowerCase() ?? 'new';
         debugPrint('Call controller observed peer state=$state');
@@ -523,6 +602,7 @@ class ChatController {
       }
     }
     _activeCallId = null;
+    _callIceServers = null;
     callMicrophoneEnabled.value = true;
     callCameraEnabled.value = true;
     callState.value = 'idle';
@@ -689,6 +769,26 @@ class ChatController {
       final data = jsonDecode(raw) as Map<String, dynamic>;
 
       switch (data['type']) {
+        case 'rtc_ice_config':
+          final requestId = data['request_id']?.toString() ?? '';
+          final pending = _pendingIceConfigRequests[requestId];
+          if (pending != null && !pending.isCompleted) {
+            pending.complete(data);
+          }
+          break;
+
+        case 'error':
+          final requestId = data['request_id']?.toString() ?? '';
+          final pending = _pendingIceConfigRequests[requestId];
+          if (pending != null && !pending.isCompleted) {
+            pending.completeError(
+              StateError(data['msg']?.toString() ?? '获取 TURN 配置失败'),
+            );
+          } else {
+            status.value = data['msg']?.toString() ?? '服务器处理失败';
+          }
+          break;
+
         case 'call_invite':
           if (callState.value != 'idle') {
             final callId = data['call_id']?.toString() ?? '';
