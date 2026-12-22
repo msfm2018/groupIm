@@ -55,13 +55,44 @@ class WebRtcCallService {
     if (_renderersInitialized) return;
     await localRenderer.initialize();
     await remoteRenderer.initialize();
+    localRenderer.onFirstFrameRendered = () {
+      debugPrint(
+        'WebRTC local first video frame: '
+        '${localRenderer.videoWidth}x${localRenderer.videoHeight}',
+      );
+      onChanged?.call();
+    };
+    localRenderer.onResize = () {
+      debugPrint(
+        'WebRTC local video size: '
+        '${localRenderer.videoWidth}x${localRenderer.videoHeight}',
+      );
+      onChanged?.call();
+    };
+    remoteRenderer.onFirstFrameRendered = () {
+      debugPrint(
+        'WebRTC remote first video frame: '
+        '${remoteRenderer.videoWidth}x${remoteRenderer.videoHeight}',
+      );
+      onChanged?.call();
+    };
+    remoteRenderer.onResize = () {
+      debugPrint(
+        'WebRTC remote video size: '
+        '${remoteRenderer.videoWidth}x${remoteRenderer.videoHeight}',
+      );
+      onChanged?.call();
+    };
     _renderersInitialized = true;
   }
 
   /// Enumerates camera inputs exposed by the platform media backend.
   Future<List<MediaDeviceInfo>> listCameras() async {
     final devices = await navigator.mediaDevices.enumerateDevices();
-    return devices.where((device) => device.kind == 'videoinput').toList();
+    final cameras = devices.where((device) => device.kind == 'videoinput').toList();
+    debugPrint('WebRTC camera enumeration: count=${cameras.length}, '
+        'devices=${cameras.map((camera) => '${camera.label} [${camera.deviceId}]').join('; ')}');
+    return cameras;
   }
 
   /// Requests camera permission once when needed so Windows can reveal device
@@ -76,6 +107,8 @@ class WebRtcCallService {
           'audio': false,
           'video': true,
         });
+        debugPrint('WebRTC camera permission probe opened '
+            '${probe.getVideoTracks().length} video track(s)');
       } catch (error) {
         debugPrint('Camera permission probe failed: $error');
       } finally {
@@ -84,6 +117,7 @@ class WebRtcCallService {
             await track.stop();
           }
           await probe.dispose();
+          await Future<void>.delayed(const Duration(milliseconds: 350));
         }
       }
       cameras = await listCameras();
@@ -92,23 +126,66 @@ class WebRtcCallService {
   }
 
   /// Opens a selected local camera without creating a peer connection.
+  /// Windows camera drivers vary widely, so try a modest resolution first and
+  /// retry without optional constraints before reporting a capture failure.
   Future<void> startPreview({String? deviceId}) async {
     if (_closed) throw StateError('通话服务已关闭');
     await initialize();
     if (_localStream != null) await stopPreview();
     _videoEnabled = true;
-    final videoConstraints = <String, dynamic>{
-      'width': {'ideal': 1280},
-      'height': {'ideal': 720},
-      'frameRate': {'ideal': 30, 'max': 30},
-      if (deviceId != null && deviceId.isNotEmpty) 'deviceId': deviceId,
-    };
-    _localStream = await navigator.mediaDevices.getUserMedia({
-      'audio': false,
-      'video': videoConstraints,
-    });
-    localRenderer.srcObject = _localStream;
-    onChanged?.call();
+
+    final selectedId = deviceId?.trim() ?? '';
+    final attempts = <Map<String, dynamic>>[];
+    if (selectedId.isNotEmpty) {
+      attempts.add({
+        'audio': false,
+        'video': {
+          'deviceId': selectedId,
+          'width': {'ideal': 640},
+          'height': {'ideal': 480},
+        },
+      });
+      attempts.add({
+        'audio': false,
+        'video': {'deviceId': selectedId},
+      });
+    } else {
+      attempts.add({
+        'audio': false,
+        'video': {
+          'width': {'ideal': 640},
+          'height': {'ideal': 480},
+        },
+      });
+      attempts.add({'audio': false, 'video': true});
+    }
+
+    Object? lastError;
+    for (var index = 0; index < attempts.length; index++) {
+      try {
+        debugPrint('WebRTC camera preview attempt ${index + 1}/${attempts.length}: '
+            '${attempts[index]}');
+        final stream = await navigator.mediaDevices.getUserMedia(attempts[index]);
+        if (stream.getVideoTracks().isEmpty) {
+          await stream.dispose();
+          throw StateError('摄像头已打开，但没有返回视频轨道');
+        }
+        _localStream = stream;
+        localRenderer.srcObject = stream;
+        debugPrint('WebRTC camera preview stream ready: '
+            'tracks=${stream.getVideoTracks().length}, '
+            'trackSettings=${stream.getVideoTracks().map((track) => track.getSettings()).toList()}');
+        onChanged?.call();
+        return;
+      } catch (error) {
+        lastError = error;
+        debugPrint('WebRTC camera preview attempt ${index + 1} failed: $error');
+        if (index + 1 < attempts.length) {
+          await Future<void>.delayed(Duration(milliseconds: 350 * (index + 1)));
+        }
+      }
+    }
+    throw StateError('无法启动所选摄像头：$lastError');
   }
 
   /// Releases the active preview while keeping renderers available for another
@@ -122,6 +199,7 @@ class WebRtcCallService {
         await track.stop();
       }
       await local.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 250));
     }
     onChanged?.call();
   }
@@ -235,15 +313,19 @@ class WebRtcCallService {
     // never reuse a camera-preview stream (which is intentionally video-only)
     // as a call stream, otherwise the microphone sender is missing.
     if (_localStream == null) {
+      final videoConstraints = <String, dynamic>{
+        // Facing mode is meaningful for mobile front/back cameras, but can
+        // confuse some Windows UVC/virtual-camera drivers.
+        if (video &&
+            (defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS))
+          'facingMode': 'user',
+        'width': {'ideal': 640},
+        'height': {'ideal': 480},
+      };
       _localStream = await navigator.mediaDevices.getUserMedia({
         'audio': true,
-        'video': video
-            ? {
-                'facingMode': 'user',
-                'width': {'ideal': 1280},
-                'height': {'ideal': 720},
-              }
-            : false,
+        'video': video ? videoConstraints : false,
       });
     }
     debugPrint(
@@ -391,6 +473,10 @@ class WebRtcCallService {
     if (_renderersInitialized) {
       localRenderer.srcObject = null;
       remoteRenderer.srcObject = null;
+      localRenderer.onFirstFrameRendered = null;
+      localRenderer.onResize = null;
+      remoteRenderer.onFirstFrameRendered = null;
+      remoteRenderer.onResize = null;
       await localRenderer.dispose();
       await remoteRenderer.dispose();
       _renderersInitialized = false;
