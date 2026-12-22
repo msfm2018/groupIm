@@ -14,3 +14,9 @@ const String groupPeerId = '__group__';
 
 const int maxUploadBytes = 100 * 1024 * 1024;
 
+
+/// Developer-only diagnostic mode: require relay candidates to verify TURN.
+const bool forceTurnRelay = bool.fromEnvironment(
+  'GROUPIM_FORCE_TURN',
+  defaultValue: false,
+);
