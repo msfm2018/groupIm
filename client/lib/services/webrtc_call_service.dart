@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
-import '../core/app_config.dart';
-
 /// Owns the media plane for a one-to-one call. Signaling is supplied by the
 /// authenticated groupIm WebSocket; audio/video packets never pass through
 /// the Erlang server.
@@ -14,12 +12,14 @@ class WebRtcCallService {
     this.onSignal,
     this.onError,
     this.preferredCameraDeviceId,
+    required this.iceServers,
   });
 
   final VoidCallback? onChanged;
   final void Function(String type, Map<String, dynamic> payload)? onSignal;
   final void Function(Object error)? onError;
   final String? preferredCameraDeviceId;
+  final List<Map<String, dynamic>> iceServers;
 
   final RTCVideoRenderer localRenderer = RTCVideoRenderer();
   final RTCVideoRenderer remoteRenderer = RTCVideoRenderer();
@@ -42,15 +42,10 @@ class WebRtcCallService {
   MediaStream? get localStream => _localVideoStream ?? _localStream ?? _previewStream;
   MediaStream? get remoteStream => _remoteStream;
 
-  static Map<String, dynamic> get _peerConfiguration => {
+  Map<String, dynamic> get _peerConfiguration => {
     'iceServers': [
       {'urls': 'stun:stun.l.google.com:19302'},
-      if (turnUrl.isNotEmpty)
-        {
-          'urls': turnUrl,
-          if (turnUsername.isNotEmpty) 'username': turnUsername,
-          if (turnCredential.isNotEmpty) 'credential': turnCredential,
-        },
+      ...iceServers,
     ],
     'sdpSemantics': 'unified-plan',
   };
