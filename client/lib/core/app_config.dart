@@ -1,12 +1,12 @@
 /// Build-time server endpoints. The project intentionally keeps HTTP + ws://
-/// for trusted LAN/private-network deployments; traffic is not encrypted.
+/// for trusted deployments; traffic is not encrypted.
 const String httpBase = String.fromEnvironment(
   'GROUPIM_HTTP_BASE',
-  defaultValue: 'http://127.0.0.1:8080',
+  defaultValue: 'http://8.140.51.191:8080',
 );
 const String wsBase = String.fromEnvironment(
   'GROUPIM_WS_BASE',
-  defaultValue: 'ws://127.0.0.1:8080/ws',
+  defaultValue: 'ws://8.140.51.191:8080/ws',
 );
 
 /// Public lobby ID; private groups use server-generated grp_ IDs.
