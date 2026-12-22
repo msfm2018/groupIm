@@ -490,7 +490,15 @@ class WebRtcCallService {
     };
 
     pc.onConnectionState = (state) {
-      final nextState = state.toString().split('.').last.toLowerCase();
+      // flutter_webrtc Windows may stringify this enum as
+      // "RTCPeerConnectionState.RTCPeerConnectionStateConnected" rather
+      // than simply "connected". Normalize both forms before exposing it
+      // to the controller's state machine.
+      final rawState = state.toString().split('.').last.toLowerCase();
+      final nextState = rawState.replaceFirst(
+        'rtcpeerconnectionstate',
+        '',
+      );
       if (_connectionState != nextState) {
         debugPrint(
           'WebRTC peer connection state: '
