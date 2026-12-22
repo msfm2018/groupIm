@@ -933,8 +933,8 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _desktopNavRail() {
     return Container(
-      width: 72,
-      color: const Color(0xFF252A32),
+      width: 66,
+      color: const Color(0xFFE7E7E7),
       child: SafeArea(
         bottom: false,
         child: Column(
@@ -983,7 +983,7 @@ class _ChatPageState extends State<ChatPage> {
           backgroundColor:
               selected ? const Color(0xFF34433F) : Colors.transparent,
           foregroundColor:
-              selected ? const Color(0xFF20D477) : const Color(0xFFB8C0CC),
+              selected ? const Color(0xFF07A94E) : const Color(0xFF555555),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
@@ -1029,12 +1029,12 @@ class _ChatPageState extends State<ChatPage> {
       }
 
       return Container(
-        height: 76,
-        padding: const EdgeInsets.symmetric(horizontal: 28),
+        height: 64,
+        padding: const EdgeInsets.symmetric(horizontal: 24),
         decoration: const BoxDecoration(
-          color: Color(0xFFFAFBFC),
+          color: Color(0xFFF7F7F7),
           border: Border(
-            bottom: BorderSide(color: Color(0xFFE7EAF0)),
+            bottom: BorderSide(color: Color(0xFFE6E6E6)), 
           ),
         ),
         child: Row(
@@ -1046,9 +1046,9 @@ class _ChatPageState extends State<ChatPage> {
                 children: [
                   Text(title,
                       style: const TextStyle(
-                        fontSize: 18,
+                        fontSize: 16,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF202632),
+                        color: Color(0xFF191919),
                       )),
                   const SizedBox(height: 4),
                   Row(
@@ -1114,18 +1114,18 @@ Widget chatView() {
           children: [
             _desktopNavRail(),
             Container(
-              width: 292,
+              width: 300,
               decoration: const BoxDecoration(
-                color: Color(0xFFFAFBFC),
+                color: Color(0xFFF7F7F7),
                 border: Border(
-                  right: BorderSide(color: Color(0xFFE7EAF0)),
+                  right: BorderSide(color: Color(0xFFE5E5E5)),
                 ),
               ),
               child: friendPanel(),
             ),
             Expanded(
               child: Container(
-                color: const Color(0xFFF5F7FA),
+                color: const Color(0xFFF5F5F5),
                 child: Column(
                   children: [
                     _desktopChatHeader(),
@@ -1598,7 +1598,7 @@ Widget chatView() {
             padding: EdgeInsets.all(_isWide ? 11 : 10),
             decoration: BoxDecoration(
               color: mine ? const Color(0xFF95EC69) : Colors.white,
-              borderRadius: BorderRadius.circular(_isWide ? 12 : 6),
+              borderRadius: BorderRadius.circular(_isWide ? 4 : 6),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1722,10 +1722,10 @@ Widget chatView() {
       top: false,
       child: Container(
         decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
-          border: Border(top: BorderSide(color: theme.dividerColor)),
+          color: Colors.white,
+          border: const Border(top: BorderSide(color: Color(0xFFE5E5E5))),
         ),
-        padding: EdgeInsets.fromLTRB(isWide ? 12 : 8, 8, isWide ? 12 : 8, 8),
+        padding: EdgeInsets.fromLTRB(isWide ? 18 : 8, 10, isWide ? 18 : 8, 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1953,7 +1953,7 @@ Widget voiceHoldButton() {
       final initial = nickname.isNotEmpty ? String.fromCharCode(nickname.runes.first) : '?';
 
       return Material(
-        color: const Color(0xFFF7F8FA),
+        color: const Color(0xFFF7F7F7),
         child: InkWell(
           onTap: _showProfileDialog,
           child: Padding(
@@ -2537,7 +2537,7 @@ Widget voiceHoldButton() {
 
     return Material(
       color: selected
-          ? scheme.primaryContainer.withValues(alpha: 0.55)
+          ? const Color(0xFFE5E5E5)
           : Colors.transparent,
       child: InkWell(
         onTap: onTap,
@@ -2545,8 +2545,8 @@ Widget voiceHoldButton() {
           decoration: BoxDecoration(
             border: Border(
               left: BorderSide(
-                color: selected ? scheme.primary : Colors.transparent,
-                width: 3,
+                color: Colors.transparent,
+                width: 0,
               ),
             ),
           ),
@@ -2583,7 +2583,7 @@ Widget voiceHoldButton() {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.red,
+                      color: const Color(0xFF07C160),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
