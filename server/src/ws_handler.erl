@@ -477,6 +477,19 @@ handle_msg(
     send_json(friend_list_payload(MyId), State);
 
 %% ============================================================
+%% Authenticated, short-lived TURN credentials for WebRTC.
+%% The shared secret remains on the Erlang server and is never sent
+%% to Flutter. Pion expects username = expiry:userid and
+%% password = base64(HMAC-SHA1(shared_secret, username)).
+%% ============================================================
+
+handle_msg(#{<<"type">> := <<"rtc_ice_config_request">>,
+             <<"request_id">> := RequestId}, State)
+        when is_binary(RequestId), byte_size(RequestId) >= 8,
+             byte_size(RequestId) =< 128 ->
+    issue_turn_ice_config(RequestId, State);
+
+%% ============================================================
 %% One-to-one WebRTC call signaling. Sender identity always comes
 %% from the authenticated WebSocket state, never from client JSON.
 %% ============================================================
@@ -786,6 +799,55 @@ friend_list_payload(UserId) ->
 
 send_json(Data, State) ->
     {reply, {text, jsx:encode(Data)}, State}.
+
+issue_turn_ice_config(RequestId, State) ->
+    Now = erlang:monotonic_time(millisecond),
+    LastIssued = maps:get(turn_config_last_issued_at, State, undefined),
+    case LastIssued of
+        Last when is_integer(Last), Now - Last < 3000 ->
+            send_error(<<"TURN 配置请求过于频繁，请稍后重试">>, State);
+        _ ->
+            case {os:getenv("GROUPIM_TURN_SECRET"),
+                  os:getenv("GROUPIM_TURN_URL")} of
+                {Secret, TurnUrl}
+                        when is_list(Secret), Secret =/= [],
+                             is_list(TurnUrl), TurnUrl =/= [] ->
+                    UserId = maps:get(user_id, State),
+                    ExpiresAt = erlang:system_time(second) + 3600,
+                    ExpiryBin = integer_to_binary(ExpiresAt),
+                    Username = <<ExpiryBin/binary, ":", UserId/binary>>,
+                    SecretBin = unicode:characters_to_binary(Secret),
+                    Mac = crypto:mac(hmac, sha, SecretBin, Username),
+                    Password = base64:encode(Mac),
+                    IceServers = [
+                        #{<<"urls">> => unicode:characters_to_binary(TurnUrl),
+                          <<"username">> => Username,
+                          <<"credential">> => Password}
+                        | optional_turn_tcp_server(Username, Password)
+                    ],
+                    Reply = #{
+                        <<"type">> => <<"rtc_ice_config">>,
+                        <<"request_id">> => RequestId,
+                        <<"ice_servers">> => IceServers,
+                        <<"expires_at">> => ExpiresAt
+                    },
+                    send_json(Reply, State#{
+                        turn_config_last_issued_at => Now
+                    });
+                _ ->
+                    send_error(<<"TURN 服务未配置，请检查服务器环境变量 GROUPIM_TURN_SECRET 和 GROUPIM_TURN_URL">>, State)
+            end
+    end.
+
+optional_turn_tcp_server(Username, Password) ->
+    case os:getenv("GROUPIM_TURN_URL_TCP") of
+        TcpUrl when is_list(TcpUrl), TcpUrl =/= [] ->
+            [#{<<"urls">> => unicode:characters_to_binary(TcpUrl),
+               <<"username">> => Username,
+               <<"credential">> => Password}];
+        _ ->
+            []
+    end.
 
 send_error(Message, State) ->
     send_json(#{
