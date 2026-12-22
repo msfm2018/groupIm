@@ -54,6 +54,8 @@ class ChatController {
   Map<String, dynamic>? _historyCursor;
   bool _loadingOlderHistory = false;
   final selectedFriend = ''.rx;
+  final Set<String> _locallyDeletedMessageKeys = <String>{};
+  String? _localDeletionOwner;
 
   // One-to-one WebRTC call state.
   final callState = 'idle'.rx; // idle, outgoing, incoming, connecting, connected
@@ -118,6 +120,7 @@ class ChatController {
       username.value = data['user_id'] ?? data['user'];
       nickname.value = data['nickname'] ?? username.value;
       token.value = data['token'];
+      await _loadLocalDeletedMessages();
       loggedIn.value = true;
       await connect();
     } catch (e) {
@@ -732,7 +735,60 @@ class ChatController {
       ..addAll(updatedFriends);
   }
 
+  String _localMessageKey(ChatMessage message) {
+    final id = message.messageId?.trim() ?? '';
+    if (id.isNotEmpty) return 'id:$id';
+    final fallback = jsonEncode([
+      message.from, message.to, message.peerId,
+      message.timestamp, message.message,
+    ]);
+    return 'local:${base64UrlEncode(utf8.encode(fallback))}';
+  }
+
+  Future<void> _loadLocalDeletedMessages() async {
+    final owner = username.value;
+    _localDeletionOwner = owner;
+    _locallyDeletedMessageKeys.clear();
+    if (owner.isEmpty) return;
+    final preferences = await SharedPreferences.getInstance();
+    if (_localDeletionOwner != owner) return;
+    _locallyDeletedMessageKeys.addAll(
+      preferences.getStringList('groupim.deleted_messages.$owner') ?? const [],
+    );
+  }
+
+  Future<void> deleteMessageLocally(ChatMessage message) async {
+    final owner = username.value;
+    if (owner.isEmpty || owner != _localDeletionOwner) return;
+    final key = _localMessageKey(message);
+    if (!_locallyDeletedMessageKeys.add(key)) return;
+    final preferences = await SharedPreferences.getInstance();
+    final storageKey = 'groupim.deleted_messages.$owner';
+    await preferences.setStringList(
+      storageKey, _locallyDeletedMessageKeys.toList(growable: false),
+    );
+    messages.removeWhere((item) => _localMessageKey(item) == key);
+
+    final current = Map<String, ChatMessage>.from(conversationLastMessages.value);
+    if (_localMessageKey(current[message.peerId] ?? message) == key) {
+      ChatMessage? latest;
+      for (final item in messages) {
+        if (item.peerId == message.peerId &&
+            (latest == null || item.timestamp >= latest.timestamp)) {
+          latest = item;
+        }
+      }
+      if (latest == null) {
+        current.remove(message.peerId);
+      } else {
+        current[message.peerId] = latest;
+      }
+      conversationLastMessages.value = current;
+    }
+  }
+
   void _rememberLastMessage(ChatMessage message) {
+    if (_locallyDeletedMessageKeys.contains(_localMessageKey(message))) return;
     final current = conversationLastMessages.value;
     final previous = current[message.peerId];
     if (previous == null || message.timestamp >= previous.timestamp) {
@@ -762,6 +818,7 @@ class ChatController {
     final seen = <String>{};
     final unique = <ChatMessage>[];
     for (final item in combined) {
+      if (_locallyDeletedMessageKeys.contains(_localMessageKey(item))) continue;
       final key = item.messageId?.isNotEmpty == true
           ? item.messageId!
           : '${item.from}|${item.to}|${item.timestamp}|${item.message}';
@@ -1526,6 +1583,8 @@ class ChatController {
     selectedFriend.value = '';
     messages.clear();
     conversationLastMessages.value = {};
+    _locallyDeletedMessageKeys.clear();
+    _localDeletionOwner = null;
     _historyCursor = null;
     historyHasMore.value = false;
     historyLoading.value = false;
