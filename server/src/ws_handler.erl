@@ -837,7 +837,7 @@ issue_turn_ice_config(RequestId, State) ->
                 _ ->
                     send_turn_error(RequestId,
                         <<"TURN 服务未配置，请检查服务器环境变量 GROUPIM_TURN_SECRET 和 GROUPIM_TURN_URL">>,
-                        State)
+                        State#{turn_config_last_issued_at => Now})
             end
     end.
 
