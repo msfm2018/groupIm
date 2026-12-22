@@ -26,6 +26,8 @@ class WebRtcCallService {
 
   RTCPeerConnection? _peerConnection;
   MediaStream? _localStream;
+  MediaStream? _localVideoStream;
+  MediaStream? _previewStream;
   MediaStream? _remoteStream;
   bool _renderersInitialized = false;
   bool _videoEnabled = false;
@@ -34,10 +36,10 @@ class WebRtcCallService {
   String _connectionState = 'new';
   final List<RTCIceCandidate> _pendingIceCandidates = [];
 
-  bool get hasLocalVideo => _videoEnabled && _localStream != null;
+  bool get hasLocalVideo => _videoEnabled && (_localVideoStream != null || _localStream?.getVideoTracks().isNotEmpty == true);
   bool get isReady => _peerConnection != null;
   String get connectionState => _connectionState;
-  MediaStream? get localStream => _localStream;
+  MediaStream? get localStream => _localVideoStream ?? _localStream ?? _previewStream;
   MediaStream? get remoteStream => _remoteStream;
 
   static Map<String, dynamic> get _peerConfiguration => {
@@ -133,7 +135,7 @@ class WebRtcCallService {
   Future<void> startPreview({String? deviceId}) async {
     if (_closed) throw StateError('通话服务已关闭');
     await initialize();
-    if (_localStream != null) await stopPreview();
+    if (_previewStream != null) await stopPreview();
     _videoEnabled = true;
 
     final selectedId = deviceId?.trim() ?? '';
@@ -172,7 +174,7 @@ class WebRtcCallService {
           await stream.dispose();
           throw StateError('摄像头已打开，但没有返回视频轨道');
         }
-        _localStream = stream;
+        _previewStream = stream;
         localRenderer.srcObject = stream;
         debugPrint('WebRTC camera preview stream ready: '
             'tracks=${stream.getVideoTracks().length}, '
@@ -193,8 +195,8 @@ class WebRtcCallService {
   /// Releases the active preview while keeping renderers available for another
   /// device selection attempt.
   Future<void> stopPreview() async {
-    final local = _localStream;
-    _localStream = null;
+    final local = _previewStream;
+    _previewStream = null;
     if (_renderersInitialized) localRenderer.srcObject = null;
     if (local != null) {
       for (final track in local.getTracks()) {
@@ -314,49 +316,71 @@ class WebRtcCallService {
     await initialize();
     _videoEnabled = video;
 
-    // A call must always acquire its own complete media set. In particular,
-    // never reuse a camera-preview stream (which is intentionally video-only)
-    // as a call stream, otherwise the microphone sender is missing.
-    if (_localStream == null) {
-      final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+    // Windows capture is intentionally split into independent requests.
+    // On some Windows camera backends, getUserMedia(audio:true, video:true)
+    // returns only the microphone even though video-only preview succeeds.
+    // Keeping the source streams separate also avoids losing the video track
+    // when the plugin constructs a mixed stream.
+    final isWindows = defaultTargetPlatform == TargetPlatform.windows;
+    if (_localStream == null && _localVideoStream == null) {
       final selectedCamera = isWindows
           ? (preferredCameraDeviceId?.trim() ?? '')
           : '';
       final videoConstraints = <String, dynamic>{
-        // Use the same enumerated Windows camera device that succeeded in
-        // the preview dialog. Windows' implicit default device is unreliable
-        // on some UVC/virtual-camera drivers.
-        if (video && selectedCamera.isNotEmpty)
-          'deviceId': selectedCamera,
-        if (video &&
+        if (selectedCamera.isNotEmpty) 'deviceId': selectedCamera,
+        if (!isWindows &&
             (defaultTargetPlatform == TargetPlatform.android ||
                 defaultTargetPlatform == TargetPlatform.iOS))
           'facingMode': 'user',
         'width': {'ideal': 640},
         'height': {'ideal': 480},
       };
-      try {
+
+      if (isWindows) {
+        _localStream = await navigator.mediaDevices.getUserMedia({
+          'audio': true,
+          'video': false,
+        });
+        if (video) {
+          try {
+            _localVideoStream = await navigator.mediaDevices.getUserMedia({
+              'audio': false,
+              'video': videoConstraints,
+            });
+          } catch (error) {
+            if (selectedCamera.isEmpty) rethrow;
+            debugPrint('WebRTC selected Windows camera failed, retry default: $error');
+            _localVideoStream = await navigator.mediaDevices.getUserMedia({
+              'audio': false,
+              'video': {
+                'width': {'ideal': 640},
+                'height': {'ideal': 480},
+              },
+            });
+          }
+          if (_localVideoStream!.getVideoTracks().isEmpty) {
+            throw StateError('Windows 摄像头已打开，但没有生成可发送的视频轨道');
+          }
+        }
+      } else {
         _localStream = await navigator.mediaDevices.getUserMedia({
           'audio': true,
           'video': video ? videoConstraints : false,
         });
-      } catch (error) {
-        if (!video || selectedCamera.isEmpty) rethrow;
-        debugPrint('WebRTC selected Windows camera failed, retry default: $error');
-        _localStream = await navigator.mediaDevices.getUserMedia({
-          'audio': true,
-          'video': {
-            'width': {'ideal': 640},
-            'height': {'ideal': 480},
-          },
-        });
       }
     }
+
+    final audioTracks = _localStream?.getAudioTracks() ?? <MediaStreamTrack>[];
+    final videoTracks = [
+      ...?_localVideoStream?.getVideoTracks(),
+      ...?_localStream?.getVideoTracks(),
+    ];
     debugPrint(
-      'WebRTC local media ready: audioTracks=${_localStream!.getAudioTracks().length}, '
-      'videoTracks=${_localStream!.getVideoTracks().length}',
+      'WebRTC local media ready: audioTracks=${audioTracks.length}, '
+      'videoTracks=${videoTracks.length}, '
+      'separateWindowsVideo=${_localVideoStream != null}',
     );
-    localRenderer.srcObject = _localStream;
+    localRenderer.srcObject = _localVideoStream ?? _localStream;
 
     _peerConnection ??= await createPeerConnection(_peerConfiguration);
     final pc = _peerConnection!;
@@ -418,12 +442,18 @@ class WebRtcCallService {
     };
 
     final senders = await pc.getSenders();
-    for (final track in _localStream!.getTracks()) {
-      final alreadyAdded = senders.any((sender) => sender.track?.id == track.id);
-      if (!alreadyAdded) {
-        await pc.addTrack(track, _localStream!);
-        debugPrint('WebRTC local track added: kind=${track.kind}, '
-            'enabled=${track.enabled}');
+    final mediaSources = <MediaStream>[
+      if (_localStream != null) _localStream!,
+      if (_localVideoStream != null) _localVideoStream!,
+    ];
+    for (final source in mediaSources) {
+      for (final track in source.getTracks()) {
+        final alreadyAdded = senders.any((sender) => sender.track?.id == track.id);
+        if (!alreadyAdded) {
+          await pc.addTrack(track, source);
+          debugPrint('WebRTC local track added: kind=${track.kind}, '
+              'enabled=${track.enabled}');
+        }
       }
     }
     onChanged?.call();
@@ -452,13 +482,19 @@ class WebRtcCallService {
   }
 
   Future<void> setCameraEnabled(bool enabled) async {
-    for (final track in _localStream?.getVideoTracks() ?? <MediaStreamTrack>[]) {
+    for (final track in [
+      ...?_localVideoStream?.getVideoTracks(),
+      ...?_localStream?.getVideoTracks(),
+    ]) {
       track.enabled = enabled;
     }
   }
 
   Future<void> switchCamera() async {
-    final tracks = _localStream?.getVideoTracks() ?? <MediaStreamTrack>[];
+    final tracks = [
+      ...?_localVideoStream?.getVideoTracks(),
+      ...?_localStream?.getVideoTracks(),
+    ];
     if (tracks.isNotEmpty) {
       await Helper.switchCamera(tracks.first);
     }
@@ -480,18 +516,36 @@ class WebRtcCallService {
     }
 
     final local = _localStream;
+    final localVideo = _localVideoStream;
+    final preview = _previewStream;
     _localStream = null;
-    if (local != null) {
-      for (final track in local.getTracks()) {
-        await track.stop();
+    _localVideoStream = null;
+    _previewStream = null;
+    final disposedStreams = <MediaStream>{};
+    for (final stream in [local, localVideo, preview].whereType<MediaStream>()) {
+      if (!disposedStreams.add(stream)) continue;
+      for (final track in stream.getTracks()) {
+        try {
+          await track.stop();
+        } catch (error) {
+          debugPrint('WebRTC track stop ignored: $error');
+        }
       }
-      await local.dispose();
+      try {
+        await stream.dispose();
+      } catch (error) {
+        debugPrint('WebRTC stream dispose ignored: $error');
+      }
     }
 
     final remote = _remoteStream;
     _remoteStream = null;
-    if (remote != null && !identical(remote, local)) {
-      await remote.dispose();
+    if (remote != null && !disposedStreams.contains(remote)) {
+      try {
+        await remote.dispose();
+      } catch (error) {
+        debugPrint('WebRTC remote stream dispose ignored: $error');
+      }
     }
 
     if (_renderersInitialized) {
