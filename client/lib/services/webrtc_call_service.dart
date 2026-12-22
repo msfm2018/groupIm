@@ -294,11 +294,27 @@ class WebRtcCallService {
             line is int ? line : null,
           );
           if (_remoteDescriptionSet) {
-            await _peerConnection!.addCandidate(iceCandidate);
-            debugPrint('WebRTC remote ICE candidate added');
+            try {
+              await _peerConnection!.addCandidate(iceCandidate);
+              debugPrint('WebRTC remote ICE candidate added');
+            } catch (error) {
+              // A single stale/duplicate candidate must not tear down an
+              // otherwise viable call. Keep the failure visible for diagnosis.
+              debugPrint(
+                'WebRTC remote ICE candidate rejected (continuing): '
+                'mid=$mid, mline=$line, error=$error',
+              );
+            }
           } else {
+            if (_pendingIceCandidates.length >= 256) {
+              _pendingIceCandidates.removeAt(0);
+              debugPrint('WebRTC pending ICE queue capped; oldest candidate dropped');
+            }
             _pendingIceCandidates.add(iceCandidate);
-            debugPrint('WebRTC remote ICE candidate queued');
+            debugPrint(
+              'WebRTC remote ICE candidate queued: '
+              'pending=${_pendingIceCandidates.length}',
+            );
           }
           break;
 
@@ -474,9 +490,15 @@ class WebRtcCallService {
     };
 
     pc.onConnectionState = (state) {
-      _connectionState = state.toString().split('.').last;
-      debugPrint('WebRTC peer connection state: $_connectionState');
-      onChanged?.call();
+      final nextState = state.toString().split('.').last.toLowerCase();
+      if (_connectionState != nextState) {
+        debugPrint(
+          'WebRTC peer connection state: '
+          '$_connectionState -> $nextState',
+        );
+        _connectionState = nextState;
+        onChanged?.call();
+      }
     };
     pc.onIceConnectionState = (state) {
       debugPrint('WebRTC ICE connection state: $state');
@@ -513,9 +535,25 @@ class WebRtcCallService {
     }
     final pending = List<RTCIceCandidate>.from(_pendingIceCandidates);
     _pendingIceCandidates.clear();
+    var added = 0;
+    var rejected = 0;
     for (final candidate in pending) {
-      await pc.addCandidate(candidate);
+      try {
+        await pc.addCandidate(candidate);
+        added++;
+      } catch (error) {
+        rejected++;
+        debugPrint(
+          'WebRTC queued ICE candidate rejected (continuing): '
+          'mid=${candidate.sdpMid}, mline=${candidate.sdpMLineIndex}, '
+          'error=$error',
+        );
+      }
     }
+    debugPrint(
+      'WebRTC pending ICE flush complete: '
+      'added=$added, rejected=$rejected, total=${pending.length}',
+    );
   }
 
   void _sendSignal(String type, Map<String, dynamic> payload) {
