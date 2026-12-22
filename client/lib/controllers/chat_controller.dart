@@ -93,7 +93,7 @@ class ChatController {
     await _callService?.switchCamera();
   }
 
-  /// 私聊未读数量：userId -> count
+  /// 会话未读数量：peerId -> count
   final unread = <String, int>{}.rx;
 
   WsClient? _ws;
@@ -645,8 +645,8 @@ class ChatController {
     historyLoading.value = false;
     _loadingOlderHistory = false;
 
-    // 打开该会话时清零未读
-    if (friendId != groupPeerId && unread.value.containsKey(friendId)) {
+    // 打开任何会话时清零未读（私聊、私有群和公共群）。
+    if (unread.value.containsKey(friendId)) {
       final next = Map<String, int>.from(unread.value);
       next.remove(friendId);
       unread.value = next;
@@ -1131,10 +1131,10 @@ class ChatController {
             });
           }
 
-          // 私聊来消息且当前没在看这个人 → 未读 + 状态栏提示
-          if (!isGroup && from != username.value) {
-            _incUnread(from);
-            if (selectedFriend.value != from) {
+          // 所有会话（私聊、私有群、公共群）都维护未读数。
+          if (from != username.value) {
+            _incUnread(peerId);
+            if (!isGroup && selectedFriend.value != peerId) {
               String who = from;
               for (var i = 0; i < onlineUsers.length; i++) {
                 final user = onlineUsers[i];
