@@ -234,11 +234,14 @@ turn_ice_config_uses_short_lived_pion_rest_credentials_case() ->
         chat_db:register(<<"turnuser">>, <<"secret123">>, <<"TURN User">>),
     {ok, <<"turnuser">>, _, Token} =
         chat_db:login(<<"turnuser">>, <<"secret123">>),
+    _ = application:ensure_all_started(crypto),
     OldSecret = os:getenv("GROUPIM_TURN_SECRET"),
     OldUrl = os:getenv("GROUPIM_TURN_URL"),
+    OldTcpUrl = os:getenv("GROUPIM_TURN_URL_TCP"),
     try
         true = os:putenv("GROUPIM_TURN_SECRET", "test-turn-shared-secret"),
         true = os:putenv("GROUPIM_TURN_URL", "turn:8.140.51.191:3478?transport=udp"),
+        _ = os:unsetenv("GROUPIM_TURN_URL_TCP"),
         State = #{authenticated => true, token => Token,
                   user_id => <<"turnuser">>, nickname => <<"TURN User">>},
         RequestId = <<"turn-request-123456">>,
@@ -268,7 +271,8 @@ turn_ice_config_uses_short_lived_pion_rest_credentials_case() ->
         ?assertEqual(<<"error">>, maps:get(<<"type">>, RateData))
     after
         restore_test_env("GROUPIM_TURN_SECRET", OldSecret),
-        restore_test_env("GROUPIM_TURN_URL", OldUrl)
+        restore_test_env("GROUPIM_TURN_URL", OldUrl),
+        restore_test_env("GROUPIM_TURN_URL_TCP", OldTcpUrl)
     end.
 
 restore_test_env(Name, false) -> os:unsetenv(Name);
