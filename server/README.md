@@ -52,3 +52,26 @@ Token 默认有效期为 7 天。服务端在每条入站业务消息和推送�
 ## 传输安全
 
 本项目按部署约束保留 HTTP + `ws://`，不会强制切换 HTTPS/WSS。HTTP/WS 是明文传输，Token 和消息内容可能被同一网络中的监听者窃听或篡改。应用层认证和权限检查不能替代传输加密；仅建议在可信局域网/私有网络使用，并通过 VPN、可信网络隔离或反向代理访问控制降低风险。
+
+## TURN 临时凭据与 WebRTC
+
+Pion TURN 与 Erlang 服务端必须使用同一个共享密钥。共享密钥只放在服务器环境变量中，不得写入仓库或 Flutter 构建参数：
+
+- `GROUPIM_TURN_SECRET`：随机生成的高强度共享密钥，建议至少 32 字节。
+- `GROUPIM_TURN_URL`：必填，例如 `turn:8.140.51.191:3478?transport=udp`。
+- `GROUPIM_TURN_URL_TCP`：可选，例如 `turn:8.140.51.191:3478?transport=tcp`，仅当 Pion TURN 已启用 TCP 控制监听时配置。
+
+Windows Server 示例（请替换为你自己生成的随机密钥）：
+
+```powershell
+[Environment]::SetEnvironmentVariable('GROUPIM_TURN_SECRET', '<随机共享密钥>', 'Machine')
+[Environment]::SetEnvironmentVariable('GROUPIM_TURN_URL', 'turn:8.140.51.191:3478?transport=udp', 'Machine')
+# 可选：Pion 已启用 TCP 监听时再设置
+[Environment]::SetEnvironmentVariable('GROUPIM_TURN_URL_TCP', 'turn:8.140.51.191:3478?transport=tcp', 'Machine')
+```
+
+设置后重启 Erlang 服务，使进程读取新的环境变量。客户端通过已认证的 `/ws` 连接发送 `rtc_ice_config_request`；服务端按 Pion TURN REST 机制签发 1 小时有效的 `expiry:user_id` 用户名及 HMAC-SHA1 密码。请求频率按 WebSocket 会话限制。Pion 与 Erlang 的系统时间必须同步。
+
+阿里云安全组和 Windows 防火墙必须同时开放 TURN 控制端口 UDP 3478、TCP 3478（启用 TCP 控制监听时），以及 Pion 实际配置的 relay 端口范围。若当前 Pion 配置使用 UDP relay 端口范围 `49160-50159`，则需开放该范围的 UDP 入站/出站；不要只开放 3478，否则客户端可能拿到 relay candidate 却无法传输媒体。
+
+本项目仍按部署要求使用 HTTP + `ws://`。TURN 凭据虽有时效，但通过明文 WebSocket 传输仍可能被同网络监听者窃取；仅应在可信网络或 VPN 内使用。
