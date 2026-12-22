@@ -60,6 +60,7 @@ class _ChatPageState extends State<ChatPage> {
     }
 
     final service = WebRtcCallService(
+      iceServers: const [],
       onError: (error) => debugPrint('摄像头预览错误：$error'),
     );
     var cameras = <MediaDeviceInfo>[];
