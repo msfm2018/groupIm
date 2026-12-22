@@ -202,6 +202,29 @@ class _ChatPageState extends State<ChatPage> {
     messageController.clear();
   }
 
+  Future<void> _confirmDeleteMessage(ChatMessage message) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('删除这条消息？'),
+        content: const Text('只会从本机聊天记录中删除，不影响对方看到的消息。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await chat.deleteMessageLocally(message);
+    }
+  }
+
   /// 选择聊天对象后，窄屏自动关闭 Drawer
   void _selectAndClose(VoidCallback select) {
     select();
@@ -1628,12 +1651,18 @@ Widget chatView() {
             ),
           );
 
+          final actionableBubble = GestureDetector(
+            onLongPress: () => _confirmDeleteMessage(item),
+            onSecondaryTap: () => _confirmDeleteMessage(item),
+            child: bubble,
+          );
+
           if (_isWide) {
             return Align(
               alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 5),
-                child: bubble,
+                child: actionableBubble,
               ),
             );
           }
@@ -1648,7 +1677,7 @@ Widget chatView() {
                   _mobileChatAvatar(_mobileDisplayName(item.from)),
                   const SizedBox(width: 8),
                 ],
-                Flexible(child: bubble),
+                Flexible(child: actionableBubble),
                 if (mine) ...[
                   const SizedBox(width: 8),
                   _mobileChatAvatar(chat.nickname.value),
