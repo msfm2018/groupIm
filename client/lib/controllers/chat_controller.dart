@@ -777,18 +777,6 @@ class ChatController {
           }
           break;
 
-        case 'error':
-          final requestId = data['request_id']?.toString() ?? '';
-          final pending = _pendingIceConfigRequests[requestId];
-          if (pending != null && !pending.isCompleted) {
-            pending.completeError(
-              StateError(data['msg']?.toString() ?? '获取 TURN 配置失败'),
-            );
-          } else {
-            status.value = data['msg']?.toString() ?? '服务器处理失败';
-          }
-          break;
-
         case 'call_invite':
           if (callState.value != 'idle') {
             final callId = data['call_id']?.toString() ?? '';
@@ -1171,7 +1159,15 @@ class ChatController {
           break;
 
         case 'error':
-          status.value = data['msg'] ?? '消息错误';
+          final requestId = data['request_id']?.toString() ?? '';
+          final pending = _pendingIceConfigRequests[requestId];
+          if (pending != null && !pending.isCompleted) {
+            pending.completeError(
+              StateError(data['msg']?.toString() ?? '获取 TURN 配置失败'),
+            );
+          } else {
+            status.value = data['msg']?.toString() ?? '消息错误';
+          }
           break;
       }
     } catch (e) {
