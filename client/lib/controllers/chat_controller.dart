@@ -57,6 +57,9 @@ class ChatController {
   final Set<String> _locallyDeletedMessageKeys = <String>{};
   String? _localDeletionOwner;
 
+  /// Contacts hidden only in this account's local address book.
+  final hiddenFriendIds = <String>[].rxList;
+
   // One-to-one WebRTC call state.
   final callState = 'idle'.rx; // idle, outgoing, incoming, connecting, connected
   final callPeerId = ''.rx;
@@ -121,6 +124,7 @@ class ChatController {
       nickname.value = data['nickname'] ?? username.value;
       token.value = data['token'];
       await _loadLocalDeletedMessages();
+      await _loadLocallyHiddenFriends();
       loggedIn.value = true;
       await connect();
     } catch (e) {
@@ -755,6 +759,33 @@ class ChatController {
     _locallyDeletedMessageKeys.addAll(
       preferences.getStringList('groupim.deleted_messages.$owner') ?? const [],
     );
+  }
+
+  Future<void> _loadLocallyHiddenFriends() async {
+    final owner = username.value;
+    hiddenFriendIds.clear();
+    if (owner.isEmpty) return;
+    final preferences = await SharedPreferences.getInstance();
+    if (username.value != owner) return;
+    hiddenFriendIds.addAll(
+      preferences.getStringList('groupim.hidden_friends.$owner') ?? const [],
+    );
+  }
+
+  bool isFriendHidden(String friendId) => hiddenFriendIds.contains(friendId);
+
+  /// Hide a contact from this account's own list without changing the server friendship.
+  Future<void> hideFriendLocally(String friendId) async {
+    final owner = username.value;
+    final id = friendId.trim();
+    if (owner.isEmpty || id.isEmpty || hiddenFriendIds.contains(id)) return;
+    hiddenFriendIds.add(id);
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setStringList(
+      'groupim.hidden_friends.$owner',
+      hiddenFriendIds.toList(growable: false),
+    );
+    if (selectedFriend.value == id) selectGroup();
   }
 
   Future<void> deleteMessageLocally(ChatMessage message) async {
