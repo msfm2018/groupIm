@@ -228,6 +228,51 @@ non_friend_cannot_start_call_case() ->
     ?assert(maps:is_key(<<"msg">>, Data)),
     ?assert(is_binary(maps:get(<<"msg">>, Data))).
 
+turn_ice_config_uses_short_lived_pion_rest_credentials_case() ->
+    {ok, <<"turnuser">>, _} =
+        chat_db:register(<<"turnuser">>, <<"secret123">>, <<"TURN User">>),
+    {ok, <<"turnuser">>, _, Token} =
+        chat_db:login(<<"turnuser">>, <<"secret123">>),
+    OldSecret = os:getenv("GROUPIM_TURN_SECRET"),
+    OldUrl = os:getenv("GROUPIM_TURN_URL"),
+    try
+        true = os:putenv("GROUPIM_TURN_SECRET", "test-turn-shared-secret"),
+        true = os:putenv("GROUPIM_TURN_URL", "turn:8.140.51.191:3478?transport=udp"),
+        State = #{authenticated => true, token => Token,
+                  user_id => <<"turnuser">>, nickname => <<"TURN User">>},
+        RequestId = <<"turn-request-123456">>,
+        Request = #{<<"type">> => <<"rtc_ice_config_request">>,
+                    <<"request_id">> => RequestId},
+        {reply, {text, Reply}, UpdatedState} =
+            ws_handler:websocket_handle({text, jsx:encode(Request)}, State),
+        Data = jsx:decode(Reply, [return_maps]),
+        ?assertEqual(<<"rtc_ice_config">>, maps:get(<<"type">>, Data)),
+        ?assertEqual(RequestId, maps:get(<<"request_id">>, Data)),
+        ExpiresAt = maps:get(<<"expires_at">>, Data),
+        ?assert(ExpiresAt > erlang:system_time(second)),
+        ?assert(ExpiresAt =< erlang:system_time(second) + 3601),
+        [IceServer] = maps:get(<<"ice_servers">>, Data),
+        Username = maps:get(<<"username">>, IceServer),
+        ?assertMatch(<<"turnuser">>, binary:part(
+            Username, byte_size(Username) - byte_size(<<"turnuser">>),
+            byte_size(<<"turnuser">>))),
+        ExpectedMac = crypto:mac(hmac, sha, <<"test-turn-shared-secret">>, Username),
+        ?assertEqual(base64:encode(ExpectedMac),
+                     maps:get(<<"credential">>, IceServer)),
+        ?assertEqual(<<"turn:8.140.51.191:3478?transport=udp">>,
+                     maps:get(<<"urls">>, IceServer)),
+        {reply, {text, RateReply}, _} =
+            ws_handler:websocket_handle({text, jsx:encode(Request)}, UpdatedState),
+        RateData = jsx:decode(RateReply, [return_maps]),
+        ?assertEqual(<<"error">>, maps:get(<<"type">>, RateData))
+    after
+        restore_test_env("GROUPIM_TURN_SECRET", OldSecret),
+        restore_test_env("GROUPIM_TURN_URL", OldUrl)
+    end.
+
+restore_test_env(Name, false) -> os:unsetenv(Name);
+restore_test_env(Name, Value) when is_list(Value) -> os:putenv(Name, Value).
+
 oversized_chat_message_is_rejected_case() ->
     {ok, <<"limituser">>, _} =
         chat_db:register(<<"limituser">>, <<"secret123">>, <<"Limit User">>),
