@@ -783,7 +783,7 @@ class ChatController {
     final preferences = await SharedPreferences.getInstance();
     await preferences.setStringList(
       'groupim.hidden_friends.$owner',
-      hiddenFriendIds.toList(growable: false),
+      hiddenFriendIds.value.toList(growable: false),
     );
     if (selectedFriend.value == id) selectGroup();
   }
