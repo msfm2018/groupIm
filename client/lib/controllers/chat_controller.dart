@@ -60,6 +60,7 @@ class ChatController {
   final callStatus = ''.obs;
   String? _activeCallId;
   Timer? _callDisconnectTimer;
+  Future<void> _callSignalQueue = Future<void>.value();
   WebRtcCallService? _callService;
   final callMicrophoneEnabled = true.obs;
   final callCameraEnabled = true.obs;
@@ -357,6 +358,7 @@ class ChatController {
       callState.value = 'connecting';
       callStatus.value = '正在连接…';
       _ws?.sendJson({'type': 'call_accept', 'call_id': id});
+      _armCallSetupTimeout(id);
     } catch (error) {
       final message = '无法启用麦克风或摄像头：$error';
       status.value = message;
@@ -387,29 +389,40 @@ class ChatController {
     final service = WebRtcCallService(
       preferredCameraDeviceId: preferredCameraDeviceId,
       onChanged: () {
-        final state = _callService?.connectionState.toLowerCase() ?? '';
-        if (state.contains('connected')) {
+        final state = _callService?.connectionState.toLowerCase() ?? 'new';
+        debugPrint('Call controller observed peer state=$state');
+        if (state == 'connected' || state == 'completed') {
           _callDisconnectTimer?.cancel();
           _callDisconnectTimer = null;
           callState.value = 'connected';
           callStatus.value = '点对点通话已连接';
-        } else if (state.contains('failed') || state.contains('closed')) {
-          _callDisconnectTimer?.cancel();
-          _callDisconnectTimer = null;
-          status.value = '点对点媒体连接失败';
-          hangupCall();
-        } else if (state.contains('disconnected')) {
-          // ICE/peer connectivity can recover briefly after Wi-Fi or mobile
-          // network handoffs. Give it a short grace period before hanging up.
+        } else if (state == 'disconnected') {
+          // "disconnected" contains the substring "connected". Match exact
+          // states so a transient outage is never mistaken for success.
           callStatus.value = '网络暂时中断，正在尝试恢复…';
-          _callDisconnectTimer ??= Timer(const Duration(seconds: 8), () {
+          _callDisconnectTimer ??= Timer(const Duration(seconds: 12), () {
             final latest = _callService?.connectionState.toLowerCase() ?? '';
-            if (latest.contains('disconnected') &&
-                callState.value != 'idle') {
+            if (latest == 'disconnected' && callState.value != 'idle') {
               status.value = '网络中断，通话已结束';
               hangupCall();
             }
           });
+        } else if (state == 'failed') {
+          callStatus.value = '媒体连接暂时失败，正在等待网络恢复…';
+          _callDisconnectTimer ??= Timer(const Duration(seconds: 12), () {
+            final latest = _callService?.connectionState.toLowerCase() ?? '';
+            if (latest == 'failed' && callState.value != 'idle') {
+              status.value = '点对点媒体连接失败，请重试';
+              hangupCall();
+            }
+          });
+        } else if (state == 'closed') {
+          _callDisconnectTimer?.cancel();
+          _callDisconnectTimer = null;
+          if (callState.value != 'idle') {
+            status.value = '点对点媒体连接已关闭';
+            hangupCall();
+          }
         } else if (callState.value == 'connecting') {
           callStatus.value = '通话媒体连接中…';
         }
@@ -441,8 +454,11 @@ class ChatController {
       // getUserMedia has created the tracks. Apply their chosen state now.
       await service.setMicrophoneEnabled(callMicrophoneEnabled.value);
       await service.setCameraEnabled(callCameraEnabled.value);
-      callState.value = 'connecting';
-      callStatus.value = '正在建立点对点媒体连接…';
+      if (callState.value != 'connected') {
+        callState.value = 'connecting';
+        callStatus.value = '正在建立点对点媒体连接…';
+        _armCallSetupTimeout(id);
+      }
     } catch (error) {
       final message = '无法启动麦克风或摄像头：$error';
       status.value = message;
@@ -459,16 +475,37 @@ class ChatController {
     final service = _callService;
     if (service == null) {
       callStatus.value = '收到媒体信令，但本地通话尚未准备好';
+      debugPrint('Call signal dropped because media service is not ready: $type');
       return;
     }
     try {
       await service.handleSignal(type, Map<String, dynamic>.from(payload));
     } catch (error) {
-      final message = '处理通话信令失败：$error';
+      final message = '处理通话信令失败（$type）：$error';
+      debugPrint(message);
       status.value = message;
       callStatus.value = message;
-      hangupCall();
+      // SDP/PeerConnection failures are fatal. ICE candidate failures are
+      // handled inside WebRtcCallService and do not reach this branch.
+      if (type == 'offer' || type == 'answer') {
+        hangupCall();
+      }
     }
+  }
+
+  void _armCallSetupTimeout(String callId) {
+    _callDisconnectTimer?.cancel();
+    _callDisconnectTimer = Timer(const Duration(seconds: 35), () {
+      if (_activeCallId != callId || callState.value == 'idle' ||
+          callState.value == 'connected') {
+        return;
+      }
+      final state = _callService?.connectionState.toLowerCase() ?? '';
+      if (state != 'connected' && state != 'completed') {
+        status.value = '媒体连接超时，请检查网络或 TURN 配置后重试';
+        hangupCall();
+      }
+    });
   }
 
   Future<void> _finishCall() async {
@@ -697,7 +734,11 @@ class ChatController {
           break;
 
         case 'call_signal':
-          unawaited(_handleCallSignal(data));
+          // Preserve WebSocket arrival order: SDP must be applied before
+          // later ICE candidates are drained, even when native calls await.
+          _callSignalQueue = _callSignalQueue.then(
+            (_) => _handleCallSignal(data),
+          );
           break;
 
         case 'call_rejected':
