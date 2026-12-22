@@ -311,6 +311,62 @@ class WebRtcCallService {
     }
   }
 
+  Future<MediaStream> _openWindowsCamera(
+    Map<String, dynamic> selectedConstraints, {
+    required bool fallbackToDefault,
+  }) async {
+    final attempts = <Map<String, dynamic>>[selectedConstraints];
+    if (fallbackToDefault) {
+      attempts.add({
+        'width': {'ideal': 640},
+        'height': {'ideal': 480},
+      });
+    }
+
+    Object? lastError;
+    for (var index = 0; index < attempts.length; index++) {
+      for (var retry = 0; retry < 2; retry++) {
+        MediaStream? stream;
+        try {
+          debugPrint(
+            'WebRTC Windows call camera attempt ${index + 1}/${attempts.length}, '
+            'retry ${retry + 1}/2: ${attempts[index]}',
+          );
+          stream = await navigator.mediaDevices.getUserMedia({
+            'audio': false,
+            'video': attempts[index],
+          });
+          final tracks = stream.getVideoTracks();
+          if (tracks.isNotEmpty) {
+            debugPrint(
+              'WebRTC Windows call camera ready: tracks=${tracks.length}, '
+              'settings=${tracks.map((track) => track.getSettings()).toList()}',
+            );
+            return stream;
+          }
+          throw StateError('摄像头采集成功，但没有返回视频轨道');
+        } catch (error) {
+          lastError = error;
+          debugPrint('WebRTC Windows call camera attempt failed: $error');
+          if (stream != null) {
+            for (final track in stream.getTracks()) {
+              try {
+                await track.stop();
+              } catch (_) {}
+            }
+            try {
+              await stream.dispose();
+            } catch (_) {}
+          }
+          if (retry == 0) {
+            await Future<void>.delayed(const Duration(milliseconds: 400));
+          }
+        }
+      }
+    }
+    throw StateError('Windows 摄像头无法生成视频轨道：$lastError');
+  }
+
   Future<void> _prepare({required bool video}) async {
     if (_closed) throw StateError('通话服务已关闭');
     await initialize();
@@ -342,25 +398,10 @@ class WebRtcCallService {
           'video': false,
         });
         if (video) {
-          try {
-            _localVideoStream = await navigator.mediaDevices.getUserMedia({
-              'audio': false,
-              'video': videoConstraints,
-            });
-          } catch (error) {
-            if (selectedCamera.isEmpty) rethrow;
-            debugPrint('WebRTC selected Windows camera failed, retry default: $error');
-            _localVideoStream = await navigator.mediaDevices.getUserMedia({
-              'audio': false,
-              'video': {
-                'width': {'ideal': 640},
-                'height': {'ideal': 480},
-              },
-            });
-          }
-          if (_localVideoStream!.getVideoTracks().isEmpty) {
-            throw StateError('Windows 摄像头已打开，但没有生成可发送的视频轨道');
-          }
+          _localVideoStream = await _openWindowsCamera(
+            videoConstraints,
+            fallbackToDefault: selectedCamera.isNotEmpty,
+          );
         }
       } else {
         _localStream = await navigator.mediaDevices.getUserMedia({
