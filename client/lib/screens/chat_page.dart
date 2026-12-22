@@ -981,7 +981,7 @@ class _ChatPageState extends State<ChatPage> {
         style: IconButton.styleFrom(
           fixedSize: const Size(48, 48),
           backgroundColor:
-              selected ? const Color(0xFF34433F) : Colors.transparent,
+              selected ? const Color(0xFFD9F2E4) : Colors.transparent,
           foregroundColor:
               selected ? const Color(0xFF07A94E) : const Color(0xFF555555),
           shape: RoundedRectangleBorder(
@@ -1034,7 +1034,7 @@ class _ChatPageState extends State<ChatPage> {
         decoration: const BoxDecoration(
           color: Color(0xFFF7F7F7),
           border: Border(
-            bottom: BorderSide(color: Color(0xFFE6E6E6)), 
+            bottom: BorderSide(color: Color(0xFFE6E6E6)),
           ),
         ),
         child: Row(
@@ -1722,10 +1722,10 @@ Widget chatView() {
       top: false,
       child: Container(
         decoration: BoxDecoration(
-          color: Colors.white,
-          border: const Border(top: BorderSide(color: Color(0xFFE5E5E5))),
+          color: isWide ? Colors.white : theme.colorScheme.surface,
+          border: Border(top: BorderSide(color: isWide ? const Color(0xFFE5E5E5) : theme.dividerColor)), 
         ),
-        padding: EdgeInsets.fromLTRB(isWide ? 18 : 8, 10, isWide ? 18 : 8, 8),
+        padding: EdgeInsets.fromLTRB(isWide ? 18 : 8, isWide ? 10 : 8, isWide ? 18 : 8, 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
