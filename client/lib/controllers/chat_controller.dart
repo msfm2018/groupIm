@@ -57,7 +57,7 @@ class ChatController {
   final Set<String> _locallyDeletedMessageKeys = <String>{};
   String? _localDeletionOwner;
 
-  /// Contacts hidden only in this account's local address book.
+  /// Conversations hidden only from this account's message list.
   final hiddenConversationIds = <String>[].rxList;
 
   // One-to-one WebRTC call state.
@@ -768,13 +768,15 @@ class ChatController {
     final preferences = await SharedPreferences.getInstance();
     if (username.value != owner) return;
     hiddenConversationIds.addAll(
-      preferences.getStringList('groupim.hidden_conversations.$owner') ?? const [],
+      (preferences.getStringList('groupim.hidden_conversations.$owner') ?? const [])
+        .followedBy(preferences.getStringList('groupim.hidden_friends.$owner') ?? const [])
+        .toSet(),
     );
   }
 
   bool isConversationHidden(String friendId) => hiddenConversationIds.contains(friendId);
 
-  /// Hide a contact from this account's own list without changing the server friendship.
+  /// Hide a conversation from this account's message list; keep the contact and friendship.
   Future<void> hideConversationLocally(String friendId) async {
     final owner = username.value;
     final id = friendId.trim();
