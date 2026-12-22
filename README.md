@@ -71,3 +71,4 @@ flutter run \
 ## 测试
 
 GitHub Actions 会执行 Flutter analyze/widget tests，以及 Erlang 编译和 EUnit。升级计划中的未完成项目和最新验证状态请查看 [v2.0 升级计划](docs/V2.0_UPGRADE_PLAN.md)。
+ windows $env:CL = "/wd4819"
