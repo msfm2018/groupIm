@@ -134,7 +134,7 @@ class _ChatPageState extends State<ChatPage> {
                       ),
                     ]),
                     DropdownButtonFormField<String>(
-                      value: selected,
+                      initialValue: selected,
                       isExpanded: true,
                       items: cameraItems,
                       onChanged: (value) => setDialogState(() {
@@ -263,7 +263,7 @@ class _ChatPageState extends State<ChatPage> {
                 if (_mobileConversationOpen)
                   Obx(() {
                     final id = chat.selectedFriend.value;
-                    final online = chat.friends.any((f) =>
+                    final online = chat.friends.value.any((f) =>
                         f['user_id'] == id && f['online'] == true);
                     if (!online) return const SizedBox.shrink();
                     return Row(mainAxisSize: MainAxisSize.min, children: [
@@ -329,8 +329,9 @@ class _ChatPageState extends State<ChatPage> {
             return _mobileMessagesPage();
           case 1:
             return _mobileContactsPage();
-          case 2:
+          case 2: {
             return _mobileDiscoverPage();
+          }
           default:
             return _mobileMePage();
         }
@@ -341,10 +342,10 @@ class _ChatPageState extends State<ChatPage> {
   String _mobileChatTitle() {
     final id = chat.selectedFriend.value;
     if (id == groupPeerId) return '公共群聊';
-    for (final group in chat.privateGroups) {
+    for (final group in chat.privateGroups.value) {
       if (group['group_id'] == id) return (group['name'] ?? id).toString();
     }
-    for (final friend in chat.friends) {
+    for (final friend in chat.friends.value) {
       if (friend['user_id'] == id) return (friend['nickname'] ?? id).toString();
     }
     return id.isEmpty ? '聊天' : id;
@@ -400,14 +401,14 @@ class _ChatPageState extends State<ChatPage> {
             }
             return ListView.separated(
               itemCount: filtered.length,
-              separatorBuilder: (_, __) => const Divider(
+              separatorBuilder: (_, _) => const Divider(
                 height: 1, thickness: 0.5, indent: 84, color: Color(0xFFEDEDED),
               ),
               itemBuilder: (context, index) {
                 final entry = filtered[index];
                 final id = entry['id'].toString();
                 final title = entry['title'].toString();
-                final message = lastMessages[id] as ChatMessage?;
+                final message = lastMessages[id];
                 final count = unread[id] ?? 0;
                 return InkWell(
                   onTap: () => _selectAndClose(() {
@@ -795,10 +796,10 @@ class _ChatPageState extends State<ChatPage> {
     if (message == null) return '点击开始聊天';
     final prefix = message.isMine(chat.username.value) ? '我：' : '';
     switch (message.kind) {
-      case MsgKind.image: return '${prefix}[图片]';
-      case MsgKind.video: return '${prefix}[视频]';
-      case MsgKind.voice: return '${prefix}[语音]';
-      case MsgKind.file: return '${prefix}[文件]';
+      case MsgKind.image: return '$prefix[图片]';
+      case MsgKind.video: return '$prefix[视频]';
+      case MsgKind.voice: return '$prefix[语音]';
+      case MsgKind.file: return '$prefix[文件]';
       case MsgKind.text: return '$prefix${message.message.replaceAll('\n', ' ')}';
     }
   }
