@@ -785,6 +785,41 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  String _mobileDisplayName(String userId) {
+    for (final friend in chat.friends.value) {
+      if (friend['user_id'] == userId) {
+        return (friend['nickname'] ?? userId).toString();
+      }
+    }
+    for (final user in chat.onlineUsers.value) {
+      if (user['user_id'] == userId) {
+        return (user['nickname'] ?? userId).toString();
+      }
+    }
+    return userId;
+  }
+
+  Widget _mobileChatAvatar(String name) {
+    final label = name.isEmpty ? '?' : String.fromCharCode(name.runes.first);
+    return Container(
+      width: 40,
+      height: 40,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: const Color(0xFFDCEFE4),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: Color(0xFF16864A),
+          fontSize: 17,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
   Widget _mobileUnreadBadge(int count) => Container(
     constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
     padding: const EdgeInsets.symmetric(horizontal: 5),
@@ -1105,29 +1140,12 @@ Widget chatView() {
       else
         Column(
           children: [
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              color: const Color(0xFFEFF2F5),
-              child: Row(
-                children: [
-                  Icon(Icons.circle, size: 9,
-                      color: chat.connected.value
-                          ? const Color(0xFF07C160)
-                          : Colors.orange),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '${chat.nickname.value}  ·  ${chat.status.value}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13),
-                    ),
-                  ),
-                ],
+            Expanded(
+              child: Container(
+                color: const Color(0xFFEDEDED),
+                child: messageList(),
               ),
             ),
-            Expanded(child: messageList()),
             messageInput(),
           ],
         ),
@@ -1574,29 +1592,61 @@ Widget chatView() {
           final item = visibleMessages[visibleMessages.length - 1 - index];
           final mine = item.isMine(chat.username.value);
 
-          return Align(
-            alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-            child: Container(
-              constraints: BoxConstraints(maxWidth: maxBubbleW),
-              margin: const EdgeInsets.symmetric(vertical: 5),
-              padding: EdgeInsets.all(_isWide ? 11 : 10),
-              decoration: BoxDecoration(
-                color: mine
-                    ? Theme.of(context).colorScheme.primaryContainer
-                    : Theme.of(context).colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(_isIOS ? 18 : 12),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+          final isGroupChat = friendId == groupPeerId || friendId.startsWith('grp_');
+          final bubble = Container(
+            constraints: BoxConstraints(maxWidth: maxBubbleW),
+            padding: EdgeInsets.all(_isWide ? 11 : 10),
+            decoration: BoxDecoration(
+              color: mine ? const Color(0xFF95EC69) : Colors.white,
+              borderRadius: BorderRadius.circular(_isWide ? 12 : 6),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_isWide) ...[
                   Text(
                     mine ? '我' : item.from,
                     style: Theme.of(context).textTheme.labelSmall,
                   ),
                   const SizedBox(height: 4),
-                  MessageContent(item: item, token: chat.token.value),
+                ] else if (isGroupChat && !mine) ...[
+                  Text(
+                    _mobileDisplayName(item.from),
+                    style: const TextStyle(fontSize: 11, color: Color(0xFF888888)),
+                  ),
+                  const SizedBox(height: 4),
                 ],
+                MessageContent(item: item, token: chat.token.value),
+              ],
+            ),
+          );
+
+          if (_isWide) {
+            return Align(
+              alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: bubble,
               ),
+            );
+          }
+
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start,
+              children: [
+                if (!mine) ...[
+                  _mobileChatAvatar(_mobileDisplayName(item.from)),
+                  const SizedBox(width: 8),
+                ],
+                Flexible(child: bubble),
+                if (mine) ...[
+                  const SizedBox(width: 8),
+                  _mobileChatAvatar(chat.nickname.value),
+                ],
+              ],
             ),
           );
         },
