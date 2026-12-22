@@ -518,8 +518,8 @@ class WebRtcCallService {
 
     final senders = await pc.getSenders();
     final mediaSources = <MediaStream>[
-      if (_localStream != null) _localStream!,
-      if (_localVideoStream != null) _localVideoStream!,
+      ?_localStream,
+      ?_localVideoStream,
     ];
     for (final source in mediaSources) {
       for (final track in source.getTracks()) {
