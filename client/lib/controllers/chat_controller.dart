@@ -772,7 +772,7 @@ class ChatController {
     final current = Map<String, ChatMessage>.from(conversationLastMessages.value);
     if (_localMessageKey(current[message.peerId] ?? message) == key) {
       ChatMessage? latest;
-      for (final item in messages) {
+      for (final item in messages.value) {
         if (item.peerId == message.peerId &&
             (latest == null || item.timestamp >= latest.timestamp)) {
           latest = item;
