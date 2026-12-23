@@ -341,11 +341,15 @@ class _ChatPageState extends State<ChatPage> {
             selectedFontSize: 11,
             unselectedFontSize: 11,
             iconSize: 22,
-            items: const [
-              BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_outline), activeIcon: Icon(Icons.chat_bubble), label: '消息'),
-              BottomNavigationBarItem(icon: Icon(Icons.contacts_outlined), activeIcon: Icon(Icons.contacts), label: '通讯录'),
-              BottomNavigationBarItem(icon: Icon(Icons.explore_outlined), activeIcon: Icon(Icons.explore), label: '发现'),
-              BottomNavigationBarItem(icon: Icon(Icons.person_outline), activeIcon: Icon(Icons.person), label: '我'),
+            items: [
+              const BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_outline), activeIcon: Icon(Icons.chat_bubble), label: '消息'),
+              BottomNavigationBarItem(
+                icon: Obx(() => _friendRequestNavIcon(Icons.contacts_outlined, chat.pendingRequests.length)),
+                activeIcon: Obx(() => _friendRequestNavIcon(Icons.contacts, chat.pendingRequests.length)),
+                label: '通讯录',
+              ),
+              const BottomNavigationBarItem(icon: Icon(Icons.explore_outlined), activeIcon: Icon(Icons.explore), label: '发现'),
+              const BottomNavigationBarItem(icon: Icon(Icons.person_outline), activeIcon: Icon(Icons.person), label: '我'),
             ],
           ),
         );
@@ -842,6 +846,34 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Widget _friendRequestNavIcon(IconData icon, int count) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Icon(icon),
+        if (count > 0)
+          Positioned(
+            right: -9,
+            top: -7,
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: const Color(0xFFFA5151),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.white, width: 1.5),
+              ),
+              child: Text(
+                count > 99 ? '99+' : '$count',
+                style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _mobileUnreadBadge(int count) => Container(
     constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
     padding: const EdgeInsets.symmetric(horizontal: 5),
@@ -1021,7 +1053,31 @@ class _ChatPageState extends State<ChatPage> {
             borderRadius: BorderRadius.circular(14),
           ),
         ),
-        icon: Icon(icon, size: 23),
+        icon: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Icon(icon, size: 23),
+            if (tooltip == '通讯录' && chat.pendingRequests.isNotEmpty)
+              Positioned(
+                right: -8,
+                top: -7,
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFA5151),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFE7E7E7), width: 1.5),
+                  ),
+                  child: Text(
+                    chat.pendingRequests.length > 99 ? '99+' : '${chat.pendingRequests.length}',
+                    style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1167,7 +1223,12 @@ Widget chatView() {
                           messageInput(),
                         ],
                       )
-                    : _desktopContactProfile(),
+                    : Column(
+                        children: [
+                          _desktopFriendRequestBanner(),
+                          Expanded(child: _desktopContactProfile()),
+                        ],
+                      ),
               ),
             ),
           ],
@@ -2252,6 +2313,141 @@ Widget voiceHoldButton() {
           }),
         ),
       ],
+    );
+  }
+
+  Widget _desktopFriendRequestBanner() {
+    return Obx(() {
+      final count = chat.pendingRequests.length;
+      if (count == 0) return const SizedBox.shrink();
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.fromLTRB(24, 18, 24, 0),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF5F3),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFFFD9D3)),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: _showFriendRequestsDialog,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+              child: Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFE4DF),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(Icons.person_add_alt_1_rounded, color: Color(0xFFE65A4F), size: 22),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('你有 $count 条新的好友申请',
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF352522))),
+                        const SizedBox(height: 4),
+                        const Text('查看申请并选择接受或拒绝',
+                          style: TextStyle(fontSize: 12, color: Color(0xFF8C6C67))),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Text('查看申请', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFFD94D43))),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.chevron_right_rounded, color: Color(0xFFD94D43), size: 19),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    });
+  }
+
+  void _showFriendRequestsDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        child: SizedBox(
+          width: 520,
+          height: 480,
+          child: Obx(() {
+            final requests = chat.pendingRequests.toList(growable: false);
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 18, 12, 14),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.person_add_alt_1_rounded, color: Color(0xFFE65A4F)),
+                      const SizedBox(width: 10),
+                      const Expanded(child: Text('新的朋友', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+                      if (requests.isNotEmpty)
+                        _mobileUnreadBadge(requests.length),
+                      IconButton(
+                        tooltip: '关闭',
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: requests.isEmpty
+                      ? const Center(child: Text('暂无待处理的好友申请', style: TextStyle(color: Color(0xFF999999))))
+                      : ListView.separated(
+                          padding: const EdgeInsets.all(14),
+                          itemCount: requests.length,
+                          separatorBuilder: (_, _) => const Divider(height: 1, indent: 68),
+                          itemBuilder: (context, index) {
+                            final request = requests[index];
+                            final id = request['user_id']?.toString() ?? '';
+                            final name = (request['nickname'] ?? id).toString();
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Row(
+                                children: [
+                                  _mobileAvatar(name, radius: 23),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                                        const SizedBox(height: 4),
+                                        Text(id, style: const TextStyle(fontSize: 12, color: Color(0xFF999999))),
+                                      ],
+                                    ),
+                                  ),
+                                  OutlinedButton(
+                                    onPressed: id.isEmpty ? null : () => chat.rejectFriendRequest(id),
+                                    child: const Text('拒绝'),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  FilledButton(
+                                    onPressed: id.isEmpty ? null : () => chat.acceptFriendRequest(id),
+                                    child: const Text('接受'),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            );
+          }),
+        ),
+      ),
     );
   }
 
