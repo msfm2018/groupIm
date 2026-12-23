@@ -6,12 +6,14 @@ version: 2.0.0+1
 
 environment:
   sdk: ^3.13.7
+  flutter: '>=3.47.0'
 
 dependencies:
   flutter:
     sdk: flutter
 
   cupertino_icons: ^1.0.8
+  material_ui: ^1.8.0
   rxflare: ^2.1.0
   layerx: ^1.2.0
   rxws: ^1.1.3
