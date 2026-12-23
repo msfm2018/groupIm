@@ -6,9 +6,9 @@ import '../models/chat_message.dart';
 
 /// Per-device conversation metadata.
 ///
-/// Message history remains authoritative on the server. This store only keeps
-/// the last-message index needed to restore the local conversation list and
-/// its ordering after an app restart or a new login.
+/// Message history remains authoritative on the server. This store keeps the
+/// local conversation membership and last-message index so the message list
+/// and its ordering survive app restarts and new logins on this device.
 class ConversationStore {
   String _key(String owner, String peerId) =>
       'groupim.conversation_last.$owner.$peerId';
