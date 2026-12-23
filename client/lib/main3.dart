@@ -75,8 +75,8 @@ class ChatController {
   final uploading = false.rx;
 
   // 在线用户列表（所有已登录用户，可直接私聊）
-  final onlineUsers = <Map<String, dynamic>>[].obsList;
-  final messages = <ChatMessage>[].obsList;
+  final onlineUsers = <Map<String, dynamic>>[].rxList;
+  final messages = <ChatMessage>[].rxList;
   final selectedFriend = ''.rx;
   /// 私聊未读数量：userId -> count
   final unread = <String, int>{}.rx;
