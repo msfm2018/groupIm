@@ -93,10 +93,15 @@ class ConversationStore {
     );
   }
 
-  Future<void> removeConversation(String owner, String peerId) async {
+  Future<void> removeLastMessage(String owner, String peerId) async {
     if (owner.isEmpty || peerId.isEmpty) return;
     final preferences = await SharedPreferences.getInstance();
     await preferences.remove(_key(owner, peerId));
+  }
+
+  Future<void> removeConversation(String owner, String peerId) async {
+    if (owner.isEmpty || peerId.isEmpty) return;
+    await removeLastMessage(owner, peerId);
     final ids = await loadConversationIds(owner);
     if (ids != null) {
       ids.remove(peerId);
@@ -107,6 +112,7 @@ class ConversationStore {
   Future<void> clearUser(String owner) async {
     if (owner.isEmpty) return;
     final preferences = await SharedPreferences.getInstance();
+    await preferences.remove('groupim.conversation_ids.$owner');
     final prefix = 'groupim.conversation_last.$owner.';
     for (final key in preferences.getKeys().where((key) => key.startsWith(prefix))) {
       await preferences.remove(key);
