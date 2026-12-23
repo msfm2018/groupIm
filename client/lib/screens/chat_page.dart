@@ -2863,7 +2863,7 @@ Widget voiceHoldButton() {
                       style: const TextStyle(color: Colors.white, fontSize: 12),
                     ),
                   ),
-                if (trailing != null) trailing,
+                ?trailing,
                 if (selected && trailing == null)
                   Icon(Icons.check_circle, color: scheme.primary, size: 22),
               ],
