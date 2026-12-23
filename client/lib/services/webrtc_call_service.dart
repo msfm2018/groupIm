@@ -37,6 +37,8 @@ class WebRtcCallService {
   bool _remoteDescriptionSet = false;
   String _connectionState = 'new';
   final List<RTCIceCandidate> _pendingIceCandidates = [];
+  Timer? _statsTimer;
+  bool _statsSampling = false;
 
   bool get hasLocalVideo => _videoEnabled && (_localVideoStream != null || _localStream?.getVideoTracks().isNotEmpty == true);
   bool get isReady => _peerConnection != null;
@@ -560,7 +562,77 @@ class WebRtcCallService {
       'WebRTC peer senders after media setup: '
       '${activeSenders.map((sender) => '${sender.track?.kind ?? 'null'}:${sender.track?.id ?? 'no-track'}').toList()}',
     );
+    _startStatsMonitoring(pc);
     onChanged?.call();
+  }
+
+  void _startStatsMonitoring(RTCPeerConnection pc) {
+    _statsTimer?.cancel();
+    debugPrint(
+      'WebRTC RTP stats monitoring started: '
+      'platform=$defaultTargetPlatform, interval=2000ms',
+    );
+    _statsTimer = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => _sampleRtpStats(pc),
+    );
+    _sampleRtpStats(pc);
+  }
+
+  Future<void> _sampleRtpStats(RTCPeerConnection pc) async {
+    if (_closed || _statsSampling || !identical(_peerConnection, pc)) return;
+    _statsSampling = true;
+    try {
+      final reports = await pc.getStats();
+      if (_closed || !identical(_peerConnection, pc)) return;
+
+      var videoReports = 0;
+      for (final report in reports) {
+        final type = report.type.toLowerCase();
+        if (type != 'inbound-rtp' && type != 'outbound-rtp') continue;
+
+        final values = report.values;
+        final kind = (values['kind'] ?? values['mediaType'] ?? '').toString();
+        if (kind.toLowerCase() == 'audio') continue;
+        videoReports++;
+
+        String field(String name) {
+          final value = values[name];
+          return value == null ? '-' : value.toString();
+        }
+
+        debugPrint(
+          'WebRTC RTP stats: '
+          'platform=$defaultTargetPlatform, '
+          'type=$type, kind=${kind.isEmpty ? 'unknown' : kind}, '
+          'timestamp=${report.timestamp}, '
+          'bytesSent=${field('bytesSent')}, '
+          'bytesReceived=${field('bytesReceived')}, '
+          'packetsSent=${field('packetsSent')}, '
+          'packetsReceived=${field('packetsReceived')}, '
+          'framesEncoded=${field('framesEncoded')}, '
+          'framesSent=${field('framesSent')}, '
+          'framesReceived=${field('framesReceived')}, '
+          'framesDecoded=${field('framesDecoded')}, '
+          'framesDropped=${field('framesDropped')}, '
+          'trackIdentifier=${field('trackIdentifier')}',
+        );
+      }
+
+      if (videoReports == 0) {
+        debugPrint(
+          'WebRTC RTP stats: platform=$defaultTargetPlatform, '
+          'no inbound/outbound video RTP report yet '
+          '(totalReports=${reports.length})',
+        );
+      }
+    } catch (error) {
+      if (!_closed) {
+        debugPrint('WebRTC RTP stats sampling failed: $error');
+      }
+    } finally {
+      _statsSampling = false;
+    }
   }
 
   void _logSdpSummary(String stage, String? sdp) {
@@ -642,6 +714,8 @@ class WebRtcCallService {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    _statsTimer?.cancel();
+    _statsTimer = null;
     final pc = _peerConnection;
     _peerConnection = null;
     _remoteDescriptionSet = false;
