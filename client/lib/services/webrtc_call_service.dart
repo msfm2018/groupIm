@@ -554,7 +554,7 @@ class WebRtcCallService {
       return;
     }
     final mediaLines = sdp
-        .split(RegExp(r'\\r?\\n'))
+        .split(RegExp(r'\r?\n'))
         .where((line) =>
             line.startsWith('m=') ||
             line.startsWith('a=mid:') ||
