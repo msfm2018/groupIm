@@ -77,7 +77,7 @@ class ConversationStore {
           .map((id) => id.trim())
           .where((id) => id.isNotEmpty)
           .toSet()
-          .toList(growable: false);
+          .toList();
     } catch (_) {
       return const [];
     }
