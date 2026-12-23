@@ -32,6 +32,11 @@ set(CMAKE_CXX_FLAGS_PROFILE "${CMAKE_CXX_FLAGS_RELEASE}")
 # Use Unicode for all projects.
 add_definitions(-DUNICODE -D_UNICODE)
 
+# flutter_webrtc native sources may contain UTF-8 comments that trigger
+# MSVC C4819 under the active Windows code page (936). Disable only C4819
+# for targets in this directory tree; keep /W4 and /WX for all other warnings.
+add_compile_options(/wd4819)
+
 # Compilation settings that should be applied to most targets.
 #
 # Be cautious about adding new options here, as plugins use this function by
