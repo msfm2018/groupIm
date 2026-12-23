@@ -29,15 +29,15 @@ class _ChatPageState extends State<ChatPage> {
   final usernameController = TextEditingController();
   final passwordController = TextEditingController();
   final nicknameController = TextEditingController();
-  final registerMode = false.obs;
+  final registerMode = false.rx;
   final messageController = TextEditingController();
   final _mobileSearchController = TextEditingController();
-  final _mobileSearchQuery = ''.obs;
-  final voiceMode = false.obs; // true：显示“按住 说话”
-  final _mobileTab = 0.obs;
-  final _desktopTab = 0.obs; // 0：消息，1：通讯录
+  final _mobileSearchQuery = ''.rx;
+  final voiceMode = false.rx; // true：显示“按住 说话”
+  final _mobileTab = 0.rx;
+  final _desktopTab = 0.rx; // 0：消息，1：通讯录
   final _desktopContactProfileId = RxState<String?>(null);
-  final _mobileConversationOpen = false.obs;
+  final _mobileConversationOpen = false.rx;
   double _downY = 0;
 
   /// 宽屏（桌面 / 平板横屏）阈值
@@ -3198,7 +3198,7 @@ class _VoiceBubbleState extends State<VoiceBubble> {
 
   Player? _player;
   StreamSubscription? _sub;
-  final _playing = false.obs;
+  final _playing = false.rx;
 
   Future<void> _stop() async {
     await _player?.stop();
