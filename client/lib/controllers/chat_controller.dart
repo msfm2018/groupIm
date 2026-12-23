@@ -834,6 +834,7 @@ class ChatController {
         .map((friend) => friend['user_id']?.toString() ?? '')
         .where((id) => id.isNotEmpty && id != owner)
         .toSet();
+    final previousIds = conversationIds.value.toList(growable: false);
 
     if (_hasLocalConversationIndex != true) {
       // One-time migration: preserve the previous UI behaviour for existing
@@ -850,6 +851,17 @@ class ChatController {
       );
     }
     _hasLocalConversationIndex = true;
+    final removedIds = previousIds
+        .where((id) => !conversationIds.contains(id))
+        .toList(growable: false);
+    if (removedIds.isNotEmpty) {
+      final latest = Map<String, ChatMessage>.from(conversationLastMessages.value);
+      for (final id in removedIds) {
+        latest.remove(id);
+        await _conversationStore.removeLastMessage(owner, id);
+      }
+      conversationLastMessages.value = latest;
+    }
     await _conversationStore.saveConversationIds(owner, conversationIds.value);
   }
 
