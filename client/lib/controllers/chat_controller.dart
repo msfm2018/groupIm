@@ -813,7 +813,7 @@ class ChatController {
 
   List<Map<String, dynamic>> get conversationFriends {
     final byId = <String, Map<String, dynamic>>{
-      for (final friend in friends)
+      for (final friend in friends.value)
         if ((friend['user_id']?.toString() ?? '').isNotEmpty)
           friend['user_id'].toString(): friend,
     };
