@@ -31,6 +31,8 @@ class WebRtcCallService {
   MediaStream? _localVideoStream;
   MediaStream? _previewStream;
   MediaStream? _remoteStream;
+  MediaStream? _remoteRendererStream;
+  Future<MediaStream>? _remoteRendererStreamFuture;
   bool _renderersInitialized = false;
   bool _videoEnabled = false;
   bool _closed = false;
@@ -471,8 +473,13 @@ class WebRtcCallService {
 
     pc.onTrack = (event) async {
       if (_closed) return;
-      // Some native WebRTC backends report streamless tracks. Do not silently
-      // drop them: create a remote MediaStream and attach audio/video tracks.
+      // Keep the peer-connection-owned remote stream for call bookkeeping.
+      // On Windows, flutter_webrtc 1.8.0's Unified-Plan OnTrack path exposes
+      // stream metadata but does not consistently register that stream in the
+      // native renderer's remote-stream lookup. A renderer can therefore stay
+      // unattached even while inbound RTP is decoded. Mirror the received
+      // tracks into an app-owned local stream so the native texture can resolve
+      // it through the stable local-stream registry.
       if (event.streams.isNotEmpty) {
         _remoteStream = event.streams.first;
       } else {
@@ -480,8 +487,6 @@ class WebRtcCallService {
         final remote = existingRemote ?? await createLocalMediaStream(
           'groupim-remote',
         );
-        // close() may run while the native stream is being created.
-        // Dispose a newly-created stream that can no longer be attached.
         if (_closed) {
           if (existingRemote == null) await remote.dispose();
           return;
@@ -498,9 +503,44 @@ class WebRtcCallService {
         }
         _remoteStream = remote;
       }
+
       if (_closed) return;
       if (_renderersInitialized) {
-        remoteRenderer.srcObject = _remoteStream;
+        if (defaultTargetPlatform == TargetPlatform.windows &&
+            event.track.kind == 'video') {
+          final renderStream = _remoteRendererStream ??
+              await (_remoteRendererStreamFuture ??= createLocalMediaStream(
+                'groupim-remote-render',
+              ));
+          if (_closed) {
+            if (_remoteRendererStream == null) await renderStream.dispose();
+            return;
+          }
+          _remoteRendererStream = renderStream;
+          final alreadyAdded = renderStream.getVideoTracks().any(
+            (track) => track.id == event.track.id,
+          );
+          if (!alreadyAdded) {
+            await renderStream.addTrack(event.track);
+          }
+          if (_closed) return;
+          // Await the native method call and bind this exact video track,
+          // rather than relying on a remote stream ownerTag lookup.
+          await remoteRenderer.setSrcObject(
+            stream: renderStream,
+            trackId: event.track.id,
+          );
+          debugPrint(
+            'WebRTC Windows remote renderer attached: '
+            'textureId=${remoteRenderer.textureId}, '
+            'streamId=${renderStream.id}, '
+            'videoTrackId=${event.track.id}, '
+            'renderVideo=${remoteRenderer.renderVideo}, '
+            'videoTracks=${renderStream.getVideoTracks().map((track) => track.id).toList()}',
+          );
+        } else {
+          remoteRenderer.srcObject = _remoteStream;
+        }
       }
       debugPrint(
         'WebRTC remote track received: kind=${event.track.kind}, '
@@ -751,9 +791,15 @@ class WebRtcCallService {
       }
     }
 
-    final remote = _remoteStream;
+    final remoteStreams = <MediaStream?>[
+      _remoteStream,
+      _remoteRendererStream,
+    ];
     _remoteStream = null;
-    if (remote != null && !disposedStreams.contains(remote)) {
+    _remoteRendererStream = null;
+    _remoteRendererStreamFuture = null;
+    for (final remote in remoteStreams.whereType<MediaStream>()) {
+      if (!disposedStreams.add(remote)) continue;
       try {
         await remote.dispose();
       } catch (error) {
