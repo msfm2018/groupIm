@@ -503,12 +503,18 @@ class ChatController {
   WebRtcCallService _createCallService(String callId) {
     final existing = _callService;
     if (existing != null) return existing;
-    final service = WebRtcCallService(
+    late final WebRtcCallService service;
+    service = WebRtcCallService(
       preferredCameraDeviceId: preferredCameraDeviceId,
       iceServers: _callIceServers ??
           (throw StateError('创建 PeerConnection 前尚未获取 TURN 配置')),
       onChanged: () {
-        final state = _callService?.connectionState.toLowerCase() ?? 'new';
+        // A previous call may finish asynchronously after a new call starts.
+        // Ignore callbacks unless this exact service still owns the active call.
+        if (_activeCallId != callId || !identical(_callService, service)) {
+          return;
+        }
+        final state = service.connectionState.toLowerCase();
         debugPrint('Call controller observed peer state=$state');
         if (state == 'connected' || state == 'completed') {
           _callDisconnectTimer?.cancel();
@@ -558,6 +564,9 @@ class ChatController {
         });
       },
       onError: (error) {
+        if (_activeCallId != callId || !identical(_callService, service)) {
+          return;
+        }
         callStatus.value = '通话媒体错误：$error';
       },
     );
