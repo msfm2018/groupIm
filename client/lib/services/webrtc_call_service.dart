@@ -454,6 +454,7 @@ class WebRtcCallService {
     final pc = _peerConnection!;
 
     pc.onIceCandidate = (candidate) {
+      if (_closed) return;
       final value = candidate.candidate;
       if (value == null || value.isEmpty) return;
       final candidateType = RegExp(r' typ (host|srflx|relay)')
@@ -467,22 +468,35 @@ class WebRtcCallService {
     };
 
     pc.onTrack = (event) async {
+      if (_closed) return;
       // Some native WebRTC backends report streamless tracks. Do not silently
       // drop them: create a remote MediaStream and attach audio/video tracks.
       if (event.streams.isNotEmpty) {
         _remoteStream = event.streams.first;
       } else {
-        final remote = _remoteStream ?? await createLocalMediaStream(
+        final existingRemote = _remoteStream;
+        final remote = existingRemote ?? await createLocalMediaStream(
           'groupim-remote',
         );
+        // close() may run while the native stream is being created.
+        // Dispose a newly-created stream that can no longer be attached.
+        if (_closed) {
+          if (existingRemote == null) await remote.dispose();
+          return;
+        }
         final alreadyAdded = remote.getTracks().any(
           (track) => track.id == event.track.id,
         );
         if (!alreadyAdded) {
           await remote.addTrack(event.track);
         }
+        if (_closed) {
+          if (existingRemote == null) await remote.dispose();
+          return;
+        }
         _remoteStream = remote;
       }
+      if (_closed) return;
       if (_renderersInitialized) {
         remoteRenderer.srcObject = _remoteStream;
       }
@@ -497,6 +511,7 @@ class WebRtcCallService {
     };
 
     pc.onConnectionState = (state) {
+      if (_closed) return;
       // flutter_webrtc Windows may stringify this enum as
       // "RTCPeerConnectionState.RTCPeerConnectionStateConnected" rather
       // than simply "connected". Normalize both forms before exposing it
@@ -595,6 +610,7 @@ class WebRtcCallService {
   }
 
   void _sendSignal(String type, Map<String, dynamic> payload) {
+    if (_closed) return;
     onSignal?.call(type, payload);
   }
 
