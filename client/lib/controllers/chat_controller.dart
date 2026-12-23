@@ -781,11 +781,24 @@ class ChatController {
     if (owner.isEmpty) return;
     final preferences = await SharedPreferences.getInstance();
     if (username.value != owner) return;
+    final currentHidden = preferences.getStringList(
+      'groupim.hidden_conversations.$owner',
+    ) ?? const <String>[];
+    final legacyHidden = preferences.getStringList(
+      'groupim.hidden_friends.$owner',
+    ) ?? const <String>[];
     hiddenConversationIds.addAll(
-      (preferences.getStringList('groupim.hidden_conversations.$owner') ?? const [])
-        .followedBy(preferences.getStringList('groupim.hidden_friends.$owner') ?? const [])
-        .toSet(),
+      currentHidden.followedBy(legacyHidden).toSet(),
     );
+    // Migrate the old key once. Leaving it behind would resurrect a restored
+    // conversation on the next login because the loader reads both keys.
+    if (legacyHidden.isNotEmpty) {
+      await preferences.setStringList(
+        'groupim.hidden_conversations.$owner',
+        hiddenConversationIds.value.toList(growable: false),
+      );
+      await preferences.remove('groupim.hidden_friends.$owner');
+    }
   }
 
   Future<void> _loadLocalConversationIndex() async {
