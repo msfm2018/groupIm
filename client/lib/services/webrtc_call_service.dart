@@ -216,6 +216,7 @@ class WebRtcCallService {
       'offerToReceiveVideo': video ? 1 : 0,
     });
     debugPrint('WebRTC outgoing offer SDP:\n${offer.sdp}');
+    _logSdpSummary('local offer', offer.sdp);
     await pc.setLocalDescription(offer);
     _sendSignal('offer', {
       'sdp': offer.sdp,
@@ -248,6 +249,8 @@ class WebRtcCallService {
             await _prepare(video: _videoEnabled);
           }
           debugPrint('WebRTC incoming offer SDP:\n$sdp');
+          _logSdpSummary('remote offer', sdp);
+          _logSdpSummary('remote answer', sdp);
           await _peerConnection!.setRemoteDescription(
             RTCSessionDescription(sdp, descriptionType),
           );
@@ -258,6 +261,7 @@ class WebRtcCallService {
             'offerToReceiveVideo': _videoEnabled ? 1 : 0,
           });
           debugPrint('WebRTC outgoing answer SDP:\n${answer.sdp}');
+          _logSdpSummary('local answer', answer.sdp);
           await _peerConnection!.setLocalDescription(answer);
           _sendSignal('answer', {
             'sdp': answer.sdp,
@@ -437,9 +441,12 @@ class WebRtcCallService {
       ...?_localStream?.getVideoTracks(),
     ];
     debugPrint(
-      'WebRTC local media ready: audioTracks=${audioTracks.length}, '
+      'WebRTC local media ready: platform=$defaultTargetPlatform, '
+      'audioTracks=${audioTracks.length}, '
       'videoTracks=${videoTracks.length}, '
-      'separateWindowsVideo=${_localVideoStream != null}',
+      'audioIds=${audioTracks.map((track) => track.id).toList()}, '
+      'videoIds=${videoTracks.map((track) => track.id).toList()}, '
+      'videoEnabled=$video, separateWindowsVideo=${_localVideoStream != null}',
     );
     localRenderer.srcObject = _localVideoStream ?? _localStream;
 
@@ -480,8 +487,10 @@ class WebRtcCallService {
         remoteRenderer.srcObject = _remoteStream;
       }
       debugPrint(
-        'WebRTC remote track: kind=${event.track.kind}, '
-        'enabled=${event.track.enabled}, '
+        'WebRTC remote track received: kind=${event.track.kind}, '
+        'id=${event.track.id}, enabled=${event.track.enabled}, '
+        'streamIds=${event.streams.map((stream) => stream.id).toList()}, '
+        'remoteTrackKinds=${_remoteStream?.getTracks().map((track) => track.kind).toList()}, '
         'remoteTracks=${_remoteStream?.getTracks().length ?? 0}',
       );
       onChanged?.call();
@@ -531,7 +540,30 @@ class WebRtcCallService {
         }
       }
     }
+    final activeSenders = await pc.getSenders();
+    debugPrint(
+      'WebRTC peer senders after media setup: '
+      '${activeSenders.map((sender) => '${sender.track?.kind ?? 'null'}:${sender.track?.id ?? 'no-track'}').toList()}',
+    );
     onChanged?.call();
+  }
+
+  void _logSdpSummary(String stage, String? sdp) {
+    if (sdp == null || sdp.isEmpty) {
+      debugPrint('WebRTC $stage SDP summary: <empty>');
+      return;
+    }
+    final mediaLines = sdp
+        .split(RegExp(r'\\r?\\n'))
+        .where((line) =>
+            line.startsWith('m=') ||
+            line.startsWith('a=mid:') ||
+            line == 'a=sendrecv' ||
+            line == 'a=sendonly' ||
+            line == 'a=recvonly' ||
+            line == 'a=inactive')
+        .toList();
+    debugPrint('WebRTC $stage SDP media summary:\n${mediaLines.join('\n')}');
   }
 
   Future<void> _flushPendingIceCandidates() async {
