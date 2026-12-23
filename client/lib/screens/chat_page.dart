@@ -304,12 +304,7 @@ class _ChatPageState extends State<ChatPage> {
                       ),
                     ]);
                   }),
-                if (!_mobileConversationOpen && _mobileTab == 3)
-                  IconButton(
-                    tooltip: '摄像头预览',
-                    onPressed: _showCameraPreview,
-                    icon: const Icon(Icons.camera_alt_outlined),
-                  ),
+
               ],
             ),
       bottomNavigationBar: Rx(() {
@@ -647,14 +642,7 @@ class _ChatPageState extends State<ChatPage> {
           trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
           onTap: _showAddFriendDialog,
         ),
-        const SizedBox(height: 10),
-        ListTile(
-          tileColor: Colors.white,
-          leading: _mobileAvatar('摄像头', color: const Color(0xFF5B8CFF)),
-          title: const Text('摄像头预览'),
-          trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
-          onTap: _showCameraPreview,
-        ),
+
       ],
     ),
   );
@@ -742,10 +730,11 @@ class _ChatPageState extends State<ChatPage> {
         ),
         ListTile(
           tileColor: Colors.white,
-          leading: _mobileAvatar('摄像头', color: const Color(0xFF8A8A8A)),
-          title: const Text('摄像头预览'),
+          leading: const Icon(Icons.settings_rounded,
+              color: Color(0xFF07C160)),
+          title: const Text('设置'),
           trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
-          onTap: _showCameraPreview,
+          onTap: _showSettingsDialog,
         ),
         const SizedBox(height: 10),
         ListTile(
@@ -965,15 +954,22 @@ class _ChatPageState extends State<ChatPage> {
         child: Column(
           children: [
             const SizedBox(height: 18),
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: const Color(0xFF07C160),
+            Tooltip(
+              message: '个人资料',
+              child: InkWell(
                 borderRadius: BorderRadius.circular(13),
+                onTap: _showProfileDialog,
+                child: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF07C160),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: const Icon(Icons.forum_rounded,
+                      color: Colors.white, size: 25),
+                ),
               ),
-              child: const Icon(Icons.forum_rounded,
-                  color: Colors.white, size: 25),
             ),
             const SizedBox(height: 34),
             _railButton(Icons.chat_bubble_rounded, '消息', _desktopTab == 0, () {
@@ -984,9 +980,10 @@ class _ChatPageState extends State<ChatPage> {
             }),
             _railButton(Icons.person_add_alt_1_rounded, '添加好友', false,
                 _showAddFriendDialog),
-            _railButton(Icons.camera_alt_outlined, '摄像头预览', false,
-                _showCameraPreview),
             const Spacer(),
+            _railButton(Icons.settings_rounded, '设置', false,
+                _showSettingsDialog),
+            const SizedBox(height: 8),
             _railButton(Icons.logout_rounded, '退出登录', false, chat.disconnect),
             const SizedBox(height: 18),
           ],
@@ -2075,6 +2072,57 @@ Widget voiceHoldButton() {
     });
   }
 
+  void _showSettingsDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.settings_rounded, color: Color(0xFF07C160)),
+            SizedBox(width: 10),
+            Text('设置'),
+          ],
+        ),
+        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.videocam_outlined,
+                    color: Color(0xFF07C160)),
+                title: const Text('视频检测'),
+                subtitle: const Text('检测摄像头设备并预览画面'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () {
+                  Navigator.of(dialogContext).pop();
+                  _showCameraPreview();
+                },
+              ),
+              const Divider(height: 1, indent: 16, endIndent: 16),
+              ListTile(
+                leading: const Icon(Icons.logout_rounded, color: Colors.red),
+                title: const Text('退出登录',
+                    style: TextStyle(color: Colors.red)),
+                onTap: () {
+                  Navigator.of(dialogContext).pop();
+                  chat.disconnect();
+                },
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showProfileDialog() {
     showDialog<void>(
       context: context,
@@ -2438,36 +2486,6 @@ Widget voiceHoldButton() {
   Widget friendPanel() {
     return Column(
       children: [
-        _desktopProfileHeader(),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 6, 8),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  '好友',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
-              IconButton(
-                tooltip: '添加好友',
-                onPressed: _showAddFriendDialog,
-                icon: const Icon(Icons.person_add_alt_1),
-              ),
-              IconButton(
-                tooltip: '创建私有群组',
-                onPressed: _showCreateGroupDialog,
-                icon: const Icon(Icons.group_add_outlined),
-              ),
-              IconButton(
-                tooltip: '刷新在线列表',
-                onPressed: chat.requestOnlineList,
-                icon: const Icon(Icons.refresh),
-              ),
-            ],
-          ),
-        ),
-        const Divider(height: 1),
         Expanded(
           child: Obx(() {
             final selectedId = chat.selectedFriend.value;
