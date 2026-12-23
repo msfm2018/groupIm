@@ -777,7 +777,7 @@ class _ChatPageState extends State<ChatPage> {
         ),
       ),
     ),
-  );
+  ));
 
   Widget _mobileAvatar(
     String label, {
@@ -1840,7 +1840,7 @@ Widget chatView() {
           ],
         ),
       ),
-    );
+    ));
   }
 /// 按住录音，松开发送，上滑取消（接近微信质感）
 Widget voiceHoldButton() {
