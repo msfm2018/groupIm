@@ -92,6 +92,26 @@ void main() {
     expect(await store.loadLastMessages('alice'), isEmpty);
   });
 
+  test('deleting the last local message keeps the conversation membership', () async {
+    final store = ConversationStore();
+    await store.saveConversationIds('alice', ['bob']);
+    await store.saveLastMessage(
+      'alice',
+      ChatMessage(
+        from: 'alice',
+        to: 'bob',
+        peerId: 'bob',
+        message: 'hello',
+        timestamp: 321,
+      ),
+    );
+
+    await store.removeLastMessage('alice', 'bob');
+
+    expect(await store.loadConversationIds('alice'), ['bob']);
+    expect(await store.loadLastMessages('alice'), isEmpty);
+  });
+
   test('corrupt records do not prevent valid conversations from loading', () async {
     SharedPreferences.setMockInitialValues({
       'groupim.conversation_last.alice.bob':
