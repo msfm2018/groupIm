@@ -2255,7 +2255,7 @@ Widget voiceHoldButton() {
                   trailing: chat.pendingRequests.isEmpty
                       ? const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB))
                       : _mobileUnreadBadge(chat.pendingRequests.length),
-                  onTap: _showFriendRequestsSheet,
+                  onTap: _showFriendRequestsDialog,
                 ),
                 const Divider(height: 1, indent: 68),
                 ListTile(
