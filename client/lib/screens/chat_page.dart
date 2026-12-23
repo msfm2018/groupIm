@@ -239,7 +239,9 @@ class _ChatPageState extends State<ChatPage> {
       backgroundColor: const Color(0xFFF4F6F8),
       appBar: _isWide
           ? null
-          : AppBar(
+          : PreferredSize(
+              preferredSize: const Size.fromHeight(kToolbarHeight),
+              child: Rx(() => AppBar(
               backgroundColor: Colors.white,
               foregroundColor: const Color(0xFF191919),
               elevation: 0,
@@ -304,6 +306,7 @@ class _ChatPageState extends State<ChatPage> {
                   }),
 
               ],
+            )),
             ),
       bottomNavigationBar: Rx(() {
         if (_isWide || !chat.loggedIn.value || _mobileConversationOpen.value ||
@@ -745,7 +748,7 @@ class _ChatPageState extends State<ChatPage> {
     ),
   );
 
-  Widget _mobileSearchBar(String hint) => Padding(
+  Widget _mobileSearchBar(String hint) => Rx(() => Padding(
     padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
     child: SizedBox(
       height: 36,
@@ -1749,7 +1752,7 @@ Widget chatView() {
     final theme = Theme.of(context);
     final isWide = _isWide;
 
-    return SafeArea(
+    return Rx(() => SafeArea(
       top: false,
       child: Container(
         decoration: BoxDecoration(
@@ -3043,14 +3046,14 @@ class VideoPlayerDialog extends StatefulWidget {
 class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
   late final Player _player = Player();
   late final VideoController _controller = VideoController(_player);
-  String? _error;
+  final _error = RxState<String?>(null);
   StreamSubscription? _errorSub;
 
   @override
   void initState() {
     super.initState();
     _errorSub = _player.stream.error.listen((e) {
-      if (mounted) setState(() => _error = '播放失败：$e');
+      _error.value = '播放失败：$e';
     });
     _player.open(Media(widget.url, httpHeaders: {'Authorization': 'Bearer ${widget.token}'}));
   }
@@ -3059,6 +3062,7 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
   void dispose() {
     _errorSub?.cancel();
     _player.dispose();
+    _error.dispose();
     super.dispose();
   }
 
@@ -3069,7 +3073,7 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
       child: Stack(
         children: [
           Positioned.fill(
-            child: _error != null
+            child: Obx(() => _error.value != null
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
@@ -3080,7 +3084,7 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
                       ),
                     ),
                   )
-                : Video(controller: _controller),
+                : Video(controller: _controller)),
           ),
           Positioned(
             top: 8,
@@ -3187,11 +3191,11 @@ class _VoiceBubbleState extends State<VoiceBubble> {
 
   Player? _player;
   StreamSubscription? _sub;
-  bool _playing = false;
+  final _playing = false.obs;
 
   Future<void> _stop() async {
     await _player?.stop();
-    if (mounted) setState(() => _playing = false);
+    _playing.value = false;
   }
 
   Future<void> _toggle() async {
@@ -3204,11 +3208,11 @@ class _VoiceBubbleState extends State<VoiceBubble> {
     }
     final player = _player ??= Player();
     _sub ??= player.stream.completed.listen((done) {
-      if (done && mounted) setState(() => _playing = false);
+      if (done) _playing.value = false;
     });
     _current = this;
     await player.open(Media(widget.url, httpHeaders: {'Authorization': 'Bearer ${widget.token}'}));
-    if (mounted) setState(() => _playing = true);
+    _playing.value = true;
   }
 
   @override
@@ -3216,6 +3220,7 @@ class _VoiceBubbleState extends State<VoiceBubble> {
     if (_current == this) _current = null;
     _sub?.cancel();
     _player?.dispose();
+    _playing.dispose();
     super.dispose();
   }
 
@@ -3228,10 +3233,10 @@ class _VoiceBubbleState extends State<VoiceBubble> {
         width: width,
         child: Row(
           children: [
-            Icon(
-              _playing ? Icons.stop_circle_outlined : Icons.play_circle_outline,
+            Obx(() => Icon(
+              _playing.value ? Icons.stop_circle_outlined : Icons.play_circle_outline,
               size: 28,
-            ),
+            )),
             const SizedBox(width: 8),
             Text('${widget.seconds}″'),
           ],
