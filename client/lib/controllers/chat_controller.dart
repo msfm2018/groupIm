@@ -894,7 +894,6 @@ class ChatController {
     final current = Map<String, ChatMessage>.from(conversationLastMessages.value);
     current.remove(id);
     conversationLastMessages.value = current;
-    await _conversationStore.removeConversation(owner, id);
     if (selectedFriend.value == id) selectGroup();
   }
 
@@ -926,7 +925,7 @@ class ChatController {
       }
       conversationLastMessages.value = current;
       if (latest == null) {
-        await _conversationStore.removeConversation(owner, message.peerId);
+        await _conversationStore.removeLastMessage(owner, message.peerId);
       } else {
         await _conversationStore.saveLastMessage(owner, latest);
       }
