@@ -1783,5 +1783,39 @@ class ChatController {
     await _recorder?.dispose();
     await disconnect();
     _authService.close();
+
+    // Release every reactive state owned by this controller after all
+    // asynchronous shutdown work has completed.
+    username.dispose();
+    nickname.dispose();
+    token.dispose();
+    status.dispose();
+    connected.dispose();
+    loggedIn.dispose();
+    uploading.dispose();
+    recording.dispose();
+    cancelling.dispose();
+    recordSeconds.dispose();
+    friends.dispose();
+    onlineUsers.dispose();
+    pendingRequests.dispose();
+    privateGroups.dispose();
+    groupInvites.dispose();
+    groupMemberRows.dispose();
+    groupMembersGroupId.dispose();
+    messages.dispose();
+    conversationLastMessages.dispose();
+    historyHasMore.dispose();
+    historyLoading.dispose();
+    selectedFriend.dispose();
+    conversationIds.dispose();
+    hiddenConversationIds.dispose();
+    callState.dispose();
+    callPeerId.dispose();
+    callMedia.dispose();
+    callStatus.dispose();
+    callMicrophoneEnabled.dispose();
+    callCameraEnabled.dispose();
+    unread.dispose();
   }
 }
