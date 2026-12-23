@@ -108,19 +108,19 @@ class ChatMessage {
 }
 
 class ChatController {
-  final username = ''.obs;
-  final nickname = ''.obs;
-  final token = ''.obs;
+  final username = ''.rx;
+  final nickname = ''.rx;
+  final token = ''.rx;
 
-  final status = '未登录'.obs;
-  final connected = false.obs;
-  final loggedIn = false.obs;
-  final uploading = false.obs;
+  final status = '未登录'.rx;
+  final connected = false.rx;
+  final loggedIn = false.rx;
+  final uploading = false.rx;
 
   // 语音录制状态
-  final recording = false.obs;
-  final cancelling = false.obs; // 手指上滑到取消区
-  final recordSeconds = 0.obs;
+  final recording = false.rx;
+  final cancelling = false.rx; // 手指上滑到取消区
+  final recordSeconds = 0.rx;
   AudioRecorder? _recorder;
   Timer? _recordTimer;
   DateTime? _recordStart;
@@ -130,10 +130,10 @@ class ChatController {
   // 在线用户列表（所有已登录用户，可直接私聊）
   final onlineUsers = <Map<String, dynamic>>[].obsList;
   final messages = <ChatMessage>[].obsList;
-  final selectedFriend = ''.obs;
+  final selectedFriend = ''.rx;
 
   /// 私聊未读数量：userId -> count
-  final unread = <String, int>{}.obs;
+  final unread = <String, int>{}.rx;
 
   WsClient? _ws;
 
