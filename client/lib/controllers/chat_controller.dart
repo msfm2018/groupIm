@@ -15,10 +15,12 @@ import 'package:record/record.dart'
 import '../core/app_config.dart';
 import '../models/chat_message.dart';
 import '../services/auth_service.dart';
+import '../services/conversation_store.dart';
 import '../services/webrtc_call_service.dart';
 
 class ChatController {
   final AuthService _authService = AuthService();
+  final ConversationStore _conversationStore = ConversationStore();
   final username = ''.rx;
   final nickname = ''.rx;
   final token = ''.rx;
@@ -125,6 +127,7 @@ class ChatController {
       token.value = data['token'];
       await _loadLocalDeletedMessages();
       await _loadLocallyHiddenConversations();
+      await _loadLocalConversationLastMessages();
       loggedIn.value = true;
       await connect();
     } catch (e) {
@@ -781,6 +784,17 @@ class ChatController {
     );
   }
 
+  Future<void> _loadLocalConversationLastMessages() async {
+    final owner = username.value;
+    if (owner.isEmpty) return;
+    final loaded = await _conversationStore.loadLastMessages(owner);
+    if (username.value != owner) return;
+    for (final hiddenId in hiddenConversationIds.value) {
+      loaded.remove(hiddenId);
+    }
+    conversationLastMessages.value = loaded;
+  }
+
   bool isConversationHidden(String friendId) => hiddenConversationIds.contains(friendId);
 
   /// Restore a hidden conversation when this account sends a new message to that friend.
@@ -809,6 +823,10 @@ class ChatController {
       'groupim.hidden_conversations.$owner',
       hiddenConversationIds.value.toList(growable: false),
     );
+    final current = Map<String, ChatMessage>.from(conversationLastMessages.value);
+    current.remove(id);
+    conversationLastMessages.value = current;
+    await _conversationStore.removeConversation(owner, id);
     if (selectedFriend.value == id) selectGroup();
   }
 
@@ -839,6 +857,11 @@ class ChatController {
         current[message.peerId] = latest;
       }
       conversationLastMessages.value = current;
+      if (latest == null) {
+        await _conversationStore.removeConversation(owner, message.peerId);
+      } else {
+        await _conversationStore.saveLastMessage(owner, latest);
+      }
     }
   }
 
@@ -851,6 +874,10 @@ class ChatController {
         ...current,
         message.peerId: message,
       };
+      final owner = username.value;
+      if (owner.isNotEmpty) {
+        unawaited(_conversationStore.saveLastMessage(owner, message));
+      }
     }
   }
 
