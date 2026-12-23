@@ -3078,7 +3078,7 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Text(
-                        _error!,
+                        _error.value!,
                         style: const TextStyle(color: Colors.white),
                         textAlign: TextAlign.center,
                       ),
@@ -3199,7 +3199,7 @@ class _VoiceBubbleState extends State<VoiceBubble> {
   }
 
   Future<void> _toggle() async {
-    if (_playing) {
+    if (_playing.value) {
       await _stop();
       return;
     }
