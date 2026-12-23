@@ -48,6 +48,13 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void dispose() {
     chat.dispose();
+    registerMode.dispose();
+    _mobileSearchQuery.dispose();
+    voiceMode.dispose();
+    _mobileTab.dispose();
+    _desktopTab.dispose();
+    _desktopContactProfileId.dispose();
+    _mobileConversationOpen.dispose();
     usernameController.dispose();
     passwordController.dispose();
     nicknameController.dispose();
