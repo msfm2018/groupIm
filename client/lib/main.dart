@@ -1,8 +1,5 @@
 import 'package:flutter/foundation.dart';
-// Flutter's current stable SDK marks this compatibility import deprecated.
-// Keep Material widgets while the app's UI migration is staged.
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 
