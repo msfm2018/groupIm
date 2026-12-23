@@ -1205,9 +1205,20 @@ Widget chatView() {
                 children: [
                   if (isVideo && service != null)
                     Positioned.fill(
-                      child: RTCVideoView(
-                        service.remoteRenderer,
-                        objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                      child: ValueListenableBuilder(
+                        valueListenable: service.remoteRenderer,
+                        builder: (context, rendererValue, _) {
+                          // flutter_webrtc's native RTCVideoView chooses its
+                          // Texture child during build. Rebuild that child when
+                          // srcObject changes renderVideo from false to true.
+                          return RTCVideoView(
+                            service.remoteRenderer,
+                            key: ValueKey(
+                              'remote-${identityHashCode(service)}-${rendererValue.renderVideo}',
+                            ),
+                            objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                          );
+                        },
                       ),
                     )
                   else
@@ -1318,10 +1329,18 @@ Widget chatView() {
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              RTCVideoView(
-                                service.localRenderer,
-                                mirror: true,
-                                objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                              ValueListenableBuilder(
+                                valueListenable: service.localRenderer,
+                                builder: (context, rendererValue, _) {
+                                  return RTCVideoView(
+                                    service.localRenderer,
+                                    key: ValueKey(
+                                      'local-${identityHashCode(service)}-${rendererValue.renderVideo}',
+                                    ),
+                                    mirror: true,
+                                    objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                                  );
+                                },
                               ),
                               Positioned(
                                 left: 8,
