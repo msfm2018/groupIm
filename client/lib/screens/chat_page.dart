@@ -29,15 +29,15 @@ class _ChatPageState extends State<ChatPage> {
   final usernameController = TextEditingController();
   final passwordController = TextEditingController();
   final nicknameController = TextEditingController();
-  bool registerMode = false;
+  final registerMode = false.obs;
   final messageController = TextEditingController();
   final _mobileSearchController = TextEditingController();
-  String _mobileSearchQuery = '';
-  bool voiceMode = false; // true：显示“按住 说话”
-  int _mobileTab = 0;
-  int _desktopTab = 0; // 0：消息，1：通讯录
-  String? _desktopContactProfileId;
-  bool _mobileConversationOpen = false;
+  final _mobileSearchQuery = ''.obs;
+  final voiceMode = false.obs; // true：显示“按住 说话”
+  final _mobileTab = 0.obs;
+  final _desktopTab = 0.obs; // 0：消息，1：通讯录
+  final _desktopContactProfileId = RxState<String?>(null);
+  final _mobileConversationOpen = false.obs;
   double _downY = 0;
 
   /// 宽屏（桌面 / 平板横屏）阈值
@@ -227,7 +227,7 @@ class _ChatPageState extends State<ChatPage> {
   void _selectAndClose(VoidCallback select) {
     select();
     if (!_isWide) {
-      setState(() => _mobileConversationOpen = true);
+      _mobileConversationOpen.value = true;
       _scaffoldKey.currentState?.closeDrawer();
     }
   }
@@ -245,20 +245,20 @@ class _ChatPageState extends State<ChatPage> {
               elevation: 0,
               scrolledUnderElevation: 0,
               title: Text(
-                _mobileConversationOpen
+                _mobileConversationOpen.value
                     ? _mobileChatTitle()
-                    : const ['消息', '通讯录', '发现', '我'][_mobileTab],
+                    : const ['消息', '通讯录', '发现', '我'][_mobileTab.value],
                 style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w600),
               ),
-              leading: _mobileConversationOpen
+              leading: _mobileConversationOpen.value
                   ? IconButton(
                       tooltip: '返回会话列表',
                       icon: const Icon(Icons.arrow_back),
-                      onPressed: () => setState(() => _mobileConversationOpen = false),
+                      onPressed: () => _mobileConversationOpen.value = false,
                     )
                   : null,
               actions: [
-                if (!_mobileConversationOpen && _mobileTab == 0)
+                if (!_mobileConversationOpen.value && _mobileTab.value == 0)
                   PopupMenuButton<String>(
                     tooltip: '更多',
                     icon: const Icon(Icons.add_circle_outline_rounded),
@@ -283,7 +283,7 @@ class _ChatPageState extends State<ChatPage> {
                     ])),
                     ],
                   ),
-                if (_mobileConversationOpen)
+                if (_mobileConversationOpen.value)
                   Obx(() {
                     final id = chat.selectedFriend.value;
                     final online = chat.friends.value.any((f) =>
@@ -306,7 +306,7 @@ class _ChatPageState extends State<ChatPage> {
               ],
             ),
       bottomNavigationBar: Rx(() {
-        if (_isWide || !chat.loggedIn.value || _mobileConversationOpen ||
+        if (_isWide || !chat.loggedIn.value || _mobileConversationOpen.value ||
             chat.callState.value != 'idle') {
           return const SizedBox.shrink();
         }
@@ -316,13 +316,13 @@ class _ChatPageState extends State<ChatPage> {
             border: Border(top: BorderSide(color: Color(0xFFEDEDED), width: 0.6)),
           ),
           child: BottomNavigationBar(
-            currentIndex: _mobileTab,
-            onTap: (index) => setState(() {
-              _mobileTab = index;
-              _mobileConversationOpen = false;
+            currentIndex: _mobileTab.value,
+            onTap: (index) {
+              _mobileTab.value = index;
+              _mobileConversationOpen.value = false;
               _mobileSearchController.clear();
-              _mobileSearchQuery = '';
-            }),
+              _mobileSearchQuery.value = '';
+            },
             type: BottomNavigationBarType.fixed,
             backgroundColor: Colors.white,
             elevation: 0,
@@ -343,8 +343,8 @@ class _ChatPageState extends State<ChatPage> {
       body: Rx(() {
         if (!chat.loggedIn.value) return loginView();
         if (_isWide) return chatView();
-        if (_mobileConversationOpen) return chatView();
-        switch (_mobileTab) {
+        if (_mobileConversationOpen.value) return chatView();
+        switch (_mobileTab.value) {
           case 0:
             return _mobileMessagesPage();
           case 1:
@@ -380,7 +380,7 @@ class _ChatPageState extends State<ChatPage> {
           child: Obx(() {
             final lastMessages = chat.conversationLastMessages.value;
             final unread = chat.unread.value;
-            final query = _mobileSearchQuery.trim().toLowerCase();
+            final query = _mobileSearchQuery.value.trim().toLowerCase();
             final entries = <Map<String, dynamic>>[
               {
                 'id': groupPeerId,
@@ -502,7 +502,7 @@ class _ChatPageState extends State<ChatPage> {
         _mobileSearchBar('搜索联系人'),
         Expanded(
           child: Obx(() {
-            final query = _mobileSearchQuery.trim().toLowerCase();
+            final query = _mobileSearchQuery.value.trim().toLowerCase();
             final friends = chat.friends.where((friend) {
               final name = (friend['nickname'] ?? friend['user_id']).toString().toLowerCase();
               final id = friend['user_id'].toString().toLowerCase();
@@ -751,17 +751,17 @@ class _ChatPageState extends State<ChatPage> {
       height: 36,
       child: TextField(
         controller: _mobileSearchController,
-        onChanged: (value) => setState(() => _mobileSearchQuery = value),
+        onChanged: (value) => _mobileSearchQuery.value = value,
         style: const TextStyle(fontSize: 14),
         decoration: InputDecoration(
           hintText: hint,
           hintStyle: const TextStyle(color: Color(0xFF999999), fontSize: 14),
           prefixIcon: const Icon(Icons.search, size: 19, color: Color(0xFF999999)),
-          suffixIcon: _mobileSearchQuery.isEmpty ? null : IconButton(
+          suffixIcon: _mobileSearchQuery.value.isEmpty ? null : IconButton(
             icon: const Icon(Icons.close, size: 17),
             onPressed: () {
               _mobileSearchController.clear();
-              setState(() => _mobileSearchQuery = '');
+              _mobileSearchQuery.value = '';
             },
           ),
           isDense: true,
@@ -887,7 +887,7 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
               const SizedBox(height: 14),
-              if (registerMode) ...[
+              if (registerMode.value) ...[
                 TextField(
                   controller: nicknameController,
                   decoration: const InputDecoration(
@@ -920,19 +920,19 @@ class _ChatPageState extends State<ChatPage> {
                       chat.status.value = '密码长度必须为 6-64 位';
                       return;
                     }
-                    if (registerMode) {
+                    if (registerMode.value) {
                       final nickname = nicknameController.text.trim();
                       chat.register(name, password, nickname.isEmpty ? name : nickname);
                     } else {
                       chat.login(name, password);
                     }
                   },
-                  child: Text(registerMode ? '注册并登录' : '登录'),
+                  child: Text(registerMode.value ? '注册并登录' : '登录'),
                 ),
               ),
               TextButton(
-                onPressed: () => setState(() => registerMode = !registerMode),
-                child: Text(registerMode ? '已有账号？返回登录' : '没有账号？立即注册'),
+                onPressed: () => registerMode.value = !registerMode.value,
+                child: Text(registerMode.value ? '已有账号？返回登录' : '没有账号？立即注册'),
               ),
               const SizedBox(height: 8),
               Obx(() => Text(chat.status.value)),
@@ -970,11 +970,11 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
             const SizedBox(height: 34),
-            _railButton(Icons.chat_bubble_rounded, '消息', _desktopTab == 0, () {
-              setState(() => _desktopTab = 0);
+            _railButton(Icons.chat_bubble_rounded, '消息', _desktopTab.value == 0, () {
+              _desktopTab.value = 0;
             }),
-            _railButton(Icons.contacts_rounded, '通讯录', _desktopTab == 1, () {
-              setState(() => _desktopTab = 1);
+            _railButton(Icons.contacts_rounded, '通讯录', _desktopTab.value == 1, () {
+              _desktopTab.value = 1;
             }),
             _railButton(Icons.person_add_alt_1_rounded, '添加好友', false,
                 _showAddFriendDialog),
@@ -1144,12 +1144,12 @@ Widget chatView() {
                   right: BorderSide(color: Color(0xFFE5E5E5)),
                 ),
               ),
-              child: _desktopTab == 0 ? friendPanel() : _desktopContactsPanel(),
+              child: _desktopTab.value == 0 ? friendPanel() : _desktopContactsPanel(),
             ),
             Expanded(
               child: Container(
                 color: const Color(0xFFF5F5F5),
-                child: _desktopTab == 0
+                child: _desktopTab.value == 0
                     ? Column(
                         children: [
                           _desktopChatHeader(),
@@ -1761,7 +1761,7 @@ Widget chatView() {
           mainAxisSize: MainAxisSize.min,
           children: [
             // 上：输入框 / 按住说话
-            if (voiceMode)
+            if (voiceMode.value)
               voiceHoldButton()
             else
               Focus(
@@ -1812,11 +1812,11 @@ Widget chatView() {
                       : const SizedBox.shrink(),
                 ),
                 _toolButton(
-                  voiceMode ? Icons.keyboard_alt_outlined : Icons.mic_none,
-                  voiceMode ? '切换为文字输入' : '发送语音',
-                  () => setState(() => voiceMode = !voiceMode),
+                  voiceMode.value ? Icons.keyboard_alt_outlined : Icons.mic_none,
+                  voiceMode.value ? '切换为文字输入' : '发送语音',
+                  () => voiceMode.value = !voiceMode.value,
                 ),
-                if (!voiceMode) ...[
+                if (!voiceMode.value) ...[
                   const SizedBox(width: 6),
                   FilledButton(
                     onPressed: send,
@@ -2130,7 +2130,7 @@ Widget voiceHoldButton() {
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
           child: TextField(
             controller: _mobileSearchController,
-            onChanged: (value) => setState(() => _mobileSearchQuery = value),
+            onChanged: (value) => _mobileSearchQuery.value = value,
             decoration: InputDecoration(
               hintText: '搜索联系人',
               prefixIcon: const Icon(Icons.search, size: 19),
@@ -2147,7 +2147,7 @@ Widget voiceHoldButton() {
         ),
         Expanded(
           child: Obx(() {
-            final query = _mobileSearchQuery.trim().toLowerCase();
+            final query = _mobileSearchQuery.value.trim().toLowerCase();
             final friends = chat.friends.where((friend) {
               final name = (friend['nickname'] ?? friend['user_id']).toString().toLowerCase();
               final id = friend['user_id'].toString().toLowerCase();
@@ -2207,13 +2207,11 @@ Widget voiceHoldButton() {
                             color: friend['online'] == true
                                 ? const Color(0xFF07C160)
                                 : const Color(0xFFCCCCCC)),
-                        selected: _desktopContactProfileId == id,
+                        selected: _desktopContactProfileId.value == id,
                         onTap: () {
-                          setState(() {
-                            _desktopContactProfileId = id;
-                            _mobileSearchQuery = '';
-                            _mobileSearchController.clear();
-                          });
+                          _desktopContactProfileId.value = id;
+                          _mobileSearchQuery.value = '';
+                          _mobileSearchController.clear();
                         },
                       ),
                       const Divider(height: 1, indent: 68),
@@ -2231,7 +2229,7 @@ Widget voiceHoldButton() {
   /// 微信式好友资料页：选择好友后先展示资料，再由用户决定发消息或通话。
   Widget _desktopContactProfile() {
     return Obx(() {
-      final id = _desktopContactProfileId;
+      final id = _desktopContactProfileId.value;
       if (id == null || id.isEmpty) {
         return const Center(
           child: Text('选择一个联系人查看资料',
@@ -2322,7 +2320,7 @@ Widget voiceHoldButton() {
                       ),
                       onPressed: () {
                         chat.selectFriend(id);
-                        setState(() => _desktopTab = 0);
+                        _desktopTab.value = 0;
                       },
                       icon: const Icon(Icons.chat_bubble_outline, size: 19),
                       label: const Text('发信息'),
