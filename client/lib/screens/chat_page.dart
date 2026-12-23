@@ -2380,7 +2380,7 @@ Widget voiceHoldButton() {
           width: 520,
           height: 480,
           child: Obx(() {
-            final requests = chat.pendingRequests.toList(growable: false);
+            final requests = chat.pendingRequests.map((request) => request).toList(growable: false);
             return Column(
               children: [
                 Padding(
