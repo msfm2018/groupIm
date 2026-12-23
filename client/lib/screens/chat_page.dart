@@ -396,7 +396,7 @@ class _ChatPageState extends State<ChatPage> {
                     'group': true,
                     'subtitle': '群聊 · ${group['owner_id'] == chat.username.value ? '群主' : '群成员'}',
                   }),
-              ...chat.friends.where((friend) => !chat.isConversationHidden(friend['user_id'].toString())).map((friend) => {
+              ...chat.conversationFriends.map((friend) => {
                     'id': friend['user_id'].toString(),
                     'title': (friend['nickname'] ?? friend['user_id']).toString(),
                     'group': false,
@@ -2396,9 +2396,7 @@ Widget voiceHoldButton() {
             final selectedId = chat.selectedFriend.value;
             final groupSelected = selectedId == groupPeerId;
             final unreadMap = chat.unread.value;
-            final visibleFriends = chat.friends
-                .where((friend) => !chat.isConversationHidden(friend['user_id'].toString()))
-                .toList();
+            final visibleFriends = chat.conversationFriends;
 
             return ListView(
               children: [
