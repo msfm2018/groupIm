@@ -62,6 +62,36 @@ void main() {
         'other device account');
   });
 
+  test('conversation membership distinguishes first launch from an empty list', () async {
+    final store = ConversationStore();
+
+    expect(await store.loadConversationIds('alice'), isNull);
+
+    await store.saveConversationIds('alice', ['bob', 'carol', 'bob']);
+
+    expect(await store.loadConversationIds('alice'), ['bob', 'carol']);
+  });
+
+  test('removing a conversation removes only this device local membership', () async {
+    final store = ConversationStore();
+    await store.saveConversationIds('alice', ['bob', 'carol']);
+    await store.saveLastMessage(
+      'alice',
+      ChatMessage(
+        from: 'alice',
+        to: 'bob',
+        peerId: 'bob',
+        message: 'hello',
+        timestamp: 321,
+      ),
+    );
+
+    await store.removeConversation('alice', 'bob');
+
+    expect(await store.loadConversationIds('alice'), ['carol']);
+    expect(await store.loadLastMessages('alice'), isEmpty);
+  });
+
   test('corrupt records do not prevent valid conversations from loading', () async {
     SharedPreferences.setMockInitialValues({
       'groupim.conversation_last.alice.bob':
