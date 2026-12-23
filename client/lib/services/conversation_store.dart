@@ -64,10 +64,44 @@ class ConversationStore {
     );
   }
 
+  Future<List<String>?> loadConversationIds(String owner) async {
+    if (owner.isEmpty) return null;
+    final preferences = await SharedPreferences.getInstance();
+    final raw = preferences.getString('groupim.conversation_ids.$owner');
+    if (raw == null) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<String>()
+          .map((id) => id.trim())
+          .where((id) => id.isNotEmpty)
+          .toSet()
+          .toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> saveConversationIds(String owner, Iterable<String> ids) async {
+    if (owner.isEmpty) return;
+    final preferences = await SharedPreferences.getInstance();
+    final unique = ids.map((id) => id.trim()).where((id) => id.isNotEmpty).toSet();
+    await preferences.setString(
+      'groupim.conversation_ids.$owner',
+      jsonEncode(unique.toList(growable: false)),
+    );
+  }
+
   Future<void> removeConversation(String owner, String peerId) async {
     if (owner.isEmpty || peerId.isEmpty) return;
     final preferences = await SharedPreferences.getInstance();
     await preferences.remove(_key(owner, peerId));
+    final ids = await loadConversationIds(owner);
+    if (ids != null) {
+      ids.remove(peerId);
+      await saveConversationIds(owner, ids);
+    }
   }
 
   Future<void> clearUser(String owner) async {
