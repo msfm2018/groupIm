@@ -59,8 +59,11 @@ class ChatController {
   final Set<String> _locallyDeletedMessageKeys = <String>{};
   String? _localDeletionOwner;
 
-  /// Conversations hidden only from this account's message list.
+  /// Per-device message-list membership, independent from the contacts list.
+  final conversationIds = <String>[].rxList;
+  /// Legacy/local hide markers are retained for backward compatibility.
   final hiddenConversationIds = <String>[].rxList;
+  bool? _hasLocalConversationIndex;
 
   // One-to-one WebRTC call state.
   final callState = 'idle'.rx; // idle, outgoing, incoming, connecting, connected
@@ -127,6 +130,7 @@ class ChatController {
       token.value = data['token'];
       await _loadLocalDeletedMessages();
       await _loadLocallyHiddenConversations();
+      await _loadLocalConversationIndex();
       await _loadLocalConversationLastMessages();
       loggedIn.value = true;
       await connect();
@@ -784,6 +788,58 @@ class ChatController {
     );
   }
 
+  Future<void> _loadLocalConversationIndex() async {
+    final owner = username.value;
+    final stored = await _conversationStore.loadConversationIds(owner);
+    if (username.value != owner) return;
+    _hasLocalConversationIndex = stored != null;
+    conversationIds
+      ..clear()
+      ..addAll(stored ?? const []);
+  }
+
+  List<Map<String, dynamic>> get conversationFriends {
+    final byId = <String, Map<String, dynamic>>{
+      for (final friend in friends)
+        if ((friend['user_id']?.toString() ?? '').isNotEmpty)
+          friend['user_id'].toString(): friend,
+    };
+    return conversationIds
+        .where((id) => !hiddenConversationIds.contains(id))
+        .map((id) => byId[id] ?? {
+              'user_id': id,
+              'nickname': id,
+              'online': false,
+            })
+        .toList(growable: false);
+  }
+
+  Future<void> _syncConversationIndexWithFriends() async {
+    final owner = username.value;
+    if (owner.isEmpty) return;
+    final serverFriendIds = friends
+        .map((friend) => friend['user_id']?.toString() ?? '')
+        .where((id) => id.isNotEmpty && id != owner)
+        .toSet();
+
+    if (_hasLocalConversationIndex != true) {
+      // One-time migration: preserve the previous UI behaviour for existing
+      // accounts by showing their current friends as initial conversations.
+      conversationIds
+        ..clear()
+        ..addAll(serverFriendIds.where((id) => !hiddenConversationIds.contains(id)));
+    } else {
+      // The server remains authoritative for friendship. A removed/deleted
+      // friend is pruned, while ordinary local conversation deletion is not
+      // sent to the server and therefore cannot affect another device.
+      conversationIds.removeWhere(
+        (id) => !serverFriendIds.contains(id) || hiddenConversationIds.contains(id),
+      );
+    }
+    _hasLocalConversationIndex = true;
+    await _conversationStore.saveConversationIds(owner, conversationIds.value);
+  }
+
   Future<void> _loadLocalConversationLastMessages() async {
     final owner = username.value;
     if (owner.isEmpty) return;
@@ -797,19 +853,29 @@ class ChatController {
 
   bool isConversationHidden(String friendId) => hiddenConversationIds.contains(friendId);
 
-  /// Restore a hidden conversation when this account sends a new message to that friend.
+  /// Opening or sending/receiving a direct conversation makes it visible on
+  /// this device. It never changes the friendship or another device's list.
   void _restoreConversationLocally(String friendId) {
     final owner = username.value;
     final id = friendId.trim();
-    if (owner.isEmpty || id.isEmpty || !hiddenConversationIds.contains(id)) return;
-    hiddenConversationIds.remove(id);
-    SharedPreferences.getInstance().then((preferences) async {
-      if (username.value != owner) return;
-      await preferences.setStringList(
-        'groupim.hidden_conversations.$owner',
-        hiddenConversationIds.value.toList(growable: false),
-      );
-    });
+    if (owner.isEmpty || id.isEmpty) return;
+
+    if (hiddenConversationIds.contains(id)) {
+      hiddenConversationIds.remove(id);
+      unawaited(SharedPreferences.getInstance().then((preferences) async {
+        if (username.value != owner) return;
+        await preferences.setStringList(
+          'groupim.hidden_conversations.$owner',
+          hiddenConversationIds.value.toList(growable: false),
+        );
+      }));
+    }
+
+    if (!conversationIds.contains(id)) {
+      conversationIds.add(id);
+      _hasLocalConversationIndex = true;
+      unawaited(_conversationStore.saveConversationIds(owner, conversationIds.value));
+    }
   }
 
   /// Hide a conversation from this account's message list; keep the contact and friendship.
@@ -818,11 +884,13 @@ class ChatController {
     final id = friendId.trim();
     if (owner.isEmpty || id.isEmpty || hiddenConversationIds.contains(id)) return;
     hiddenConversationIds.add(id);
+    conversationIds.remove(id);
     final preferences = await SharedPreferences.getInstance();
     await preferences.setStringList(
       'groupim.hidden_conversations.$owner',
       hiddenConversationIds.value.toList(growable: false),
     );
+    await _conversationStore.removeConversation(owner, id);
     final current = Map<String, ChatMessage>.from(conversationLastMessages.value);
     current.remove(id);
     conversationLastMessages.value = current;
@@ -1057,6 +1125,7 @@ class ChatController {
           onlineUsers
             ..clear()
             ..addAll(friends.where((friend) => friend['online'] == true));
+          unawaited(_syncConversationIndexWithFriends());
           if (selectedFriend.value.isEmpty) {
             selectGroup();
           }
@@ -1666,6 +1735,8 @@ class ChatController {
     token.value = '';
     onlineUsers.clear();
     friends.clear();
+    conversationIds.clear();
+    _hasLocalConversationIndex = null;
     pendingRequests.clear();
     privateGroups.clear();
     groupInvites.clear();
