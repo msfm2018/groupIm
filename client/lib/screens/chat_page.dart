@@ -210,7 +210,7 @@ class _ChatPageState extends State<ChatPage> {
       );
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('摄像头检测失败：$error')));
+        LayerX.toast('摄像头检测失败：$error', context: context);
       }
     } finally {
       await service.close();
