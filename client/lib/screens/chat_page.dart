@@ -637,7 +637,7 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _mobileDiscoverPage() => Container(
+  Widget _mobileDiscoverPage() => Material(
     color: const Color(0xFFF5F5F5),
     child: ListView(
       children: [
@@ -713,7 +713,7 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _mobileMePage() => Container(
+  Widget _mobileMePage() => Material(
     color: const Color(0xFFF5F5F5),
     child: ListView(
       children: [
