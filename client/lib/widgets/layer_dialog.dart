@@ -7,8 +7,10 @@ Future<T?> showLayerDialog<T>({
   required WidgetBuilder builder,
   bool barrierDismissible = true,
 }) {
-  // LayerX 1.2.0 custom dialogs do not expose barrierDismissible.
-  return LayerX.custom<T>(Builder(builder: builder));
+  return LayerX.custom<T>(
+    Builder(builder: builder),
+    barrierDismissible: barrierDismissible,
+  );
 }
 
 void dismissLayerDialog<T>(BuildContext context, [T? result]) {
