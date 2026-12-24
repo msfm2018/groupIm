@@ -8,6 +8,12 @@ class DesktopWindowTheme {
   static final ValueNotifier<Color> backgroundColor =
       ValueNotifier<Color>(const Color(0xFFE7E7E7));
 
+  /// Selection color stays visually distinct from every title-bar palette choice.
+  static Color get selectedItemColor =>
+      backgroundColor.value.computeLuminance() > 0.45
+          ? const Color(0xFFD9F2E4)
+          : const Color(0xFF526D82);
+
   static const List<Color> palette = [
     Color(0xFFE7E7E7), Color(0xFFF1F1F1), Color(0xFFDCE6F1),
     Color(0xFFDCEDE5), Color(0xFFF4E4D7), Color(0xFFE9DFF2),
