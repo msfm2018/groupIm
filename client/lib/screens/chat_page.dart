@@ -256,7 +256,7 @@ class _ChatPageState extends State<ChatPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       key: _scaffoldKey,
-      backgroundColor: const Color(0xFFF4F6F8),
+      backgroundColor: _isWide ? Colors.transparent : const Color(0xFFF4F6F8),
       appBar: _isWide
           ? null
           : PreferredSize(
