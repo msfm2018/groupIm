@@ -115,91 +115,113 @@ class _ChatPageState extends State<ChatPage> {
                   ),
             ];
             final selected = selectedDeviceId ?? '';
-            return AlertDialog(
-              title: const Row(children: [
-                Icon(Icons.videocam_rounded, color: Color(0xFF07C160)),
-                SizedBox(width: 8),
-                Text('摄像头设备检测'),
-              ]),
-              content: SizedBox(
-                width: 520,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(children: [
-                      const Expanded(child: Text('选择摄像头设备')),
-                      IconButton(
-                        tooltip: '重新检测设备',
+            return Material(
+  color: Theme.of(context).dialogBackgroundColor,
+  borderRadius: BorderRadius.circular(16),
+  clipBehavior: Clip.antiAlias,
+  child: ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 560, maxHeight: 760),
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Row(children: [
+                      Icon(Icons.videocam_rounded, color: Color(0xFF07C160)),
+                      SizedBox(width: 8),
+                      Text('摄像头设备检测'),
+                    ]),
+          const SizedBox(height: 16),
+          SizedBox(
+                      width: 520,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(children: [
+                            const Expanded(child: Text('选择摄像头设备')),
+                            IconButton(
+                              tooltip: '重新检测设备',
+                              onPressed: () async {
+                                setDialogState(() => status = '正在重新检测...');
+                                try {
+                                  final found = await service.detectCameras();
+                                  setDialogState(() {
+                                    cameras = found;
+                                    final ids = found.map((camera) => camera.deviceId).where((id) => id.isNotEmpty);
+                                    selectedDeviceId = ids.isNotEmpty ? ids.first : null;
+                                    status = found.isEmpty
+                                        ? '没有检测到摄像头。检查设备管理器和 Windows 隐私权限。'
+                                        : '重新检测完成：${found.length} 个摄像头。';
+                                  });
+                                } catch (error) {
+                                  setDialogState(() => status = '设备检测失败：$error');
+                                }
+                              },
+                              icon: const Icon(Icons.refresh_rounded),
+                            ),
+                          ]),
+                          DropdownButtonFormField<String>(
+                            initialValue: selected,
+                            isExpanded: true,
+                            items: cameraItems,
+                            onChanged: (value) => setDialogState(() {
+                              selectedDeviceId = value == null || value.isEmpty ? null : value;
+                            }),
+                            decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
+                          ),
+                          const SizedBox(height: 14),
+                          Container(
+                            height: 280,
+                            decoration: BoxDecoration(color: const Color(0xFF15191F), borderRadius: BorderRadius.circular(12)),
+                            clipBehavior: Clip.antiAlias,
+                            child: service.localStream != null
+                                ? RTCVideoView(
+                                    service.localRenderer,
+                                    mirror: true,
+                                    objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+                                  )
+                                : const Center(
+                                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                      Icon(Icons.videocam_off_outlined, color: Colors.white70, size: 44),
+                                      SizedBox(height: 10),
+                                      Text('尚未启动摄像头', style: TextStyle(color: Colors.white70)),
+                                    ]),
+                                  ),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(status, style: const TextStyle(fontSize: 13)),
+                        ],
+                      ),
+                    ),
+          const SizedBox(height: 16),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+                      TextButton(
                         onPressed: () async {
-                          setDialogState(() => status = '正在重新检测...');
                           try {
-                            final found = await service.detectCameras();
-                            setDialogState(() {
-                              cameras = found;
-                              final ids = found.map((camera) => camera.deviceId).where((id) => id.isNotEmpty);
-                              selectedDeviceId = ids.isNotEmpty ? ids.first : null;
-                              status = found.isEmpty
-                                  ? '没有检测到摄像头。检查设备管理器和 Windows 隐私权限。'
-                                  : '重新检测完成：${found.length} 个摄像头。';
-                            });
+                            chat.setPreferredCameraDevice(selectedDeviceId);
+                            await service.stopPreview();
+                            await service.startPreview(deviceId: selectedDeviceId);
+                            setDialogState(() => status = '摄像头已启动，正在显示实时画面。');
                           } catch (error) {
-                            setDialogState(() => status = '设备检测失败：$error');
+                            setDialogState(() => status = '启动失败：$error');
                           }
                         },
-                        icon: const Icon(Icons.refresh_rounded),
+                        child: Text(service.localStream == null ? '启动预览' : '切换设备并预览'),
                       ),
-                    ]),
-                    DropdownButtonFormField<String>(
-                      initialValue: selected,
-                      isExpanded: true,
-                      items: cameraItems,
-                      onChanged: (value) => setDialogState(() {
-                        selectedDeviceId = value == null || value.isEmpty ? null : value;
-                      }),
-                      decoration: const InputDecoration(border: OutlineInputBorder(), isDense: true),
-                    ),
-                    const SizedBox(height: 14),
-                    Container(
-                      height: 280,
-                      decoration: BoxDecoration(color: const Color(0xFF15191F), borderRadius: BorderRadius.circular(12)),
-                      clipBehavior: Clip.antiAlias,
-                      child: service.localStream != null
-                          ? RTCVideoView(
-                              service.localRenderer,
-                              mirror: true,
-                              objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
-                            )
-                          : const Center(
-                              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                                Icon(Icons.videocam_off_outlined, color: Colors.white70, size: 44),
-                                SizedBox(height: 10),
-                                Text('尚未启动摄像头', style: TextStyle(color: Colors.white70)),
-                              ]),
-                            ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(status, style: const TextStyle(fontSize: 13)),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () async {
-                    try {
-                      chat.setPreferredCameraDevice(selectedDeviceId);
-                      await service.stopPreview();
-                      await service.startPreview(deviceId: selectedDeviceId);
-                      setDialogState(() => status = '摄像头已启动，正在显示实时画面。');
-                    } catch (error) {
-                      setDialogState(() => status = '启动失败：$error');
-                    }
-                  },
-                  child: Text(service.localStream == null ? '启动预览' : '切换设备并预览'),
-                ),
-                FilledButton(onPressed: () => LayerX.dismiss<void>(dialogContext), child: const Text('关闭')),
-              ],
-            );
+                      FilledButton(onPressed: () => LayerX.dismiss<void>(dialogContext), child: const Text('关闭')),
+                    ],
+          ),
+        ],
+      ),
+    ),
+  ),
+);
           },
         ),
       ),
@@ -2105,51 +2127,72 @@ Widget voiceHoldButton() {
 
   void _showSettingsDialog() {
     LayerX.custom<void>(
-      Builder(builder: (dialogContext) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.settings_rounded, color: Color(0xFF07C160)),
-            SizedBox(width: 10),
-            Text('设置'),
-          ],
-        ),
-        contentPadding: const EdgeInsets.symmetric(vertical: 8),
-        content: SizedBox(
-          width: 360,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+      Builder(builder: (dialogContext) => Material(
+  color: Theme.of(context).dialogBackgroundColor,
+  borderRadius: BorderRadius.circular(16),
+  clipBehavior: Clip.antiAlias,
+  child: ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 560, maxHeight: 760),
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Row(
+                children: [
+                  Icon(Icons.settings_rounded, color: Color(0xFF07C160)),
+                  SizedBox(width: 10),
+                  Text('设置'),
+                ],
+              ),
+          const SizedBox(height: 16),
+          SizedBox(
+                width: 360,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.videocam_outlined,
+                          color: Color(0xFF07C160)),
+                      title: const Text('视频检测'),
+                      subtitle: const Text('检测摄像头设备并预览画面'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () {
+                        LayerX.dismiss<void>(dialogContext);
+                        _showCameraPreview();
+                      },
+                    ),
+                    const Divider(height: 1, indent: 16, endIndent: 16),
+                    ListTile(
+                      leading: const Icon(Icons.logout_rounded, color: Colors.red),
+                      title: const Text('退出登录',
+                          style: TextStyle(color: Colors.red)),
+                      onTap: () {
+                        LayerX.dismiss<void>(dialogContext);
+                        chat.disconnect();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+          const SizedBox(height: 16),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              ListTile(
-                leading: const Icon(Icons.videocam_outlined,
-                    color: Color(0xFF07C160)),
-                title: const Text('视频检测'),
-                subtitle: const Text('检测摄像头设备并预览画面'),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () {
-                  LayerX.dismiss<void>(dialogContext);
-                  _showCameraPreview();
-                },
-              ),
-              const Divider(height: 1, indent: 16, endIndent: 16),
-              ListTile(
-                leading: const Icon(Icons.logout_rounded, color: Colors.red),
-                title: const Text('退出登录',
-                    style: TextStyle(color: Colors.red)),
-                onTap: () {
-                  LayerX.dismiss<void>(dialogContext);
-                  chat.disconnect();
-                },
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => LayerX.dismiss<void>(dialogContext),
-            child: const Text('关闭'),
+                TextButton(
+                  onPressed: () => LayerX.dismiss<void>(dialogContext),
+                  child: const Text('关闭'),
+                ),
+              ],
           ),
         ],
       ),
+    ),
+  ),
+),
     ));
   }
 
@@ -2159,55 +2202,77 @@ Widget voiceHoldButton() {
         final nickname = chat.nickname.value.trim().isEmpty
             ? chat.username.value
             : chat.nickname.value;
-        return AlertDialog(
-          title: const Text('个人资料'),
-          content: SizedBox(
-            width: 340,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CircleAvatar(
-                  radius: 34,
-                  backgroundColor: const Color(0xFFDCEFE4),
-                  child: Text(
-                    nickname.isNotEmpty ? String.fromCharCode(nickname.runes.first) : '?',
-                    style: const TextStyle(
-                      color: Color(0xFF16864A),
-                      fontSize: 28,
-                    ),
+        return Material(
+  color: Theme.of(context).dialogBackgroundColor,
+  borderRadius: BorderRadius.circular(16),
+  clipBehavior: Clip.antiAlias,
+  child: ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 560, maxHeight: 760),
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('个人资料'),
+          const SizedBox(height: 16),
+          SizedBox(
+                  width: 340,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircleAvatar(
+                        radius: 34,
+                        backgroundColor: const Color(0xFFDCEFE4),
+                        child: Text(
+                          nickname.isNotEmpty ? String.fromCharCode(nickname.runes.first) : '?',
+                          style: const TextStyle(
+                            color: Color(0xFF16864A),
+                            fontSize: 28,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        nickname,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      _profileInfoRow('用户 ID', chat.username.value),
+                      _profileInfoRow(
+                        '连接状态',
+                        chat.connected.value ? '在线 · 已连接' : '未连接',
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 14),
-                Text(
-                  nickname,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
+          const SizedBox(height: 16),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+                  TextButton(
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: chat.username.value));
+                      LayerX.toast('用户 ID 已复制', context: context);
+                    },
+                    child: const Text('复制用户 ID'),
                   ),
-                ),
-                const SizedBox(height: 18),
-                _profileInfoRow('用户 ID', chat.username.value),
-                _profileInfoRow(
-                  '连接状态',
-                  chat.connected.value ? '在线 · 已连接' : '未连接',
-                ),
-              ],
-            ),
+                  TextButton(
+                    onPressed: () => LayerX.dismiss<void>(dialogContext),
+                    child: const Text('关闭'),
+                  ),
+                ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: chat.username.value));
-                LayerX.toast('用户 ID 已复制', context: context);
-              },
-              child: const Text('复制用户 ID'),
-            ),
-            TextButton(
-              onPressed: () => LayerX.dismiss<void>(dialogContext),
-              child: const Text('关闭'),
-            ),
-          ],
-        );
+        ],
+      ),
+    ),
+  ),
+);
       }),
     ));
   }
@@ -2939,38 +3004,60 @@ Widget voiceHoldButton() {
           }
           final id = result?['user_id']?.toString() ?? '';
           final relation = result?['relation'];
-          return AlertDialog(
-            title: const Text('添加好友'),
-            content: SizedBox(
-              width: 360,
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                TextField(
-                  controller: controller, autofocus: true, enabled: !busy,
-                  decoration: const InputDecoration(labelText: '微信号 / 用户 ID', hintText: '输入完整的用户 ID'),
-                  onChanged: (_) { generation++; setDialogState(() { result = null; error = null; busy = false; }); },
-                  onSubmitted: (_) => search(),
-                ),
-                const SizedBox(height: 12),
-                if (busy) const LinearProgressIndicator(),
-                if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
-                if (result != null) ListTile(
-                  leading: CircleAvatar(child: Text((result!['nickname']?.toString().isNotEmpty == true ? result!['nickname'].toString() : id).substring(0, 1))),
-                  title: Text(result!['nickname']?.toString() ?? id),
-                  subtitle: Text('用户 ID：$id'),
-                ),
-                if (relation == 'friend') const Text('你们已经是好友'),
-                if (relation == 'self') const Text('这是你自己'),
-                if (relation == 'incoming') const Text('对方已向你发送好友申请，请在新的朋友中处理'),
-              ]),
-            ),
-            actions: [
-              TextButton(onPressed: () => LayerX.dismiss(dialogContext), child: const Text('取消')),
-              if (result == null)
-                FilledButton(onPressed: busy ? null : search, child: const Text('搜索'))
-              else if (relation == 'none')
-                FilledButton(onPressed: busy ? null : add, child: const Text('添加到通讯录')),
-            ],
-          );
+          return Material(
+  color: Theme.of(context).dialogBackgroundColor,
+  borderRadius: BorderRadius.circular(16),
+  clipBehavior: Clip.antiAlias,
+  child: ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 560, maxHeight: 760),
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('添加好友'),
+          const SizedBox(height: 16),
+          SizedBox(
+                    width: 360,
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      TextField(
+                        controller: controller, autofocus: true, enabled: !busy,
+                        decoration: const InputDecoration(labelText: '微信号 / 用户 ID', hintText: '输入完整的用户 ID'),
+                        onChanged: (_) { generation++; setDialogState(() { result = null; error = null; busy = false; }); },
+                        onSubmitted: (_) => search(),
+                      ),
+                      const SizedBox(height: 12),
+                      if (busy) const LinearProgressIndicator(),
+                      if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+                      if (result != null) ListTile(
+                        leading: CircleAvatar(child: Text((result!['nickname']?.toString().isNotEmpty == true ? result!['nickname'].toString() : id).substring(0, 1))),
+                        title: Text(result!['nickname']?.toString() ?? id),
+                        subtitle: Text('用户 ID：$id'),
+                      ),
+                      if (relation == 'friend') const Text('你们已经是好友'),
+                      if (relation == 'self') const Text('这是你自己'),
+                      if (relation == 'incoming') const Text('对方已向你发送好友申请，请在新的朋友中处理'),
+                    ]),
+                  ),
+          const SizedBox(height: 16),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+                    TextButton(onPressed: () => LayerX.dismiss(dialogContext), child: const Text('取消')),
+                    if (result == null)
+                      FilledButton(onPressed: busy ? null : search, child: const Text('搜索'))
+                    else if (relation == 'none')
+                      FilledButton(onPressed: busy ? null : add, child: const Text('添加到通讯录')),
+                  ],
+          ),
+        ],
+      ),
+    ),
+  ),
+);
         },
       ),
     )).whenComplete(() { disposed = true; controller.dispose(); });
@@ -2979,134 +3066,200 @@ Widget voiceHoldButton() {
   void _showCreateGroupDialog() {
     final controller = TextEditingController();
     LayerX.custom<void>(
-      Builder(builder: (dialogContext) => AlertDialog(
-        title: const Text('创建私有群组'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 40,
-          decoration: const InputDecoration(labelText: '群组名称'),
-          onSubmitted: (_) {
-            chat.createPrivateGroup(controller.text);
-            LayerX.dismiss<void>(dialogContext);
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => LayerX.dismiss<void>(dialogContext),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              chat.createPrivateGroup(controller.text);
-              LayerX.dismiss<void>(dialogContext);
-            },
-            child: const Text('创建'),
+      Builder(builder: (dialogContext) => Material(
+  color: Theme.of(context).dialogBackgroundColor,
+  borderRadius: BorderRadius.circular(16),
+  clipBehavior: Clip.antiAlias,
+  child: ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 560, maxHeight: 760),
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('创建私有群组'),
+          const SizedBox(height: 16),
+          TextField(
+                controller: controller,
+                autofocus: true,
+                maxLength: 40,
+                decoration: const InputDecoration(labelText: '群组名称'),
+                onSubmitted: (_) {
+                  chat.createPrivateGroup(controller.text);
+                  LayerX.dismiss<void>(dialogContext);
+                },
+              ),
+          const SizedBox(height: 16),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+                TextButton(
+                  onPressed: () => LayerX.dismiss<void>(dialogContext),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    chat.createPrivateGroup(controller.text);
+                    LayerX.dismiss<void>(dialogContext);
+                  },
+                  child: const Text('创建'),
+                ),
+              ],
           ),
         ],
       ),
+    ),
+  ),
+),
     )).whenComplete(controller.dispose);
   }
 
   void _showGroupMembersDialog(String groupId) {
     chat.requestGroupMembers(groupId);
     LayerX.custom<void>(
-      Builder(builder: (dialogContext) => AlertDialog(
-        title: const Text('群成员与权限'),
-        content: SizedBox(
-          width: 420,
-          child: Obx(() {
-            if (chat.groupMembersGroupId.value != groupId) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (chat.groupMemberRows.isEmpty) {
-              return const Text('暂无成员信息或无权查看');
-            }
-            return ListView(
-              shrinkWrap: true,
-              children: chat.groupMemberRows.map((member) {
-                final id = member['user_id'].toString();
-                final name = (member['nickname'] ?? id).toString();
-                final role = (member['role'] ?? 'member').toString();
-                final isSelf = id == chat.username.value;
-                return ListTile(
-                  dense: true,
-                  title: Text(name),
-                  subtitle: Text('$id · $role'),
-                  trailing: isSelf
-                      ? null
-                      : PopupMenuButton<String>(
-                          onSelected: (action) {
-                            if (action == 'admin' || action == 'member') {
-                              chat.setGroupRole(groupId, id, action);
-                            } else if (action == 'kick') {
-                              chat.kickGroupMember(groupId, id);
-                            } else if (action == 'owner') {
-                              chat.transferGroupOwnership(groupId, id);
-                            }
-                          },
-                          itemBuilder: (_) => [
-                            if (role != 'owner') ...[
-                              const PopupMenuItem(
-                                value: 'admin', child: Text('设为管理员')),
-                              const PopupMenuItem(
-                                value: 'member', child: Text('设为普通成员')),
-                              const PopupMenuItem(
-                                value: 'kick', child: Text('移出群组')),
-                            ],
-                            if (chat.privateGroups.value.any((g) =>
-                                g['group_id'] == groupId &&
-                                g['owner_id'] == chat.username.value))
-                              const PopupMenuItem(
-                                value: 'owner', child: Text('转让群主')),
-                          ],
-                        ),
-                );
-              }).toList(),
-            );
-          }),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => LayerX.dismiss<void>(dialogContext),
-            child: const Text('关闭'),
+      Builder(builder: (dialogContext) => Material(
+  color: Theme.of(context).dialogBackgroundColor,
+  borderRadius: BorderRadius.circular(16),
+  clipBehavior: Clip.antiAlias,
+  child: ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 560, maxHeight: 760),
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('群成员与权限'),
+          const SizedBox(height: 16),
+          SizedBox(
+                width: 420,
+                child: Obx(() {
+                  if (chat.groupMembersGroupId.value != groupId) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (chat.groupMemberRows.isEmpty) {
+                    return const Text('暂无成员信息或无权查看');
+                  }
+                  return ListView(
+                    shrinkWrap: true,
+                    children: chat.groupMemberRows.map((member) {
+                      final id = member['user_id'].toString();
+                      final name = (member['nickname'] ?? id).toString();
+                      final role = (member['role'] ?? 'member').toString();
+                      final isSelf = id == chat.username.value;
+                      return ListTile(
+                        dense: true,
+                        title: Text(name),
+                        subtitle: Text('$id · $role'),
+                        trailing: isSelf
+                            ? null
+                            : PopupMenuButton<String>(
+                                onSelected: (action) {
+                                  if (action == 'admin' || action == 'member') {
+                                    chat.setGroupRole(groupId, id, action);
+                                  } else if (action == 'kick') {
+                                    chat.kickGroupMember(groupId, id);
+                                  } else if (action == 'owner') {
+                                    chat.transferGroupOwnership(groupId, id);
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  if (role != 'owner') ...[
+                                    const PopupMenuItem(
+                                      value: 'admin', child: Text('设为管理员')),
+                                    const PopupMenuItem(
+                                      value: 'member', child: Text('设为普通成员')),
+                                    const PopupMenuItem(
+                                      value: 'kick', child: Text('移出群组')),
+                                  ],
+                                  if (chat.privateGroups.value.any((g) =>
+                                      g['group_id'] == groupId &&
+                                      g['owner_id'] == chat.username.value))
+                                    const PopupMenuItem(
+                                      value: 'owner', child: Text('转让群主')),
+                                ],
+                              ),
+                      );
+                    }).toList(),
+                  );
+                }),
+              ),
+          const SizedBox(height: 16),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+                TextButton(
+                  onPressed: () => LayerX.dismiss<void>(dialogContext),
+                  child: const Text('关闭'),
+                ),
+              ],
           ),
         ],
       ),
+    ),
+  ),
+),
     ));
   }
 
   void _showInviteToGroupDialog(String groupId) {
     final controller = TextEditingController();
     LayerX.custom<void>(
-      Builder(builder: (dialogContext) => AlertDialog(
-        title: const Text('邀请群成员'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: '用户 ID',
-            hintText: '输入对方注册时使用的用户名',
-          ),
-          onSubmitted: (_) {
-            chat.inviteToGroup(groupId, controller.text);
-            LayerX.dismiss<void>(dialogContext);
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => LayerX.dismiss<void>(dialogContext),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              chat.inviteToGroup(groupId, controller.text);
-              LayerX.dismiss<void>(dialogContext);
-            },
-            child: const Text('发送邀请'),
+      Builder(builder: (dialogContext) => Material(
+  color: Theme.of(context).dialogBackgroundColor,
+  borderRadius: BorderRadius.circular(16),
+  clipBehavior: Clip.antiAlias,
+  child: ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 560, maxHeight: 760),
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('邀请群成员'),
+          const SizedBox(height: 16),
+          TextField(
+                controller: controller,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: '用户 ID',
+                  hintText: '输入对方注册时使用的用户名',
+                ),
+                onSubmitted: (_) {
+                  chat.inviteToGroup(groupId, controller.text);
+                  LayerX.dismiss<void>(dialogContext);
+                },
+              ),
+          const SizedBox(height: 16),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+                TextButton(
+                  onPressed: () => LayerX.dismiss<void>(dialogContext),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () {
+                    chat.inviteToGroup(groupId, controller.text);
+                    LayerX.dismiss<void>(dialogContext);
+                  },
+                  child: const Text('发送邀请'),
+                ),
+              ],
           ),
         ],
       ),
+    ),
+  ),
+),
     )).whenComplete(controller.dispose);
   }
 
