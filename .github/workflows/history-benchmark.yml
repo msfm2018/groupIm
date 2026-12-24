@@ -1,0 +1,61 @@
+name: History scale benchmark
+
+on:
+  push:
+    branches:
+      - "upgrade/v2.0-modern"
+  workflow_dispatch:
+    inputs:
+      rows:
+        description: "Number of messages to write (default: 1000000)"
+        required: true
+        default: "1000000"
+        type: string
+      workers:
+        description: "Concurrent writer processes"
+        required: true
+        default: "8"
+        type: string
+      page_size:
+        description: "History page size (1-200)"
+        required: true
+        default: "100"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  history-benchmark:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[run-scale-bench')
+    name: Isolated Mnesia history and write benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "27"
+          rebar3-version: "3"
+      - name: Compile
+        run: rebar3 compile
+      - name: Run isolated benchmark
+        env:
+          BENCH_ROWS: ${{ inputs.rows || (contains(github.event.head_commit.message, '[run-scale-bench:smoke]') && '10000' || '1000000') }}
+          BENCH_WORKERS: ${{ inputs.workers || '8' }}
+          BENCH_PAGE_SIZE: ${{ inputs.page_size || '100' }}
+        run: |
+          set -o pipefail
+          erl -noshell -pa _build/default/lib/imdemo/ebin \
+            -eval 'history_bench:run(list_to_integer(os:getenv("BENCH_ROWS")), list_to_integer(os:getenv("BENCH_WORKERS")), list_to_integer(os:getenv("BENCH_PAGE_SIZE"))), halt().' \
+            2>&1 | tee history-benchmark.log
+      - name: Upload benchmark log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: history-benchmark-log
+          path: server/history-benchmark.log
+          if-no-files-found: ignore
