@@ -1005,11 +1005,9 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _desktopNavRail() {
-    return ValueListenableBuilder<Color>(
-      valueListenable: DesktopWindowTheme.backgroundColor,
-      builder: (context, backgroundColor, _) => Container(
+    return Obx(() => Container(
         width: 66,
-        color: backgroundColor,
+        color: DesktopWindowTheme.backgroundColor.value,
         child: SafeArea(
         bottom: false,
         child: Column(
@@ -1224,11 +1222,9 @@ Widget chatView() {
         Row(
           children: [
             _desktopNavRail(),
-            ValueListenableBuilder<Color>(
-              valueListenable: DesktopWindowTheme.backgroundColor,
-              builder: (context, titleBarColor, _) => Container(
+            Obx(() => Container(
                 width: 300,
-                color: titleBarColor,
+                color: DesktopWindowTheme.backgroundColor.value,
                 child: ClipRRect(
                   borderRadius: const BorderRadius.only(
                     topLeft: Radius.circular(14),
