@@ -80,9 +80,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _showCameraPreview() async {
     if (chat.callState.value != 'idle') {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请先结束当前通话，再测试摄像头')),
-      );
+      LayerX.toast('请先结束当前通话，再测试摄像头', context: context);
       return;
     }
 
@@ -2204,9 +2202,7 @@ Widget voiceHoldButton() {
             TextButton(
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: chat.username.value));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('用户 ID 已复制')),
-                );
+                LayerX.toast('用户 ID 已复制', context: context);
               },
               child: const Text('复制用户 ID'),
             ),
@@ -2940,7 +2936,7 @@ Widget voiceHoldButton() {
             try {
               await chat.sendVerifiedFriendRequest(id);
               if (!disposed) dismissLayerDialog<void>(dialogContext);
-              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('好友申请已发送')));
+              if (mounted) LayerX.toast('好友申请已发送', context: context);
             } catch (e) {
               if (!disposed) setDialogState(() => error = e.toString().replaceFirst('Exception: ', ''));
             } finally {
