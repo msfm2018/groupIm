@@ -1224,28 +1224,31 @@ Widget chatView() {
         Row(
           children: [
             _desktopNavRail(),
-            Container(
-              width: 300,
-              color: const Color(0xFFF5F6F7),
-              child: ClipRRect(
-                borderRadius: const BorderRadius.only(
-                  topRight: Radius.circular(14),
-                  bottomRight: Radius.circular(14),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Container(
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFF7F7F7),
-                    border: Border(
-                      right: BorderSide(color: Color(0xFFE5E5E5)),
-                    ),
+            ValueListenableBuilder<Color>(
+              valueListenable: DesktopWindowTheme.backgroundColor,
+              builder: (context, titleBarColor, _) => Container(
+                width: 300,
+                color: titleBarColor,
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(14),
+                    bottomLeft: Radius.circular(14),
                   ),
-                  child: _desktopTab.value == 0
-                      ? friendPanel()
-                      : Material(
-                          color: Colors.transparent,
-                          child: _desktopContactsPanel(),
-                        ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Container(
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFF7F7F7),
+                      border: Border(
+                        right: BorderSide(color: Color(0xFFE5E5E5)),
+                      ),
+                    ),
+                    child: _desktopTab.value == 0
+                        ? friendPanel()
+                        : Material(
+                            color: Colors.transparent,
+                            child: _desktopContactsPanel(),
+                          ),
+                  ),
                 ),
               ),
             ),
@@ -3113,7 +3116,7 @@ Widget voiceHoldButton() {
 
     return Material(
       color: selected
-          ? const Color(0xFFE5E5E5)
+          ? DesktopWindowTheme.selectedItemColor
           : Colors.transparent,
       child: InkWell(
         onTap: onTap,
