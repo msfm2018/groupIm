@@ -877,10 +877,16 @@ class _ChatPageState extends State<ChatPage> {
   Widget _mobileUnreadBadge(int count) => Container(
     constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
     padding: const EdgeInsets.symmetric(horizontal: 5),
-    alignment: Alignment.center,
-    decoration: const BoxDecoration(color: Color(0xFFFA5151), shape: BoxShape.circle),
-    child: Text(count > 99 ? '99+' : '$count',
-      style: const TextStyle(color: Colors.white, fontSize: 10)),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFA5151),
+      borderRadius: BorderRadius.circular(9),
+    ),
+    child: Center(
+      widthFactor: 1,
+      heightFactor: 1,
+      child: Text(count > 99 ? '99+' : '$count',
+        style: const TextStyle(color: Colors.white, fontSize: 10)),
+    ),
   );
 
   String _mobileMessagePreview(ChatMessage? message) {
@@ -1210,7 +1216,12 @@ Widget chatView() {
                   right: BorderSide(color: Color(0xFFE5E5E5)),
                 ),
               ),
-              child: _desktopTab.value == 0 ? friendPanel() : _desktopContactsPanel(),
+              child: _desktopTab.value == 0
+                  ? friendPanel()
+                  : Material(
+                      color: Colors.transparent,
+                      child: _desktopContactsPanel(),
+                    ),
             ),
             Expanded(
               child: Container(
