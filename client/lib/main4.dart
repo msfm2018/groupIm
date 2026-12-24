@@ -1,3 +1,5 @@
+import 'widgets/layer_dialog.dart';
+import 'package:layerx/layerx.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -529,6 +531,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      builder: LayerX.init(),
       debugShowCheckedModeBanner: false,
       title: '局域网即时通讯',
       theme: ThemeData(
@@ -1179,7 +1182,7 @@ class ImageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () {
-        showDialog(
+        showLayerDialog(
           context: context,
           builder: (_) => Dialog.fullscreen(
             backgroundColor: Colors.black,
@@ -1205,7 +1208,7 @@ class ImageBubble extends StatelessWidget {
                     child: IconButton(
                       color: Colors.white,
                       icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.of(context).pop(),
+                      onPressed: () => dismissLayerDialog(context),
                     ),
                   ),
                 ),
@@ -1252,7 +1255,7 @@ class VideoBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () {
-        showDialog(
+        showLayerDialog(
           context: context,
           builder: (_) => VideoPlayerDialog(url: url),
         );
@@ -1335,7 +1338,7 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
               child: IconButton(
                 color: Colors.white,
                 icon: const Icon(Icons.close),
-                onPressed: () => Navigator.of(context).pop(),
+                onPressed: () => dismissLayerDialog(context),
               ),
             ),
           ),

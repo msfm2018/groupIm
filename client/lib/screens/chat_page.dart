@@ -1,3 +1,4 @@
+import '../widgets/layer_dialog.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -100,7 +101,7 @@ class _ChatPageState extends State<ChatPage> {
           : '检测到 ${cameras.length} 个摄像头，请选择设备后启动预览。';
       if (!mounted) return;
 
-      await showDialog<void>(
+      await showLayerDialog<void>(
         context: context,
         barrierDismissible: false,
         builder: (dialogContext) => StatefulBuilder(
@@ -200,7 +201,7 @@ class _ChatPageState extends State<ChatPage> {
                   },
                   child: Text(service.localStream == null ? '启动预览' : '切换设备并预览'),
                 ),
-                FilledButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('关闭')),
+                FilledButton(onPressed: () => dismissLayerDialog(dialogContext, ), child: const Text('关闭')),
               ],
             );
           },
@@ -221,18 +222,18 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _confirmDeleteMessage(ChatMessage message) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showLayerDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('删除这条消息？'),
         content: const Text('只会从本机聊天记录中删除，不影响对方看到的消息。'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
+            onPressed: () => dismissLayerDialog(dialogContext, false),
             child: const Text('取消'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
+            onPressed: () => dismissLayerDialog(dialogContext, true),
             child: const Text('删除'),
           ),
         ],
@@ -2115,7 +2116,7 @@ Widget voiceHoldButton() {
   }
 
   void _showSettingsDialog() {
-    showDialog<void>(
+    showLayerDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Row(
@@ -2138,7 +2139,7 @@ Widget voiceHoldButton() {
                 subtitle: const Text('检测摄像头设备并预览画面'),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () {
-                  Navigator.of(dialogContext).pop();
+                  dismissLayerDialog(dialogContext, );
                   _showCameraPreview();
                 },
               ),
@@ -2148,7 +2149,7 @@ Widget voiceHoldButton() {
                 title: const Text('退出登录',
                     style: TextStyle(color: Colors.red)),
                 onTap: () {
-                  Navigator.of(dialogContext).pop();
+                  dismissLayerDialog(dialogContext, );
                   chat.disconnect();
                 },
               ),
@@ -2157,7 +2158,7 @@ Widget voiceHoldButton() {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
+            onPressed: () => dismissLayerDialog(dialogContext, ),
             child: const Text('关闭'),
           ),
         ],
@@ -2166,7 +2167,7 @@ Widget voiceHoldButton() {
   }
 
   void _showProfileDialog() {
-    showDialog<void>(
+    showLayerDialog<void>(
       context: context,
       builder: (dialogContext) => Obx(() {
         final nickname = chat.nickname.value.trim().isEmpty
@@ -2218,7 +2219,7 @@ Widget voiceHoldButton() {
               child: const Text('复制用户 ID'),
             ),
             TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
+              onPressed: () => dismissLayerDialog(dialogContext, ),
               child: const Text('关闭'),
             ),
           ],
@@ -2435,7 +2436,7 @@ Widget voiceHoldButton() {
   }
 
   void _showFriendRequestsDialog() {
-    showDialog<void>(
+    showLayerDialog<void>(
       context: context,
       builder: (dialogContext) => Dialog(
         child: SizedBox(
@@ -2456,7 +2457,7 @@ Widget voiceHoldButton() {
                         _mobileUnreadBadge(requests.length),
                       IconButton(
                         tooltip: '关闭',
-                        onPressed: () => Navigator.of(dialogContext).pop(),
+                        onPressed: () => dismissLayerDialog(dialogContext, ),
                         icon: const Icon(Icons.close_rounded),
                       ),
                     ],
@@ -2887,18 +2888,18 @@ Widget voiceHoldButton() {
                         tooltip: '会话操作',
                         onSelected: (action) async {
                           if (action == 'hide') {
-                            final confirmed = await showDialog<bool>(
+                            final confirmed = await showLayerDialog<bool>(
                               context: context,
                               builder: (dialogContext) => AlertDialog(
                                 title: const Text('从消息列表移除？'),
                                 content: Text('将从消息列表中移除与“$name”的会话。好友仍保留在通讯录中，不会解除好友关系。'),
                                 actions: [
                                   TextButton(
-                                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                                    onPressed: () => dismissLayerDialog(dialogContext, false),
                                     child: const Text('取消'),
                                   ),
                                   FilledButton(
-                                    onPressed: () => Navigator.of(dialogContext).pop(true),
+                                    onPressed: () => dismissLayerDialog(dialogContext, true),
                                     child: const Text('移除'),
                                   ),
                                 ],
@@ -2932,7 +2933,7 @@ Widget voiceHoldButton() {
     bool busy = false;
     bool disposed = false;
     var generation = 0;
-    showDialog<void>(
+    showLayerDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) {
@@ -2955,7 +2956,7 @@ Widget voiceHoldButton() {
             setDialogState(() { busy = true; error = null; });
             try {
               await chat.sendVerifiedFriendRequest(id);
-              if (!disposed) Navigator.of(dialogContext).pop();
+              if (!disposed) dismissLayerDialog(dialogContext, );
               if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('好友申请已发送')));
             } catch (e) {
               if (!disposed) setDialogState(() => error = e.toString().replaceFirst('Exception: ', ''));
@@ -2990,7 +2991,7 @@ Widget voiceHoldButton() {
               ]),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消')),
+              TextButton(onPressed: () => dismissLayerDialog(dialogContext), child: const Text('取消')),
               if (result == null)
                 FilledButton(onPressed: busy ? null : search, child: const Text('搜索'))
               else if (relation == 'none')
@@ -3004,7 +3005,7 @@ Widget voiceHoldButton() {
 
   void _showCreateGroupDialog() {
     final controller = TextEditingController();
-    showDialog<void>(
+    showLayerDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('创建私有群组'),
@@ -3015,18 +3016,18 @@ Widget voiceHoldButton() {
           decoration: const InputDecoration(labelText: '群组名称'),
           onSubmitted: (_) {
             chat.createPrivateGroup(controller.text);
-            Navigator.of(dialogContext).pop();
+            dismissLayerDialog(dialogContext, );
           },
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
+            onPressed: () => dismissLayerDialog(dialogContext, ),
             child: const Text('取消'),
           ),
           FilledButton(
             onPressed: () {
               chat.createPrivateGroup(controller.text);
-              Navigator.of(dialogContext).pop();
+              dismissLayerDialog(dialogContext, );
             },
             child: const Text('创建'),
           ),
@@ -3037,7 +3038,7 @@ Widget voiceHoldButton() {
 
   void _showGroupMembersDialog(String groupId) {
     chat.requestGroupMembers(groupId);
-    showDialog<void>(
+    showLayerDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('群成员与权限'),
@@ -3096,7 +3097,7 @@ Widget voiceHoldButton() {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
+            onPressed: () => dismissLayerDialog(dialogContext, ),
             child: const Text('关闭'),
           ),
         ],
@@ -3106,7 +3107,7 @@ Widget voiceHoldButton() {
 
   void _showInviteToGroupDialog(String groupId) {
     final controller = TextEditingController();
-    showDialog<void>(
+    showLayerDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('邀请群成员'),
@@ -3119,18 +3120,18 @@ Widget voiceHoldButton() {
           ),
           onSubmitted: (_) {
             chat.inviteToGroup(groupId, controller.text);
-            Navigator.of(dialogContext).pop();
+            dismissLayerDialog(dialogContext, );
           },
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
+            onPressed: () => dismissLayerDialog(dialogContext, ),
             child: const Text('取消'),
           ),
           FilledButton(
             onPressed: () {
               chat.inviteToGroup(groupId, controller.text);
-              Navigator.of(dialogContext).pop();
+              dismissLayerDialog(dialogContext, );
             },
             child: const Text('发送邀请'),
           ),
@@ -3277,7 +3278,7 @@ class ImageBubble extends StatelessWidget {
 
     return GestureDetector(
       onTap: () {
-        showDialog(
+        showLayerDialog(
           context: context,
           builder: (_) => Dialog.fullscreen(
             backgroundColor: Colors.black,
@@ -3304,7 +3305,7 @@ class ImageBubble extends StatelessWidget {
                     child: IconButton(
                       color: Colors.white,
                       icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.of(context).pop(),
+                      onPressed: () => dismissLayerDialog(context),
                     ),
                   ),
                 ),
@@ -3358,7 +3359,7 @@ class VideoBubble extends StatelessWidget {
 
     return GestureDetector(
       onTap: () {
-        showDialog(
+        showLayerDialog(
           context: context,
           builder: (_) => VideoPlayerDialog(url: url, token: token),
         );
@@ -3445,7 +3446,7 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
               child: IconButton(
                 color: Colors.white,
                 icon: const Icon(Icons.close),
-                onPressed: () => Navigator.of(context).pop(),
+                onPressed: () => dismissLayerDialog(context),
               ),
             ),
           ),

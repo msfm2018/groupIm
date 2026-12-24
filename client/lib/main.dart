@@ -1,3 +1,4 @@
+import 'package:layerx/layerx.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -50,6 +51,7 @@ class MyApp extends StatelessWidget {
     final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
 
     return MaterialApp(
+      builder: LayerX.init(),
       debugShowCheckedModeBanner: false,
       title: '局域网即时通讯',
       theme: ThemeData(
