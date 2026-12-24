@@ -2,8 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:window_manager/window_manager.dart';
 
 import 'screens/chat_page.dart';
+import 'widgets/desktop_window_shell.dart';
 
 void main() async{
   WidgetsFlutterBinding.ensureInitialized();
@@ -15,6 +17,26 @@ void main() async{
     ]);
   }
   MediaKit.ensureInitialized();
+
+  // Remove native title bars before the first Flutter frame on desktop.
+  final isDesktop = !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.linux);
+  if (isDesktop) {
+    final window = WindowManager.instance.getCurrent();
+    if (window != null) {
+      window.title = 'GroupIM';
+      window.titleBarStyle = TitleBarStyle.hidden;
+      window.isWindowControlButtonsVisible = false;
+      window.isResizable = true;
+      window.isMovable = true;
+      window.minimumSize = const Size(900, 680).toNative();
+      // Re-center after the native title bar has been removed.
+      window.center();
+    }
+  }
+
   runApp(const MyApp());
 }
 
@@ -78,7 +100,7 @@ class MyApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const ChatPage(),
+      home: const DesktopWindowShell(child: ChatPage()),
     );
   }
 }
