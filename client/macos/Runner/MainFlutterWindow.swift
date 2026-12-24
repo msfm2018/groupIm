@@ -11,5 +11,9 @@ class MainFlutterWindow: NSWindow {
     RegisterGeneratedPlugins(registry: flutterViewController)
 
     super.awakeFromNib()
+
+    // Match the initial desktop window placement on Windows and Linux.
+    // Center once at launch; do not interfere with later user movement.
+    self.center()
   }
 }
