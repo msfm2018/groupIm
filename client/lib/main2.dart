@@ -1171,7 +1171,7 @@ class ImageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () {
-        showLayerDialog(
+        showLayerDialog<void>(
           context: context,
           builder: (_) => Dialog.fullscreen(
             backgroundColor: Colors.black,
@@ -1197,7 +1197,7 @@ class ImageBubble extends StatelessWidget {
                     child: IconButton(
                       color: Colors.white,
                       icon: const Icon(Icons.close),
-                      onPressed: () => dismissLayerDialog(context),
+                      onPressed: () => dismissLayerDialog<void>(context),
                     ),
                   ),
                 ),
@@ -1244,7 +1244,7 @@ class VideoBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () {
-        showLayerDialog(
+        showLayerDialog<void>(
           context: context,
           builder: (_) => VideoPlayerDialog(url: url),
         );
@@ -1377,7 +1377,7 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
               child: IconButton(
                 color: Colors.white,
                 icon: const Icon(Icons.close),
-                onPressed: () => dismissLayerDialog(context),
+                onPressed: () => dismissLayerDialog<void>(context),
               ),
             ),
           ),

@@ -201,7 +201,7 @@ class _ChatPageState extends State<ChatPage> {
                   },
                   child: Text(service.localStream == null ? '启动预览' : '切换设备并预览'),
                 ),
-                FilledButton(onPressed: () => dismissLayerDialog(dialogContext, ), child: const Text('关闭')),
+                FilledButton(onPressed: () => dismissLayerDialog<void>(dialogContext), child: const Text('关闭')),
               ],
             );
           },
@@ -2139,7 +2139,7 @@ Widget voiceHoldButton() {
                 subtitle: const Text('检测摄像头设备并预览画面'),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () {
-                  dismissLayerDialog(dialogContext, );
+                  dismissLayerDialog<void>(dialogContext);
                   _showCameraPreview();
                 },
               ),
@@ -2149,7 +2149,7 @@ Widget voiceHoldButton() {
                 title: const Text('退出登录',
                     style: TextStyle(color: Colors.red)),
                 onTap: () {
-                  dismissLayerDialog(dialogContext, );
+                  dismissLayerDialog<void>(dialogContext);
                   chat.disconnect();
                 },
               ),
@@ -2158,7 +2158,7 @@ Widget voiceHoldButton() {
         ),
         actions: [
           TextButton(
-            onPressed: () => dismissLayerDialog(dialogContext, ),
+            onPressed: () => dismissLayerDialog<void>(dialogContext),
             child: const Text('关闭'),
           ),
         ],
@@ -2219,7 +2219,7 @@ Widget voiceHoldButton() {
               child: const Text('复制用户 ID'),
             ),
             TextButton(
-              onPressed: () => dismissLayerDialog(dialogContext, ),
+              onPressed: () => dismissLayerDialog<void>(dialogContext),
               child: const Text('关闭'),
             ),
           ],
@@ -2457,7 +2457,7 @@ Widget voiceHoldButton() {
                         _mobileUnreadBadge(requests.length),
                       IconButton(
                         tooltip: '关闭',
-                        onPressed: () => dismissLayerDialog(dialogContext, ),
+                        onPressed: () => dismissLayerDialog<void>(dialogContext),
                         icon: const Icon(Icons.close_rounded),
                       ),
                     ],
@@ -2956,7 +2956,7 @@ Widget voiceHoldButton() {
             setDialogState(() { busy = true; error = null; });
             try {
               await chat.sendVerifiedFriendRequest(id);
-              if (!disposed) dismissLayerDialog(dialogContext, );
+              if (!disposed) dismissLayerDialog<void>(dialogContext);
               if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('好友申请已发送')));
             } catch (e) {
               if (!disposed) setDialogState(() => error = e.toString().replaceFirst('Exception: ', ''));
@@ -3016,18 +3016,18 @@ Widget voiceHoldButton() {
           decoration: const InputDecoration(labelText: '群组名称'),
           onSubmitted: (_) {
             chat.createPrivateGroup(controller.text);
-            dismissLayerDialog(dialogContext, );
+            dismissLayerDialog<void>(dialogContext);
           },
         ),
         actions: [
           TextButton(
-            onPressed: () => dismissLayerDialog(dialogContext, ),
+            onPressed: () => dismissLayerDialog<void>(dialogContext),
             child: const Text('取消'),
           ),
           FilledButton(
             onPressed: () {
               chat.createPrivateGroup(controller.text);
-              dismissLayerDialog(dialogContext, );
+              dismissLayerDialog<void>(dialogContext);
             },
             child: const Text('创建'),
           ),
@@ -3097,7 +3097,7 @@ Widget voiceHoldButton() {
         ),
         actions: [
           TextButton(
-            onPressed: () => dismissLayerDialog(dialogContext, ),
+            onPressed: () => dismissLayerDialog<void>(dialogContext),
             child: const Text('关闭'),
           ),
         ],
@@ -3120,18 +3120,18 @@ Widget voiceHoldButton() {
           ),
           onSubmitted: (_) {
             chat.inviteToGroup(groupId, controller.text);
-            dismissLayerDialog(dialogContext, );
+            dismissLayerDialog<void>(dialogContext);
           },
         ),
         actions: [
           TextButton(
-            onPressed: () => dismissLayerDialog(dialogContext, ),
+            onPressed: () => dismissLayerDialog<void>(dialogContext),
             child: const Text('取消'),
           ),
           FilledButton(
             onPressed: () {
               chat.inviteToGroup(groupId, controller.text);
-              dismissLayerDialog(dialogContext, );
+              dismissLayerDialog<void>(dialogContext);
             },
             child: const Text('发送邀请'),
           ),
@@ -3278,7 +3278,7 @@ class ImageBubble extends StatelessWidget {
 
     return GestureDetector(
       onTap: () {
-        showLayerDialog(
+        showLayerDialog<void>(
           context: context,
           builder: (_) => Dialog.fullscreen(
             backgroundColor: Colors.black,
@@ -3305,7 +3305,7 @@ class ImageBubble extends StatelessWidget {
                     child: IconButton(
                       color: Colors.white,
                       icon: const Icon(Icons.close),
-                      onPressed: () => dismissLayerDialog(context),
+                      onPressed: () => dismissLayerDialog<void>(context),
                     ),
                   ),
                 ),
@@ -3359,7 +3359,7 @@ class VideoBubble extends StatelessWidget {
 
     return GestureDetector(
       onTap: () {
-        showLayerDialog(
+        showLayerDialog<void>(
           context: context,
           builder: (_) => VideoPlayerDialog(url: url, token: token),
         );
@@ -3446,7 +3446,7 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
               child: IconButton(
                 color: Colors.white,
                 icon: const Icon(Icons.close),
-                onPressed: () => dismissLayerDialog(context),
+                onPressed: () => dismissLayerDialog<void>(context),
               ),
             ),
           ),
