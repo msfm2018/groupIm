@@ -16,11 +16,18 @@ import '../core/app_config.dart';
 import '../models/chat_message.dart';
 import '../services/auth_service.dart';
 import '../services/conversation_store.dart';
+import '../services/local_message_store.dart';
 import '../services/webrtc_call_service.dart';
 
 class ChatController {
   final AuthService _authService = AuthService();
   final ConversationStore _conversationStore = ConversationStore();
+  final LocalMessageStore _localMessages = LocalMessageStore();
+  static const _pageSize = 30;
+  static const _maxVisibleMessages = 90;
+  bool _localHasMore = false;
+  bool _serverHasMore = false;
+  int _selectionGeneration = 0;
   final username = ''.rx;
   final nickname = ''.rx;
   final token = ''.rx;
@@ -668,12 +675,16 @@ class ChatController {
         !friendId.startsWith('grp_')) {
       _restoreConversationLocally(friendId);
     }
+    if (selectedFriend.value == friendId) return;
+    final generation = ++_selectionGeneration;
     selectedFriend.value = friendId;
     messages.clear();
     _historyCursor = null;
     historyHasMore.value = false;
     historyLoading.value = false;
     _loadingOlderHistory = false;
+    _localHasMore = false;
+    _serverHasMore = false;
 
     // 打开任何会话时清零未读（私聊、私有群和公共群）。
     if (unread.value.containsKey(friendId)) {
@@ -682,7 +693,20 @@ class ChatController {
       unread.value = next;
     }
 
+    unawaited(_openLocalHistory(friendId, generation));
     _requestHistory();
+  }
+
+  Future<void> _openLocalHistory(String peer, int generation) async {
+    try {
+      final page = await _localMessages.page(username.value, peer, limit: _pageSize + 1);
+      if (generation != _selectionGeneration || selectedFriend.value != peer) return;
+      _localHasMore = page.length > _pageSize;
+      _mergeUniqueMessages(page.length > _pageSize ? page.sublist(1) : page, prepend: true);
+      historyHasMore.value = _localHasMore || _serverHasMore;
+    } catch (e) {
+      debugPrint('本地历史读取失败：$e');
+    }
   }
 
   void _requestHistory({Map<String, dynamic>? cursor}) {
@@ -702,14 +726,32 @@ class ChatController {
   }
 
   /// 在聊天列表顶部加载更早的消息。
-  void loadOlderHistory() {
-    if (!connected.value || !historyHasMore.value ||
-        historyLoading.value || _historyCursor == null) {
-      return;
-    }
+  Future<void> loadOlderHistory() async {
+    if (historyLoading.value) return;
+    final peer = selectedFriend.value;
+    final generation = _selectionGeneration;
     historyLoading.value = true;
-    _loadingOlderHistory = true;
-    _requestHistory(cursor: _historyCursor);
+    try {
+      final current = messages.value.where((m) => m.peerId == peer).toList();
+      final before = current.isEmpty ? null : current.first.timestamp;
+      if (_localHasMore && before != null) {
+        final page = await _localMessages.page(username.value, peer, before: before, limit: _pageSize + 1);
+        if (generation != _selectionGeneration) return;
+        _localHasMore = page.length > _pageSize;
+        _mergeUniqueMessages(page.length > _pageSize ? page.sublist(1) : page, prepend: true);
+        historyHasMore.value = _localHasMore || _serverHasMore;
+      } else if (_serverHasMore && connected.value && _historyCursor != null) {
+        _loadingOlderHistory = true;
+        _requestHistory(cursor: _historyCursor);
+        return;
+      } else {
+        historyHasMore.value = false;
+      }
+    } catch (e) {
+      debugPrint('加载历史失败：$e');
+    } finally {
+      if (generation == _selectionGeneration && !_loadingOlderHistory) historyLoading.value = false;
+    }
   }
 
   /// 选择公共群聊
@@ -942,6 +984,7 @@ class ChatController {
       storageKey, _locallyDeletedMessageKeys.toList(growable: false),
     );
     messages.removeWhere((item) => _localMessageKey(item) == key);
+    await _localMessages.delete(owner, message);
 
     final current = Map<String, ChatMessage>.from(conversationLastMessages.value);
     if (_localMessageKey(current[message.peerId] ?? message) == key) {
@@ -994,6 +1037,7 @@ class ChatController {
     Iterable<ChatMessage> incoming, {
     bool prepend = false,
   }) {
+    final peer = selectedFriend.value;
     final current = List<ChatMessage>.from(messages.value);
     final combined = prepend
         ? [...incoming, ...current]
@@ -1001,15 +1045,18 @@ class ChatController {
     final seen = <String>{};
     final unique = <ChatMessage>[];
     for (final item in combined) {
-      if (_locallyDeletedMessageKeys.contains(_localMessageKey(item))) continue;
+      if (item.peerId != peer || _locallyDeletedMessageKeys.contains(_localMessageKey(item))) continue;
       final key = item.messageId?.isNotEmpty == true
           ? item.messageId!
           : '${item.from}|${item.to}|${item.timestamp}|${item.message}';
       if (seen.add(key)) unique.add(item);
     }
+    unique.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    final bounded = unique.length <= _maxVisibleMessages ? unique :
+        prepend ? unique.take(_maxVisibleMessages).toList() : unique.sublist(unique.length - _maxVisibleMessages);
     messages
       ..clear()
-      ..addAll(unique);
+      ..addAll(bounded);
   }
 
   void _attachServerMessageId(Map<String, dynamic> data) {
@@ -1356,7 +1403,8 @@ class ChatController {
             timestamp: (data['timestamp'] ?? 0) as int,
             messageId: messageId,
           );
-          _mergeUniqueMessages([incomingMessage]);
+          unawaited(_localMessages.save(username.value, [incomingMessage]));
+          if (selectedFriend.value == peerId) _mergeUniqueMessages([incomingMessage]);
           _rememberLastMessage(incomingMessage);
 
           // Direct and group messages remain pending until this device ACKs.
@@ -1401,6 +1449,9 @@ class ChatController {
           final groupHistoryId = room == 'private_group'
               ? (data['group_id'] ?? '').toString()
               : groupPeerId;
+          final responsePeer = room == 'group' ? groupPeerId : room == 'private_group'
+              ? groupHistoryId : (data['friend_id'] ?? '').toString();
+          if (responsePeer.isEmpty || responsePeer != selectedFriend.value) break;
           final olderMessages = <ChatMessage>[];
 
           for (final item in list) {
@@ -1426,14 +1477,14 @@ class ChatController {
           for (final message in olderMessages) {
             _rememberLastMessage(message);
           }
-          _mergeUniqueMessages(
-            olderMessages,
-            prepend: _loadingOlderHistory,
-          );
+          unawaited(_localMessages.save(username.value, olderMessages));
+          _mergeUniqueMessages(olderMessages, prepend: true);
           _historyCursor = data['next_cursor'] is Map
               ? Map<String, dynamic>.from(data['next_cursor'] as Map)
               : null;
-          historyHasMore.value = data['has_more'] == true;
+          _serverHasMore = data['has_more'] == true;
+          _localHasMore = _localHasMore || olderMessages.length > _pageSize;
+          historyHasMore.value = _localHasMore || _serverHasMore;
           historyLoading.value = false;
           _loadingOlderHistory = false;
           break;
@@ -1506,7 +1557,8 @@ class ChatController {
       message: content,
       timestamp: DateTime.now().millisecondsSinceEpoch,
     );
-    messages.add(outgoingMessage);
+    _mergeUniqueMessages([outgoingMessage]);
+    unawaited(_localMessages.save(username.value, [outgoingMessage]));
     _rememberLastMessage(outgoingMessage);
     return true;
   }
@@ -1774,6 +1826,7 @@ class ChatController {
     privateGroups.clear();
     groupInvites.clear();
     groupMemberRows.clear();
+    ++_selectionGeneration;
     selectedFriend.value = '';
     messages.clear();
     conversationLastMessages.value = {};
