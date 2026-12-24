@@ -1009,16 +1009,8 @@ class _ChatPageState extends State<ChatPage> {
       valueListenable: DesktopWindowTheme.backgroundColor,
       builder: (context, backgroundColor, _) => Container(
         width: 66,
-        color: const Color(0xFFF7F7F7),
-        child: ClipRRect(
-          borderRadius: const BorderRadius.only(
-            topRight: Radius.circular(14),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Container(
-            width: 66,
-            color: backgroundColor,
-            child: SafeArea(
+        color: backgroundColor,
+        child: SafeArea(
         bottom: false,
         child: Column(
           children: [
@@ -1058,8 +1050,6 @@ class _ChatPageState extends State<ChatPage> {
           ],
         ),
             ),
-          ),
-        ),
       ),
     );
   }
@@ -1236,18 +1226,28 @@ Widget chatView() {
             _desktopNavRail(),
             Container(
               width: 300,
-              decoration: const BoxDecoration(
-                color: Color(0xFFF7F7F7),
-                border: Border(
-                  right: BorderSide(color: Color(0xFFE5E5E5)),
+              color: const Color(0xFFF5F6F7),
+              child: ClipRRect(
+                borderRadius: const BorderRadius.only(
+                  topRight: Radius.circular(14),
+                  bottomRight: Radius.circular(14),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Container(
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFF7F7F7),
+                    border: Border(
+                      right: BorderSide(color: Color(0xFFE5E5E5)),
+                    ),
+                  ),
+                  child: _desktopTab.value == 0
+                      ? friendPanel()
+                      : Material(
+                          color: Colors.transparent,
+                          child: _desktopContactsPanel(),
+                        ),
                 ),
               ),
-              child: _desktopTab.value == 0
-                  ? friendPanel()
-                  : Material(
-                      color: Colors.transparent,
-                      child: _desktopContactsPanel(),
-                    ),
             ),
             Expanded(
               child: Container(
