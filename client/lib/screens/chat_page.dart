@@ -2971,7 +2971,7 @@ Widget voiceHoldButton() {
               width: 360,
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 TextField(
-                  controller: controller, autofocus: true,
+                  controller: controller, autofocus: true, enabled: !busy,
                   decoration: const InputDecoration(labelText: '微信号 / 用户 ID', hintText: '输入完整的用户 ID'),
                   onChanged: (_) { generation++; setDialogState(() { result = null; error = null; busy = false; }); },
                   onSubmitted: (_) => search(),
