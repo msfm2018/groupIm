@@ -231,6 +231,28 @@ handle_msg(
 %% ============================================================
 
 handle_msg(
+    #{<<"type">> := <<"friend_search">>, <<"query">> := Query,
+      <<"request_id">> := RequestId}, State
+) when is_binary(Query), byte_size(Query) > 0, byte_size(Query) =< 128,
+       is_binary(RequestId) ->
+    MyId = maps:get(user_id, State),
+    Result = case chat_db:get_user(Query) of
+        {ok, User} ->
+            Friends = chat_db:get_friends(MyId),
+            Incoming = chat_db:pending_friend_requests(MyId),
+            IsFriend = lists:any(fun(F) -> maps:get(user_id, F) =:= Query end, Friends),
+            IsIncoming = lists:any(fun(F) -> maps:get(user_id, F) =:= Query end, Incoming),
+            Relation = if Query =:= MyId -> <<"self">>;
+                          IsFriend -> <<"friend">>;
+                          IsIncoming -> <<"incoming">>;
+                          true -> <<"none">> end,
+            #{<<"user">> => User#{relation => Relation}};
+        _ -> #{<<"msg">> => <<"未找到该用户">>}
+    end,
+    send_json(Result#{<<"type">> => <<"friend_search_result">>,
+                      <<"request_id">> => RequestId}, State);
+
+handle_msg(
     #{<<"type">> := <<"friend_request">>, <<"friend_id">> := FriendId},
     State
 ) when is_binary(FriendId), byte_size(FriendId) > 0 ->

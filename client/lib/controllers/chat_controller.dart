@@ -320,6 +320,37 @@ class ChatController {
     _ws?.sendJson({'type': 'friend_requests'});
   }
 
+  final Map<String, Completer<Map<String, dynamic>>> _friendSearches = {};
+  Completer<void>? _friendRequestAck;
+
+  Future<Map<String, dynamic>> searchFriend(String query) async {
+    final id = query.trim();
+    if (id.isEmpty) throw Exception('请输入用户 ID');
+    if (!connected.value) throw Exception('尚未连接服务器');
+    final requestId = _newCallId();
+    final pending = Completer<Map<String, dynamic>>();
+    _friendSearches[requestId] = pending;
+    _ws!.sendJson({'type': 'friend_search', 'query': id, 'request_id': requestId});
+    try {
+      return await pending.future.timeout(const Duration(seconds: 10));
+    } finally {
+      _friendSearches.remove(requestId);
+    }
+  }
+
+  Future<void> sendVerifiedFriendRequest(String id) async {
+    if (!connected.value) throw Exception('尚未连接服务器');
+    if (_friendRequestAck != null) throw Exception('正在发送申请');
+    final pending = Completer<void>();
+    _friendRequestAck = pending;
+    sendFriendRequest(id);
+    try {
+      await pending.future.timeout(const Duration(seconds: 10));
+    } finally {
+      _friendRequestAck = null;
+    }
+  }
+
   void sendFriendRequest(String friendId) {
     final id = friendId.trim();
     if (!connected.value || id.isEmpty) return;
@@ -1248,7 +1279,22 @@ class ChatController {
           status.value = '收到新的好友申请';
           break;
 
+        case 'friend_search_result':
+          final requestId = data['request_id']?.toString() ?? '';
+          final pending = _friendSearches[requestId];
+          if (pending != null && !pending.isCompleted) {
+            final user = data['user'];
+            if (user is Map) {
+              pending.complete(Map<String, dynamic>.from(user));
+            } else {
+              pending.completeError(Exception(data['msg']?.toString() ?? '未找到该用户'));
+            }
+          }
+          break;
+
         case 'friend_request_sent':
+          final ack = _friendRequestAck;
+          if (ack != null && !ack.isCompleted) ack.complete();
           status.value = '好友申请已发送';
           break;
 
@@ -1500,6 +1546,10 @@ class ChatController {
           break;
 
         case 'error':
+          final friendAck = _friendRequestAck;
+          if (friendAck != null && !friendAck.isCompleted) {
+            friendAck.completeError(Exception(data['msg']?.toString() ?? '发送失败'));
+          }
           final requestId = data['request_id']?.toString() ?? '';
           final pending = _pendingIceConfigRequests[requestId];
           if (requestId.isNotEmpty) {

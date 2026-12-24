@@ -2927,37 +2927,79 @@ Widget voiceHoldButton() {
 
   void _showAddFriendDialog() {
     final controller = TextEditingController();
+    Map<String, dynamic>? result;
+    String? error;
+    bool busy = false;
+    bool disposed = false;
+    var generation = 0;
     showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('添加好友'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: '对方用户 ID',
-            hintText: '输入对方注册时使用的用户名',
-          ),
-          onSubmitted: (_) {
-            chat.sendFriendRequest(controller.text);
-            Navigator.of(dialogContext).pop();
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              chat.sendFriendRequest(controller.text);
-              Navigator.of(dialogContext).pop();
-            },
-            child: const Text('发送申请'),
-          ),
-        ],
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          Future<void> search() async {
+            if (busy) return;
+            final current = ++generation;
+            setDialogState(() { busy = true; error = null; result = null; });
+            try {
+              final user = await chat.searchFriend(controller.text);
+              if (!disposed && current == generation) setDialogState(() => result = user);
+            } catch (e) {
+              if (!disposed && current == generation) setDialogState(() => error = e.toString().replaceFirst('Exception: ', ''));
+            } finally {
+              if (!disposed && current == generation) setDialogState(() => busy = false);
+            }
+          }
+          Future<void> add() async {
+            final id = result?['user_id']?.toString() ?? '';
+            if (id.isEmpty || busy) return;
+            setDialogState(() { busy = true; error = null; });
+            try {
+              await chat.sendVerifiedFriendRequest(id);
+              if (!disposed) Navigator.of(dialogContext).pop();
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('好友申请已发送')));
+            } catch (e) {
+              if (!disposed) setDialogState(() => error = e.toString().replaceFirst('Exception: ', ''));
+            } finally {
+              if (!disposed) setDialogState(() => busy = false);
+            }
+          }
+          final id = result?['user_id']?.toString() ?? '';
+          final relation = result?['relation'];
+          return AlertDialog(
+            title: const Text('添加好友'),
+            content: SizedBox(
+              width: 360,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                TextField(
+                  controller: controller, autofocus: true,
+                  decoration: const InputDecoration(labelText: '微信号 / 用户 ID', hintText: '输入完整的用户 ID'),
+                  onChanged: (_) { generation++; setDialogState(() { result = null; error = null; busy = false; }); },
+                  onSubmitted: (_) => search(),
+                ),
+                const SizedBox(height: 12),
+                if (busy) const LinearProgressIndicator(),
+                if (error != null) Text(error!, style: const TextStyle(color: Colors.red)),
+                if (result != null) ListTile(
+                  leading: CircleAvatar(child: Text((result!['nickname']?.toString().isNotEmpty == true ? result!['nickname'].toString() : id).substring(0, 1))),
+                  title: Text(result!['nickname']?.toString() ?? id),
+                  subtitle: Text('用户 ID：$id'),
+                ),
+                if (relation == 'friend') const Text('你们已经是好友'),
+                if (relation == 'self') const Text('这是你自己'),
+                if (relation == 'incoming') const Text('对方已向你发送好友申请，请在新的朋友中处理'),
+              ]),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消')),
+              if (result == null)
+                FilledButton(onPressed: busy ? null : search, child: const Text('搜索'))
+              else if (relation == 'none')
+                FilledButton(onPressed: busy ? null : add, child: const Text('添加到通讯录')),
+            ],
+          );
+        },
       ),
-    ).whenComplete(controller.dispose);
+    ).whenComplete(() { disposed = true; controller.dispose(); });
   }
 
   void _showCreateGroupDialog() {
