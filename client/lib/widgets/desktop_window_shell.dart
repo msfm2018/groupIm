@@ -89,9 +89,9 @@ class _DesktopWindowShellState extends State<DesktopWindowShell> {
     return Container(
       height: 42,
       decoration: const BoxDecoration(
-        color: Color(0xFFFAFBFC),
+        color: Color(0xFFF7F7F7),
         border: Border(
-          bottom: BorderSide(color: Color(0xFFE7EAF0), width: 0.7),
+          bottom: BorderSide(color: Color(0xFFE5E5E5), width: 0.7),
         ),
       ),
       child: Row(
