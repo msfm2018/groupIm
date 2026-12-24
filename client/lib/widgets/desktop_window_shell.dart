@@ -2,11 +2,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:rxflare/rxflare.dart';
 
 /// Shared desktop chrome color used by the title bar and navigation rail.
 class DesktopWindowTheme {
-  static final ValueNotifier<Color> backgroundColor =
-      ValueNotifier<Color>(const Color(0xFFE7E7E7));
+  static final backgroundColor = const Color(0xFFE7E7E7).rx;
 
   /// Selection color stays visually distinct from every title-bar palette choice.
   static Color get selectedItemColor =>
@@ -91,13 +91,11 @@ class _DesktopWindowShellState extends State<DesktopWindowShell> {
   Widget build(BuildContext context) {
     if (!_isDesktop || _window == null) return widget.child;
 
-    return ValueListenableBuilder<Color>(
-      valueListenable: DesktopWindowTheme.backgroundColor,
-      builder: (context, frameColor, _) => ClipRRect(
+    return Obx(() => ClipRRect(
         borderRadius: BorderRadius.circular(12),
         clipBehavior: Clip.antiAlias,
         child: ColoredBox(
-          color: frameColor,
+          color: DesktopWindowTheme.backgroundColor.value,
           child: DragToResizeArea(
             resizeEdgeSize: 7,
             child: Column(
@@ -119,11 +117,9 @@ class _DesktopWindowShellState extends State<DesktopWindowShell> {
 
   Widget _buildTitleBar() {
     final window = _window!;
-    return ValueListenableBuilder<Color>(
-      valueListenable: DesktopWindowTheme.backgroundColor,
-      builder: (context, backgroundColor, _) => Container(
+    return Obx(() => Container(
         height: 42,
-        color: backgroundColor,
+        color: DesktopWindowTheme.backgroundColor.value,
         child: Row(
           children: [
             Expanded(
