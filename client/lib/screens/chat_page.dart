@@ -2127,15 +2127,16 @@ Widget voiceHoldButton() {
 
   void _showSettingsDialog() {
     LayerX.dialog<void>(
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: Theme.of(context).dialogBackgroundColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
+      builder: (dialogContext) => ConstrainedBox(
         constraints: const BoxConstraints(
           maxWidth: 560,
           maxHeight: 760,
         ),
+        child: AlertDialog(
+          backgroundColor: Theme.of(context).dialogBackgroundColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
         title: const Row(
           children: [
             Icon(Icons.settings_rounded, color: Color(0xFF07C160)),
@@ -2189,6 +2190,7 @@ Widget voiceHoldButton() {
             child: const Text('关闭'),
           ),
         ],
+        ),
       ),
     );
   }
