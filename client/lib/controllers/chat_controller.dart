@@ -1478,7 +1478,7 @@ class ChatController {
             _rememberLastMessage(message);
           }
           unawaited(_localMessages.save(username.value, olderMessages));
-          _mergeUniqueMessages(olderMessages, prepend: true);
+          _mergeUniqueMessages(olderMessages, prepend: _loadingOlderHistory);
           _historyCursor = data['next_cursor'] is Map
               ? Map<String, dynamic>.from(data['next_cursor'] as Map)
               : null;
