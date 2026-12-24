@@ -1008,9 +1008,17 @@ class _ChatPageState extends State<ChatPage> {
     return ValueListenableBuilder<Color>(
       valueListenable: DesktopWindowTheme.backgroundColor,
       builder: (context, backgroundColor, _) => Container(
-      width: 66,
-      color: backgroundColor,
-      child: SafeArea(
+        width: 66,
+        color: const Color(0xFFF7F7F7),
+        child: ClipRRect(
+          borderRadius: const BorderRadius.only(
+            topRight: Radius.circular(14),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Container(
+            width: 66,
+            color: backgroundColor,
+            child: SafeArea(
         bottom: false,
         child: Column(
           children: [
@@ -1049,8 +1057,10 @@ class _ChatPageState extends State<ChatPage> {
             const SizedBox(height: 18),
           ],
         ),
+            ),
+          ),
+        ),
       ),
-    ),
     );
   }
 
