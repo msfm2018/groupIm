@@ -2198,291 +2198,69 @@ Widget voiceHoldButton() {
   }
 
   void _showProfileDialog() {
-    LayerX.custom<void>(
-      Builder(builder: (dialogContext) => Obx(() {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => Obx(() {
         final nickname = chat.nickname.value.trim().isEmpty
             ? chat.username.value
             : chat.nickname.value;
-        return Material(
-  color: Theme.of(context).dialogBackgroundColor,
-  borderRadius: BorderRadius.circular(16),
-  clipBehavior: Clip.antiAlias,
-  child: ConstrainedBox(
-    constraints: const BoxConstraints(maxWidth: 560, maxHeight: 760),
-    child: Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('个人资料'),
-          const SizedBox(height: 16),
-          SizedBox(
-                  width: 340,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CircleAvatar(
-                        radius: 34,
-                        backgroundColor: const Color(0xFFDCEFE4),
-                        child: Text(
-                          nickname.isNotEmpty ? String.fromCharCode(nickname.runes.first) : '?',
-                          style: const TextStyle(
-                            color: Color(0xFF16864A),
-                            fontSize: 28,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        nickname,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      _profileInfoRow('用户 ID', chat.username.value),
-                      _profileInfoRow(
-                        '连接状态',
-                        chat.connected.value ? '在线 · 已连接' : '未连接',
-                      ),
-                    ],
-                  ),
-                ),
-          const SizedBox(height: 16),
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-                  TextButton(
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: chat.username.value));
-                      LayerX.toast('用户 ID 已复制', context: context);
-                    },
-                    child: const Text('复制用户 ID'),
-                  ),
-                  TextButton(
-                    onPressed: () => LayerX.dismiss<void>(dialogContext),
-                    child: const Text('关闭'),
-                  ),
-                ],
-          ),
-        ],
-      ),
-    ),
-  ),
-);
-      }),
-    ));
-  }
 
-  Widget _profileInfoRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 76,
-            child: Text(
-              label,
-              style: const TextStyle(color: Color(0xFF8993A3), fontSize: 13),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value.isEmpty ? '—' : value,
-              style: const TextStyle(fontSize: 13),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Windows 微信式通讯录侧栏：新的朋友、群聊和好友列表。
-  Widget _desktopContactsPanel() {
-    return Column(
-      children: [
-        Container(
-          height: 64,
-          padding: const EdgeInsets.symmetric(horizontal: 18),
-          alignment: Alignment.centerLeft,
-          decoration: const BoxDecoration(
-            color: Color(0xFFF7F7F7),
-            border: Border(bottom: BorderSide(color: Color(0xFFE5E5E5))),
-          ),
-          child: const Text('通讯录',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
-          child: TextField(
-            controller: _mobileSearchController,
-            onChanged: (value) => _mobileSearchQuery.value = value,
-            decoration: InputDecoration(
-              hintText: '搜索联系人',
-              prefixIcon: const Icon(Icons.search, size: 19),
-              isDense: true,
-              filled: true,
-              fillColor: const Color(0xFFEDEDED),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(6),
-                borderSide: BorderSide.none,
-              ),
-              contentPadding: const EdgeInsets.symmetric(vertical: 9),
-            ),
-          ),
-        ),
-        Expanded(
-          child: Obx(() {
-            final query = _mobileSearchQuery.value.trim().toLowerCase();
-            final friends = chat.friends.where((friend) {
-              final name = (friend['nickname'] ?? friend['user_id']).toString().toLowerCase();
-              final id = friend['user_id'].toString().toLowerCase();
-              return query.isEmpty || name.contains(query) || id.contains(query);
-            }).toList();
-            return MouseRegion(
-              onEnter: (_) {
-                if (mounted) setState(() => _contactsScrollbarHovered = true);
-              },
-              onExit: (_) {
-                if (mounted) setState(() => _contactsScrollbarHovered = false);
-              },
-              child: Scrollbar(
-                controller: _contactsScrollController,
-                thumbVisibility: _contactsScrollbarHovered,
-                child: ListView(
-              controller: _contactsScrollController,
+        return AlertDialog(
+          title: const Text('个人资料'),
+          content: SizedBox(
+            width: 340,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                ListTile(
-                  dense: true,
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0xFFFA9D3B),
-                    child: Icon(Icons.person_add_alt_1, color: Colors.white),
+                CircleAvatar(
+                  radius: 34,
+                  backgroundColor: const Color(0xFFDCEFE4),
+                  child: Text(
+                    nickname.isNotEmpty
+                        ? String.fromCharCode(nickname.runes.first)
+                        : '?',
+                    style: const TextStyle(
+                      color: Color(0xFF16864A),
+                      fontSize: 28,
+                    ),
                   ),
-                  title: const Text('新的朋友'),
-                  trailing: chat.pendingRequests.isEmpty
-                      ? const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB))
-                      : _mobileUnreadBadge(chat.pendingRequests.length),
-                  onTap: _showFriendRequestsDialog,
                 ),
-                const Divider(height: 1, indent: 68),
-                ListTile(
-                  dense: true,
-                  leading: const CircleAvatar(
-                    backgroundColor: Color(0xFF1485EE),
-                    child: Icon(Icons.groups, color: Colors.white),
+                const SizedBox(height: 14),
+                Text(
+                  nickname,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
                   ),
-                  title: const Text('群聊'),
-                  subtitle: Text('${chat.privateGroups.length} 个群聊'),
-                  trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
-                  onTap: _showMobileGroupsSheet,
                 ),
-                const Divider(height: 1, indent: 68),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: Text('我的好友',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF888888))),
+                const SizedBox(height: 18),
+                _profileInfoRow('用户 ID', chat.username.value),
+                _profileInfoRow(
+                  '连接状态',
+                  chat.connected.value ? '在线 · 已连接' : '未连接',
                 ),
-                if (friends.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text('暂无匹配的好友',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Color(0xFF999999))),
-                  ),
-                ...friends.map((friend) {
-                  final id = friend['user_id'].toString();
-                  final name = (friend['nickname'] ?? id).toString();
-                  return Column(
-                    children: [
-                      ListTile(
-                        dense: true,
-                        leading: _mobileAvatar(name),
-                        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text(id,
-                            style: const TextStyle(fontSize: 11, color: Color(0xFF999999))),
-                        trailing: Icon(Icons.circle, size: 8,
-                            color: friend['online'] == true
-                                ? const Color(0xFF07C160)
-                                : const Color(0xFFCCCCCC)),
-                        selected: _desktopContactProfileId.value == id,
-                        onTap: () {
-                          _desktopContactProfileId.value = id;
-                          _mobileSearchQuery.value = '';
-                          _mobileSearchController.clear();
-                        },
-                      ),
-                      const Divider(height: 1, indent: 68),
-                    ],
-                  );
-                }),
               ],
-                ),
-              ),
-            );
-          }),
-        ),
-      ],
-    );
-  }
-
-  Widget _desktopFriendRequestBanner() {
-    return Obx(() {
-      final count = chat.pendingRequests.length;
-      if (count == 0) return const SizedBox.shrink();
-      return Container(
-        width: double.infinity,
-        margin: const EdgeInsets.fromLTRB(24, 18, 24, 0),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFF5F3),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFFFD9D3)),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(14),
-            onTap: _showFriendRequestsDialog,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-              child: Row(
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFE4DF),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(Icons.person_add_alt_1_rounded, color: Color(0xFFE65A4F), size: 22),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('你有 $count 条新的好友申请',
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF352522))),
-                        const SizedBox(height: 4),
-                        const Text('查看申请并选择接受或拒绝',
-                          style: TextStyle(fontSize: 12, color: Color(0xFF8C6C67))),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Text('查看申请', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFFD94D43))),
-                  const SizedBox(width: 4),
-                  const Icon(Icons.chevron_right_rounded, color: Color(0xFFD94D43), size: 19),
-                ],
-              ),
             ),
           ),
-        ),
-      );
-    });
+          actions: [
+            TextButton(
+              onPressed: () {
+                Clipboard.setData(
+                  ClipboardData(text: chat.username.value),
+                );
+                LayerX.toast('用户 ID 已复制', context: context);
+              },
+              child: const Text('复制用户 ID'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('关闭'),
+            ),
+          ],
+        );
+      }),
+    );
   }
 
   void _showFriendRequestsDialog() {
