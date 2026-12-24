@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -76,14 +77,14 @@ class _DesktopWindowShellState extends State<DesktopWindowShell> {
       resizeEdgeSize: 7,
       child: Column(
         children: [
-          _buildTitleBar(context),
+          _buildTitleBar(),
           Expanded(child: widget.child),
         ],
       ),
     );
   }
 
-  Widget _buildTitleBar(BuildContext context) {
+  Widget _buildTitleBar() {
     final window = _window!;
     return Container(
       height: 42,
