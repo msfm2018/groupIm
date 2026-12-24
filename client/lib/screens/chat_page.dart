@@ -2148,7 +2148,7 @@ Widget voiceHoldButton() {
           vertical: 24,
         ),
         content: SizedBox(
-          width: math.min(360, MediaQuery.sizeOf(context).width - 80),
+          width: math.min(360.0, MediaQuery.sizeOf(context).width - 80).toDouble(),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
