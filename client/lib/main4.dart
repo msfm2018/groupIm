@@ -1306,8 +1306,8 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog.fullscreen(
-      backgroundColor: Colors.black,
+    return ColoredBox(
+      color: Colors.black,
       child: Stack(
         children: [
           Positioned.fill(
