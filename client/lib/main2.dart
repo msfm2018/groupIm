@@ -1308,8 +1308,8 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
     final c = _controller;
     final ready = c != null && c.value.isInitialized;
 
-    return Dialog.fullscreen(
-      backgroundColor: Colors.black,
+    return ColoredBox(
+      color: Colors.black,
       child: Stack(
         children: [
           Positioned.fill(
