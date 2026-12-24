@@ -29,6 +29,8 @@ class _ChatPageState extends State<ChatPage> {
   final _messageScrollController = ScrollController();
   final _conversationScrollController = ScrollController();
   final _contactsScrollController = ScrollController();
+  final _contactProfileScrollController = ScrollController();
+  bool _contactProfileScrollbarHovered = false;
   bool _messageScrollbarHovered = false;
   bool _conversationScrollbarHovered = false;
   bool _contactsScrollbarHovered = false;
@@ -70,6 +72,7 @@ class _ChatPageState extends State<ChatPage> {
     _messageScrollController.dispose();
     _conversationScrollController.dispose();
     _contactsScrollController.dispose();
+    _contactProfileScrollController.dispose();
     super.dispose();
   }
 
@@ -2529,7 +2532,18 @@ Widget voiceHoldButton() {
       return Container(
         color: Colors.white,
         alignment: Alignment.topCenter,
-        child: SingleChildScrollView(
+        child: MouseRegion(
+          onEnter: (_) {
+            if (mounted) setState(() => _contactProfileScrollbarHovered = true);
+          },
+          onExit: (_) {
+            if (mounted) setState(() => _contactProfileScrollbarHovered = false);
+          },
+          child: Scrollbar(
+            controller: _contactProfileScrollController,
+            thumbVisibility: _contactProfileScrollbarHovered,
+            child: SingleChildScrollView(
+          controller: _contactProfileScrollController,
           padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 56),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
@@ -2632,6 +2646,7 @@ Widget voiceHoldButton() {
                 ),
               ],
             ),
+          ),
           ),
         ),
       );
