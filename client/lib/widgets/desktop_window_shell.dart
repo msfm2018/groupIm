@@ -91,10 +91,7 @@ class _DesktopWindowShellState extends State<DesktopWindowShell> {
   Widget build(BuildContext context) {
     if (!_isDesktop || _window == null) return widget.child;
 
-    return Obx(() => ClipRRect(
-        borderRadius: BorderRadius.circular(_isMaximized ? 0 : 12),
-        clipBehavior: Clip.hardEdge,
-        child: ColoredBox(
+    return Obx(() => ColoredBox(
           color: DesktopWindowTheme.backgroundColor.value,
           child: DragToResizeArea(
             resizeEdgeSize: 7,
@@ -111,7 +108,6 @@ class _DesktopWindowShellState extends State<DesktopWindowShell> {
             ),
           ),
         ),
-      ),
     );
   }
 
