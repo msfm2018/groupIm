@@ -222,23 +222,14 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _confirmDeleteMessage(ChatMessage message) async {
-    final confirmed = await showLayerDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('删除这条消息？'),
-        content: const Text('只会从本机聊天记录中删除，不影响对方看到的消息。'),
-        actions: [
-          TextButton(
-            onPressed: () => dismissLayerDialog(dialogContext, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => dismissLayerDialog(dialogContext, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
-    );
+    final confirmed = await LayerX.confirm(
+                              '只会从本机聊天记录中删除，不影响对方看到的消息。',
+                              context: context,
+                              title: '删除这条消息？',
+                              yesText: '删除',
+                              noText: '取消',
+                              barrierDismissible: true,
+                            );
     if (confirmed == true) {
       await chat.deleteMessageLocally(message);
     }
@@ -2888,22 +2879,13 @@ Widget voiceHoldButton() {
                         tooltip: '会话操作',
                         onSelected: (action) async {
                           if (action == 'hide') {
-                            final confirmed = await showLayerDialog<bool>(
+                            final confirmed = await LayerX.confirm(
+                              '将从消息列表中移除与“$name”的会话。好友仍保留在通讯录中，不会解除好友关系。',
                               context: context,
-                              builder: (dialogContext) => AlertDialog(
-                                title: const Text('从消息列表移除？'),
-                                content: Text('将从消息列表中移除与“$name”的会话。好友仍保留在通讯录中，不会解除好友关系。'),
-                                actions: [
-                                  TextButton(
-                                    onPressed: () => dismissLayerDialog(dialogContext, false),
-                                    child: const Text('取消'),
-                                  ),
-                                  FilledButton(
-                                    onPressed: () => dismissLayerDialog(dialogContext, true),
-                                    child: const Text('移除'),
-                                  ),
-                                ],
-                              ),
+                              title: '从消息列表移除？',
+                              yesText: '移除',
+                              noText: '取消',
+                              barrierDismissible: true,
                             );
                             if (confirmed == true) {
                               await chat.hideConversationLocally(id);
