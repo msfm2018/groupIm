@@ -87,24 +87,24 @@ class _DesktopWindowShellState extends State<DesktopWindowShell> {
 
     return ValueListenableBuilder<Color>(
       valueListenable: DesktopWindowTheme.backgroundColor,
-      builder: (context, frameColor, _) => ColoredBox(
-        color: frameColor,
-        child: DragToResizeArea(
-          resizeEdgeSize: 7,
-          child: Column(
-            children: [
-              _buildTitleBar(),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(9),
-                    clipBehavior: Clip.antiAlias,
+      builder: (context, frameColor, _) => ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: ColoredBox(
+          color: frameColor,
+          child: DragToResizeArea(
+            resizeEdgeSize: 7,
+            child: Column(
+              children: [
+                _buildTitleBar(),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
                     child: widget.child,
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
