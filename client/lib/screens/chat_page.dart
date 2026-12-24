@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
+import '../widgets/desktop_window_shell.dart';
 import 'package:http/http.dart' as http;
 import 'package:rxflare/rxflare.dart';
 import 'package:media_kit/media_kit.dart';
@@ -992,9 +993,11 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _desktopNavRail() {
-    return Container(
+    return ValueListenableBuilder<Color>(
+      valueListenable: DesktopWindowTheme.backgroundColor,
+      builder: (context, backgroundColor, _) => Container(
       width: 66,
-      color: const Color(0xFFE7E7E7),
+      color: backgroundColor,
       child: SafeArea(
         bottom: false,
         child: Column(
@@ -1035,6 +1038,7 @@ class _ChatPageState extends State<ChatPage> {
           ],
         ),
       ),
+    ),
     );
   }
 
