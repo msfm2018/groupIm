@@ -144,6 +144,29 @@ bool Win32Window::Create(const std::wstring& title,
     return false;
   }
 
+  // Center the initial window in the work area of the monitor it was
+  // created on. This runs only once, so later user-driven moves are kept.
+  MONITORINFO monitor_info{};
+  monitor_info.cbSize = sizeof(MONITORINFO);
+  HMONITOR window_monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+  if (GetMonitorInfo(window_monitor, &monitor_info)) {
+    RECT window_rect{};
+    if (GetWindowRect(window, &window_rect)) {
+      const int window_width = window_rect.right - window_rect.left;
+      const int window_height = window_rect.bottom - window_rect.top;
+      const int work_width =
+          monitor_info.rcWork.right - monitor_info.rcWork.left;
+      const int work_height =
+          monitor_info.rcWork.bottom - monitor_info.rcWork.top;
+      const int centered_x =
+          monitor_info.rcWork.left + (work_width - window_width) / 2;
+      const int centered_y =
+          monitor_info.rcWork.top + (work_height - window_height) / 2;
+      SetWindowPos(window, nullptr, centered_x, centered_y, 0, 0,
+                   SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+  }
+
   UpdateTheme(window);
 
   return OnCreate();
