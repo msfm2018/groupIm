@@ -15,7 +15,7 @@ dependencies:
   cupertino_icons: ^1.0.8
   material_ui: ^1.8.0
   rxflare: ^2.1.0
-  layerx: ^1.2.2
+  layerx: ^1.2.3
   rxws: ^1.1.3
   http: ^1.6.0
   image_picker: ^1.2.4
