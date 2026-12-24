@@ -27,6 +27,8 @@ void main() async{
     final window = WindowManager.instance.getCurrent();
     if (window != null) {
       window.title = 'GroupIM';
+      // Let the rounded Flutter window shell reveal transparent native corners.
+      window.backgroundColor = Colors.transparent.toNative();
       window.titleBarStyle = TitleBarStyle.hidden;
       window.isWindowControlButtonsVisible = false;
       window.isResizable = true;
