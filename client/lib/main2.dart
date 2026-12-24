@@ -1,4 +1,3 @@
-import 'widgets/layer_dialog.dart';
 import 'package:layerx/layerx.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -1171,10 +1170,8 @@ class ImageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () {
-        showLayerDialog<void>(
-          context: context,
-          builder: (_) => Dialog.fullscreen(
-            backgroundColor: Colors.black,
+        LayerX.custom<void>(Builder(builder: (_) => ColoredBox(
+            color: Colors.black,
             child: Stack(
               children: [
                 Positioned.fill(
@@ -1197,14 +1194,13 @@ class ImageBubble extends StatelessWidget {
                     child: IconButton(
                       color: Colors.white,
                       icon: const Icon(Icons.close),
-                      onPressed: () => dismissLayerDialog<void>(context),
+                      onPressed: () => LayerX.dismiss<void>(context),
                     ),
                   ),
                 ),
               ],
             ),
-          ),
-        );
+          )));
       },
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
@@ -1244,10 +1240,7 @@ class VideoBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () {
-        showLayerDialog<void>(
-          context: context,
-          builder: (_) => VideoPlayerDialog(url: url),
-        );
+        LayerX.custom<void>(Builder(builder: (_) => VideoPlayerDialog(url: url)));
       },
       child: Container(
         width: 240,
@@ -1377,7 +1370,7 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
               child: IconButton(
                 color: Colors.white,
                 icon: const Icon(Icons.close),
-                onPressed: () => dismissLayerDialog<void>(context),
+                onPressed: () => LayerX.dismiss<void>(context),
               ),
             ),
           ),
