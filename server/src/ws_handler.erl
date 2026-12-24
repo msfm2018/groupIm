@@ -740,7 +740,7 @@ send_history(PeerId, Room, Data, State) ->
     case parse_history_cursor(Data) of
         {ok, BeforeTs, BeforeId} ->
             case chat_db:history_page(UserId, PeerId, 100, BeforeTs, BeforeId) of
-                {ok, Page} -> send_history_page(Page, Room, #{}, State);
+                {ok, Page} -> send_history_page(Page, Room, #{<<"friend_id">> => PeerId}, State);
                 _ -> send_error(<<"历史记录读取失败">>, State)
             end;
         error -> send_error(<<"历史记录游标无效">>, State)
