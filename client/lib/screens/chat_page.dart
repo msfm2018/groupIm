@@ -2143,8 +2143,12 @@ Widget voiceHoldButton() {
             Text('设置'),
           ],
         ),
+        insetPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 24,
+        ),
         content: SizedBox(
-          width: 360,
+          width: math.min(360, MediaQuery.sizeOf(context).width - 80),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
