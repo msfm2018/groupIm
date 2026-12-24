@@ -3274,7 +3274,7 @@ class ImageBubble extends StatelessWidget {
                     child: IconButton(
                       color: Colors.white,
                       icon: const Icon(Icons.close),
-                      onPressed: () => LayerX.dismiss<void>(dialogContext),
+                      onPressed: () => LayerX.dismiss<void>(context),
                     ),
                   ),
                 ),
@@ -3414,7 +3414,7 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
               child: IconButton(
                 color: Colors.white,
                 icon: const Icon(Icons.close),
-                onPressed: () => LayerX.dismiss<void>(dialogContext),
+                onPressed: () => LayerX.dismiss<void>(context),
               ),
             ),
           ),
