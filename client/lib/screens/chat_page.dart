@@ -26,6 +26,12 @@ class ChatPage extends StatefulWidget {
 class _ChatPageState extends State<ChatPage> {
   final chat = ChatController();
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _messageScrollController = ScrollController();
+  final _conversationScrollController = ScrollController();
+  final _contactsScrollController = ScrollController();
+  bool _messageScrollbarHovered = false;
+  bool _conversationScrollbarHovered = false;
+  bool _contactsScrollbarHovered = false;
 
   final usernameController = TextEditingController();
   final passwordController = TextEditingController();
@@ -61,6 +67,9 @@ class _ChatPageState extends State<ChatPage> {
     nicknameController.dispose();
     messageController.dispose();
     _mobileSearchController.dispose();
+    _messageScrollController.dispose();
+    _conversationScrollController.dispose();
+    _contactsScrollController.dispose();
     super.dispose();
   }
 
@@ -1692,7 +1701,18 @@ Widget chatView() {
 
       // reverse: true → 列表从底部开始，新消息/图片加载完成后始终停在最底部；
       // key 随会话变化，切换聊天对象时滚动位置自动重置到底部
-      return ListView.builder(
+      return MouseRegion(
+        onEnter: (_) {
+          if (_isWide && mounted) setState(() => _messageScrollbarHovered = true);
+        },
+        onExit: (_) {
+          if (_isWide && mounted) setState(() => _messageScrollbarHovered = false);
+        },
+        child: Scrollbar(
+          controller: _messageScrollController,
+          thumbVisibility: _isWide && _messageScrollbarHovered,
+          child: ListView.builder(
+        controller: _messageScrollController,
         key: ValueKey(friendId),
         reverse: true,
         padding: EdgeInsets.all(_isWide ? 16 : 12),
@@ -1786,6 +1806,8 @@ Widget chatView() {
             ),
           );
         },
+          ),
+        ),
       );
     });
   }
@@ -2258,7 +2280,18 @@ Widget voiceHoldButton() {
               final id = friend['user_id'].toString().toLowerCase();
               return query.isEmpty || name.contains(query) || id.contains(query);
             }).toList();
-            return ListView(
+            return MouseRegion(
+              onEnter: (_) {
+                if (mounted) setState(() => _contactsScrollbarHovered = true);
+              },
+              onExit: (_) {
+                if (mounted) setState(() => _contactsScrollbarHovered = false);
+              },
+              child: Scrollbar(
+                controller: _contactsScrollController,
+                thumbVisibility: _contactsScrollbarHovered,
+                child: ListView(
+              controller: _contactsScrollController,
               children: [
                 ListTile(
                   dense: true,
@@ -2324,6 +2357,8 @@ Widget voiceHoldButton() {
                   );
                 }),
               ],
+                ),
+              ),
             );
           }),
         ),
@@ -2634,7 +2669,18 @@ Widget voiceHoldButton() {
             final unreadMap = chat.unread.value;
             final visibleFriends = chat.conversationFriends;
 
-            return ListView(
+            return MouseRegion(
+              onEnter: (_) {
+                if (mounted) setState(() => _conversationScrollbarHovered = true);
+              },
+              onExit: (_) {
+                if (mounted) setState(() => _conversationScrollbarHovered = false);
+              },
+              child: Scrollbar(
+                controller: _conversationScrollController,
+                thumbVisibility: _conversationScrollbarHovered,
+                child: ListView(
+              controller: _conversationScrollController,
               children: [
                 if (chat.pendingRequests.isNotEmpty) ...[
                   Padding(
