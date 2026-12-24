@@ -2137,59 +2137,61 @@ Widget voiceHoldButton() {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
-        title: const Row(
-          children: [
-            Icon(Icons.settings_rounded, color: Color(0xFF07C160)),
-            SizedBox(width: 10),
-            Text('设置'),
-          ],
-        ),
-        insetPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 24,
-        ),
-        content: SizedBox(
-          width: math.min(360.0, MediaQuery.sizeOf(context).width - 80).toDouble(),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          title: const Row(
             children: [
-              ListTile(
-                leading: const Icon(
-                  Icons.videocam_outlined,
-                  color: Color(0xFF07C160),
-                ),
-                title: const Text('视频检测'),
-                subtitle: const Text('检测摄像头设备并预览画面'),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () {
-                  LayerX.dismiss<void>(dialogContext);
-                  _showCameraPreview();
-                },
-              ),
-              const Divider(height: 1, indent: 16, endIndent: 16),
-              ListTile(
-                leading: const Icon(
-                  Icons.logout_rounded,
-                  color: Colors.red,
-                ),
-                title: const Text(
-                  '退出登录',
-                  style: TextStyle(color: Colors.red),
-                ),
-                onTap: () {
-                  LayerX.dismiss<void>(dialogContext);
-                  chat.disconnect();
-                },
-              ),
+              Icon(Icons.settings_rounded, color: Color(0xFF07C160)),
+              SizedBox(width: 10),
+              Text('设置'),
             ],
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => LayerX.dismiss<void>(dialogContext),
-            child: const Text('关闭'),
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 24,
           ),
-        ],
+          content: SizedBox(
+            width: (MediaQuery.sizeOf(context).width - 80)
+                .clamp(0.0, 360.0)
+                .toDouble(),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: const Icon(
+                    Icons.videocam_outlined,
+                    color: Color(0xFF07C160),
+                  ),
+                  title: const Text('视频检测'),
+                  subtitle: const Text('检测摄像头设备并预览画面'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () {
+                    LayerX.dismiss<void>(dialogContext);
+                    _showCameraPreview();
+                  },
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                ListTile(
+                  leading: const Icon(
+                    Icons.logout_rounded,
+                    color: Colors.red,
+                  ),
+                  title: const Text(
+                    '退出登录',
+                    style: TextStyle(color: Colors.red),
+                  ),
+                  onTap: () {
+                    LayerX.dismiss<void>(dialogContext);
+                    chat.disconnect();
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => LayerX.dismiss<void>(dialogContext),
+              child: const Text('关闭'),
+            ),
+          ],
         ),
       ),
     );
