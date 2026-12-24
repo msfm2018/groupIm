@@ -3402,9 +3402,9 @@ class ImageBubble extends StatelessWidget {
     return GestureDetector(
       onTap: () {
         LayerX.custom<void>(
-      Builder(builder: (_) => Dialog.fullscreen(
-            backgroundColor: Colors.black,
-            child: Stack(
+      Builder(builder: (_) => ColoredBox(
+      color: Colors.black,
+      child: Stack(
               children: [
                 Positioned.fill(
                   child: InteractiveViewer(
@@ -3542,8 +3542,8 @@ class _VideoPlayerDialogState extends State<VideoPlayerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog.fullscreen(
-      backgroundColor: Colors.black,
+    return ColoredBox(
+      color: Colors.black,
       child: Stack(
         children: [
           Positioned.fill(
