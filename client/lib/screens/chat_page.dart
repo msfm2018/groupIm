@@ -576,7 +576,7 @@ class _ChatPageState extends State<ChatPage> {
                   title: const Text('群聊'),
                   subtitle: Text('${chat.privateGroups.length} 个群聊'),
                   trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
-                  onTap: () => _desktopContactsSection.value = 'groups',
+                  onTap: _showMobileGroupsSheet,
                 ),
                 const Divider(height: 1, indent: 72),
                 const Padding(
