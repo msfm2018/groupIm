@@ -558,6 +558,7 @@ handle_msg(#{<<"type">> := <<"profile_update">>} = Data, State) ->
     },
     case chat_db:update_profile(UserId, Profile) of
         {ok, Updated} ->
+            chat_registry:set_nickname(UserId, maps:get(nickname, Updated)),
             Public = maps:without([phone], Updated),
             Payload = profile_payload(Public, <<"profile_updated">>),
             %% Only public profile fields are broadcast; phone remains private.
