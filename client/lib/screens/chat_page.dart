@@ -1136,7 +1136,12 @@ class _ChatPageState extends State<ChatPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(nickname, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
+                          Text(
+                            nickname,
+                            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                           const SizedBox(height: 7),
                           Text(
                             '账号：${chat.username.value}',
@@ -1162,33 +1167,6 @@ class _ChatPageState extends State<ChatPage> {
           leading: const Icon(Icons.settings_rounded, color: Color(0xFF07C160)),
           title: const Text('设置'),
           trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: _showSettingsDialog,
-        ),
-        const SizedBox(height: 10),
-        ListTile(
-          tileColor: Theme.of(context).colorScheme.surface,
-          leading: const Icon(Icons.logout_rounded, color: Colors.red),
-          title: const Text('退出登录', style: TextStyle(color: Colors.red)),
-          onTap: chat.disconnect,
-        ),
-      ],
-    ),
-  );),
-        ),
-        const SizedBox(height: 10),
-        ListTile(
-          tileColor: Colors.white,
-          leading: _mobileAvatar('个人资料', color: const Color(0xFF07C160)),
-          title: const Text('个人资料'),
-          trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
-          onTap: _showProfileDialog,
-        ),
-        ListTile(
-          tileColor: Theme.of(context).colorScheme.surface,
-          leading: const Icon(Icons.settings_rounded,
-              color: Color(0xFF07C160)),
-          title: const Text('设置'),
-          trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
           onTap: _showSettingsDialog,
         ),
         const SizedBox(height: 10),
