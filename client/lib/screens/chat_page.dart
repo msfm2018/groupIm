@@ -354,7 +354,6 @@ class _ChatPageState extends State<ChatPage> {
             )),
             ),
       bottomNavigationBar: Rx(() {
-        AppThemeController.preference.value;
         if (_isWide || !chat.loggedIn.value || _mobileConversationOpen.value ||
             chat.callState.value != 'idle') {
           return const SizedBox.shrink();
@@ -394,7 +393,6 @@ class _ChatPageState extends State<ChatPage> {
         );
       }),
       body: Rx(() {
-        AppThemeController.preference.value;
         if (!chat.loggedIn.value) return loginView();
         if (_isWide) return chatView();
         if (_mobileConversationOpen.value) return chatView();
@@ -1631,6 +1629,9 @@ class _ChatPageState extends State<ChatPage> {
   }
 
 Widget chatView() {
+  final mode = AppThemeController.mode;
+  final dark = mode == ThemeMode.dark ||
+      (mode == ThemeMode.system && Theme.of(context).brightness == Brightness.dark);
   final isWide = _isWide;
 
   return Stack(
@@ -1690,7 +1691,7 @@ Widget chatView() {
           children: [
             Expanded(
               child: Container(
-                color: Theme.of(context).brightness == Brightness.dark
+                color: dark
                     ? const Color(0xFF000000)
                     : const Color(0xFFEDEDED),
                 child: messageList(),
