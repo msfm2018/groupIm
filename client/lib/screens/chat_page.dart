@@ -274,7 +274,7 @@ class _ChatPageState extends State<ChatPage> {
     return Stack(children: [
       Scaffold(
       key: _scaffoldKey,
-      backgroundColor: _isWide ? Colors.transparent : const Color(0xFFF4F6F8),
+      backgroundColor: _isWide ? Colors.transparent : Theme.of(context).scaffoldBackgroundColor,
       appBar: _isWide
           ? null
           : PreferredSize(
@@ -359,7 +359,7 @@ class _ChatPageState extends State<ChatPage> {
           return const SizedBox.shrink();
         }
         return Container(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: Theme.of(context).colorScheme.surface,
             border: Border(top: BorderSide(color: Theme.of(context).dividerColor, width: 0.6)),
           ),
@@ -833,7 +833,7 @@ class _ChatPageState extends State<ChatPage> {
   );
 
   Widget _mobileContactsPage() => Material(
-    color: Colors.white,
+    color: Theme.of(context).scaffoldBackgroundColor,
     child: Column(
       children: [
         _mobileSearchBar('搜索联系人'),
@@ -906,11 +906,9 @@ class _ChatPageState extends State<ChatPage> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (profileContext) => Scaffold(
-          backgroundColor: Colors.white,
+          backgroundColor: Theme.of(profileContext).scaffoldBackgroundColor,
           appBar: AppBar(
             title: const Text('好友信息'),
-            backgroundColor: Colors.white,
-            foregroundColor: const Color(0xFF191919),
           ),
           body: Obx(() {
             final matches = chat.friends.where(
@@ -1197,7 +1195,9 @@ class _ChatPageState extends State<ChatPage> {
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(vertical: 8),
           filled: true,
-          fillColor: const Color(0xFFF2F2F2),
+          fillColor: Theme.of(context).brightness == Brightness.dark
+              ? const Color(0xFF303030)
+              : const Color(0xFFF2F2F2),
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(7), borderSide: BorderSide.none),
           enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(7), borderSide: BorderSide.none),
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(7), borderSide: BorderSide.none),
@@ -1924,7 +1924,21 @@ Widget chatView() {
                   ),
                   const SizedBox(height: 4),
                 ],
-                MessageContent(item: item, token: chat.token.value),
+                DefaultTextStyle.merge(
+                  style: TextStyle(
+                    color: mine
+                        ? const Color(0xFF102015)
+                        : Theme.of(context).colorScheme.onSurface,
+                  ),
+                  child: IconTheme.merge(
+                    data: IconThemeData(
+                      color: mine
+                          ? const Color(0xFF102015)
+                          : Theme.of(context).colorScheme.onSurface,
+                    ),
+                    child: MessageContent(item: item, token: chat.token.value),
+                  ),
+                ),
               ],
             ),
           );
