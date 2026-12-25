@@ -1046,8 +1046,7 @@ leave_group(UserId, GroupId)
                 case Count of
                     1 ->
                         mnesia:delete({groups, GroupId}),
-                        delete_group_deliveries(UserId, GroupId),
-                        mnesia:delete({group_members, {GroupId, UserId}}),
+                                mnesia:delete({group_members, {GroupId, UserId}}),
                         ok;
                     _ -> {error, owner_must_transfer_ownership}
                 end;
