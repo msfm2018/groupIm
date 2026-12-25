@@ -3516,59 +3516,56 @@ Widget voiceHoldButton() {
   }
 
   void _showInviteToGroupDialog(String groupId) {
-    final controller = TextEditingController();
+    final query = TextEditingController();
+    final selected = <String>{};
     LayerX.custom<void>(
-      Builder(builder: (dialogContext) => Material(
-  color: Theme.of(context).dialogBackgroundColor,
-  borderRadius: BorderRadius.circular(16),
-  clipBehavior: Clip.antiAlias,
-  child: ConstrainedBox(
-    constraints: const BoxConstraints(maxWidth: 560, maxHeight: 760),
-    child: Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('邀请群成员'),
-          const SizedBox(height: 16),
-          TextField(
-                controller: controller,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: '用户 ID',
-                  hintText: '输入对方注册时使用的用户名',
-                ),
-                onSubmitted: (_) {
-                  chat.inviteToGroup(groupId, controller.text);
-                  LayerX.dismiss<void>(dialogContext);
-                },
-              ),
-          const SizedBox(height: 16),
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-                TextButton(
-                  onPressed: () => LayerX.dismiss<void>(dialogContext),
-                  child: const Text('取消'),
-                ),
-                FilledButton(
-                  onPressed: () {
-                    chat.inviteToGroup(groupId, controller.text);
-                    LayerX.dismiss<void>(dialogContext);
-                  },
-                  child: const Text('发送邀请'),
-                ),
-              ],
-          ),
-        ],
-      ),
-    ),
-  ),
-),
-    )).whenComplete(controller.dispose);
+      Builder(builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final q = query.text.trim().toLowerCase();
+          final friends = chat.friends.where((friend) {
+            final id = (friend['user_id'] ?? '').toString();
+            final name = (friend['nickname'] ?? id).toString();
+            return q.isEmpty || id.toLowerCase().contains(q) ||
+                name.toLowerCase().contains(q);
+          }).toList();
+          return AlertDialog(
+            title: const Text('从通讯录邀请好友'),
+            content: SizedBox(width: 420, height: 420,
+              child: Column(children: [
+                TextField(controller: query,
+                  decoration: const InputDecoration(hintText: '搜索好友'),
+                  onChanged: (_) => setDialogState(() {})),
+                Expanded(child: ListView(
+                  children: [
+                    if (friends.isEmpty) const ListTile(title: Text('没有匹配的好友')),
+                    ...friends.map((friend) {
+                      final id = (friend['user_id'] ?? '').toString();
+                      return CheckboxListTile(
+                        value: selected.contains(id),
+                        title: Text((friend['nickname'] ?? id).toString()),
+                        subtitle: Text(id),
+                        onChanged: (checked) => setDialogState(() {
+                          if (checked == true) { selected.add(id); }
+                          else { selected.remove(id); }
+                        }),
+                      );
+                    }),
+                  ],
+                )),
+              ]),
+            ),
+            actions: [
+              TextButton(onPressed: () => LayerX.dismiss<void>(dialogContext),
+                child: const Text('取消')),
+              FilledButton(onPressed: selected.isEmpty ? null : () {
+                for (final id in selected) { chat.inviteToGroup(groupId, id); }
+                LayerX.dismiss<void>(dialogContext);
+              }, child: Text('邀请（${selected.length}）')),
+            ],
+          );
+        },
+      )),
+    ).whenComplete(query.dispose);
   }
 
   /// 右侧聊天对象：选中时左侧色条 + 背景高亮 + 勾选
