@@ -904,7 +904,7 @@ class _ChatPageState extends State<ChatPage> {
 
   /// On mobile, contacts open a profile first; only its actions start a chat/call.
   void _showMobileContactProfile(String id) {
-    Navigator.of(context).push(
+    Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
         builder: (profileContext) => Scaffold(
           backgroundColor: Theme.of(profileContext).scaffoldBackgroundColor,
@@ -962,7 +962,7 @@ class _ChatPageState extends State<ChatPage> {
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                     onPressed: () {
-                      Navigator.of(profileContext).pop();
+                      Navigator.of(profileContext, rootNavigator: true).pop();
                       _mobileTab.value = 0;
                       _selectAndClose(() => chat.selectFriend(id));
                     },
@@ -972,7 +972,7 @@ class _ChatPageState extends State<ChatPage> {
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
                     onPressed: online ? () {
-                      Navigator.of(profileContext).pop();
+                      Navigator.of(profileContext, rootNavigator: true).pop();
                       chat.startCall(id);
                     } : null,
                     icon: const Icon(Icons.call_outlined),
@@ -981,7 +981,7 @@ class _ChatPageState extends State<ChatPage> {
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
                     onPressed: online ? () {
-                      Navigator.of(profileContext).pop();
+                      Navigator.of(profileContext, rootNavigator: true).pop();
                       chat.startCall(id, video: true);
                     } : null,
                     icon: const Icon(Icons.videocam_outlined),
@@ -1127,7 +1127,7 @@ class _ChatPageState extends State<ChatPage> {
           child: InkWell(
             onTap: () {
               chat.requestProfile();
-              Navigator.of(context).push(MaterialPageRoute<void>(
+              Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
                 builder: (_) => MobileProfilePage(chat: chat),
               ));
             },
