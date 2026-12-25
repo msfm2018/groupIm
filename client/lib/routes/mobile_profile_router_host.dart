@@ -50,7 +50,10 @@ class _MobileProfileRouterHostState extends State<MobileProfileRouterHost> {
       fit: StackFit.expand,
       children: [
         widget.child,
-        Router<Object>(routerDelegate: _delegate),
+        Rx(() => IgnorePointer(
+              ignoring: rxr.current?.name != '/mobile-profile',
+              child: Router<Object>(routerDelegate: _delegate),
+            )),
       ],
     );
   }
