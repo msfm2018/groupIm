@@ -270,7 +270,8 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return Stack(children: [
+      Scaffold(
       key: _scaffoldKey,
       backgroundColor: _isWide ? Colors.transparent : const Color(0xFFF4F6F8),
       appBar: _isWide
@@ -406,8 +407,287 @@ class _ChatPageState extends State<ChatPage> {
             return _mobileMePage();
         }
       }),
-    );
+      ),
+      _globalCallOverlay(),
+    ]);
   }
+
+  Widget _globalCallOverlay() => Stack(children: [
+    // ========== 全屏一对一语音 / 视频通话界面 ==========
+      Obx(() {
+        final state = chat.callState.value;
+        if (state == 'idle') return const SizedBox.shrink();
+
+        final service = chat.activeCallService;
+        final isIncoming = state == 'incoming';
+        final isVideo = chat.callMedia.value == 'video';
+        final isWideCall = MediaQuery.sizeOf(context).width >= 700;
+        final peer = chat.callPeerId.value;
+
+        return Positioned.fill(
+          child: Material(
+            color: const Color(0xFF101419),
+            child: SafeArea(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (isVideo && service != null)
+                    Positioned.fill(
+                      child: ValueListenableBuilder(
+                        valueListenable: service.remoteRenderer,
+                        builder: (context, rendererValue, _) {
+                          // flutter_webrtc's native RTCVideoView chooses its
+                          // Texture child during build. Rebuild that child when
+                          // srcObject changes renderVideo from false to true.
+                          return RTCVideoView(
+                            service.remoteRenderer,
+                            key: ValueKey(
+                              'remote-${identityHashCode(service)}-${rendererValue.renderVideo}',
+                            ),
+                            objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                          );
+                        },
+                      ),
+                    )
+                  else
+                    Positioned.fill(
+                      child: Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0xFF26313B), Color(0xFF101419)],
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            CircleAvatar(
+                              radius: isWideCall ? 62 : 52,
+                              backgroundColor: const Color(0xFF34433F),
+                              child: Text(
+                                peer.isEmpty ? '?' : peer.substring(0, 1).toUpperCase(),
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: isWideCall ? 44 : 36,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            Text(
+                              peer,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              isIncoming ? '邀请你进行通话' : chat.callStatus.value,
+                              style: const TextStyle(color: Colors.white70, fontSize: 14),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    height: 116,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Colors.black.withValues(alpha: 0.62), Colors.transparent],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: isWideCall ? 28 : 18,
+                    right: isWideCall ? 28 : 18,
+                    top: 12,
+                    child: Row(
+                      children: [
+                        const Icon(Icons.circle, color: Color(0xFF20D477), size: 9),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                peer,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                isIncoming ? '来电' : chat.callStatus.value,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white70, fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (isVideo && service != null && !isIncoming)
+                    Positioned(
+                      top: isWideCall ? 82 : 76,
+                      right: isWideCall ? 28 : 16,
+                      width: isWideCall ? 220 : 116,
+                      height: isWideCall ? 164 : 154,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF252B32),
+                            border: Border.all(color: Colors.white24, width: 1),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ValueListenableBuilder(
+                                valueListenable: service.localRenderer,
+                                builder: (context, rendererValue, _) {
+                                  return RTCVideoView(
+                                    service.localRenderer,
+                                    key: ValueKey(
+                                      'local-${identityHashCode(service)}-${rendererValue.renderVideo}',
+                                    ),
+                                    mirror: true,
+                                    objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                                  );
+                                },
+                              ),
+                              Positioned(
+                                left: 8,
+                                bottom: 7,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black54,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: const Text('我', style: TextStyle(color: Colors.white, fontSize: 11)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: Container(
+                      padding: EdgeInsets.fromLTRB(isWideCall ? 24 : 12, 38, isWideCall ? 24 : 12, isWideCall ? 26 : 18),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Colors.transparent, Colors.black.withValues(alpha: 0.82)],
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (isIncoming) ...[
+                            Text(
+                              '$peer 邀请你进行${isVideo ? '视频' : '语音'}通话',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600),
+                            ),
+                            const SizedBox(height: 20),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                _callActionButton(
+                                  icon: Icons.call_end_rounded,
+                                  label: '拒绝',
+                                  color: const Color(0xFFE5484D),
+                                  onPressed: chat.rejectIncomingCall,
+                                  wide: isWideCall,
+                                ),
+                                const SizedBox(width: 28),
+                                _callActionButton(
+                                  icon: Icons.call_rounded,
+                                  label: '接听',
+                                  color: const Color(0xFF16A765),
+                                  onPressed: chat.acceptIncomingCall,
+                                  wide: isWideCall,
+                                ),
+                              ],
+                            ),
+                          ] else ...[
+                            Text(
+                              chat.callStatus.value,
+                              style: const TextStyle(color: Colors.white70, fontSize: 13),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 18),
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              spacing: isWideCall ? 28 : 18,
+                              runSpacing: 14,
+                              children: [
+                                if (isVideo)
+                                  _callActionButton(
+                                    icon: chat.callCameraEnabled.value ? Icons.videocam_rounded : Icons.videocam_off_rounded,
+                                    label: chat.callCameraEnabled.value ? '摄像头' : '打开摄像头',
+                                    color: chat.callCameraEnabled.value ? const Color(0xFF343B43) : const Color(0xFF59616B),
+                                    onPressed: chat.toggleCallCamera,
+                                    wide: isWideCall,
+                                  ),
+                                _callActionButton(
+                                  icon: chat.callMicrophoneEnabled.value ? Icons.mic_rounded : Icons.mic_off_rounded,
+                                  label: chat.callMicrophoneEnabled.value ? '麦克风' : '已静音',
+                                  color: chat.callMicrophoneEnabled.value ? const Color(0xFF343B43) : const Color(0xFF59616B),
+                                  onPressed: chat.toggleCallMicrophone,
+                                  wide: isWideCall,
+                                ),
+                                if (isVideo)
+                                  _callActionButton(
+                                    icon: Icons.cameraswitch_rounded,
+                                    label: '切换摄像头',
+                                    color: const Color(0xFF343B43),
+                                    onPressed: chat.switchCallCamera,
+                                    wide: isWideCall,
+                                  ),
+                                _callActionButton(
+                                  icon: Icons.call_end_rounded,
+                                  label: '挂断',
+                                  color: const Color(0xFFE5484D),
+                                  onPressed: chat.hangupCall,
+                                  wide: isWideCall,
+                                  prominent: true,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }),
+  ]);
+
 
   String _mobileChatTitle() {
     final id = chat.selectedFriend.value;
@@ -1417,280 +1697,6 @@ Widget chatView() {
             messageInput(),
           ],
         ),
-
-      // ========== 全屏一对一语音 / 视频通话界面 ==========
-      Obx(() {
-        final state = chat.callState.value;
-        if (state == 'idle') return const SizedBox.shrink();
-
-        final service = chat.activeCallService;
-        final isIncoming = state == 'incoming';
-        final isVideo = chat.callMedia.value == 'video';
-        final isWideCall = MediaQuery.sizeOf(context).width >= 700;
-        final peer = chat.callPeerId.value;
-
-        return Positioned.fill(
-          child: Material(
-            color: const Color(0xFF101419),
-            child: SafeArea(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (isVideo && service != null)
-                    Positioned.fill(
-                      child: ValueListenableBuilder(
-                        valueListenable: service.remoteRenderer,
-                        builder: (context, rendererValue, _) {
-                          // flutter_webrtc's native RTCVideoView chooses its
-                          // Texture child during build. Rebuild that child when
-                          // srcObject changes renderVideo from false to true.
-                          return RTCVideoView(
-                            service.remoteRenderer,
-                            key: ValueKey(
-                              'remote-${identityHashCode(service)}-${rendererValue.renderVideo}',
-                            ),
-                            objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-                          );
-                        },
-                      ),
-                    )
-                  else
-                    Positioned.fill(
-                      child: Container(
-                        decoration: const BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0xFF26313B), Color(0xFF101419)],
-                          ),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            CircleAvatar(
-                              radius: isWideCall ? 62 : 52,
-                              backgroundColor: const Color(0xFF34433F),
-                              child: Text(
-                                peer.isEmpty ? '?' : peer.substring(0, 1).toUpperCase(),
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: isWideCall ? 44 : 36,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 18),
-                            Text(
-                              peer,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              isIncoming ? '邀请你进行通话' : chat.callStatus.value,
-                              style: const TextStyle(color: Colors.white70, fontSize: 14),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    top: 0,
-                    height: 116,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Colors.black.withValues(alpha: 0.62), Colors.transparent],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    left: isWideCall ? 28 : 18,
-                    right: isWideCall ? 28 : 18,
-                    top: 12,
-                    child: Row(
-                      children: [
-                        const Icon(Icons.circle, color: Color(0xFF20D477), size: 9),
-                        const SizedBox(width: 9),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                peer,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                isIncoming ? '来电' : chat.callStatus.value,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(color: Colors.white70, fontSize: 12),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (isVideo && service != null && !isIncoming)
-                    Positioned(
-                      top: isWideCall ? 82 : 76,
-                      right: isWideCall ? 28 : 16,
-                      width: isWideCall ? 220 : 116,
-                      height: isWideCall ? 164 : 154,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(14),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF252B32),
-                            border: Border.all(color: Colors.white24, width: 1),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              ValueListenableBuilder(
-                                valueListenable: service.localRenderer,
-                                builder: (context, rendererValue, _) {
-                                  return RTCVideoView(
-                                    service.localRenderer,
-                                    key: ValueKey(
-                                      'local-${identityHashCode(service)}-${rendererValue.renderVideo}',
-                                    ),
-                                    mirror: true,
-                                    objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-                                  );
-                                },
-                              ),
-                              Positioned(
-                                left: 8,
-                                bottom: 7,
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black54,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: const Text('我', style: TextStyle(color: Colors.white, fontSize: 11)),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: Container(
-                      padding: EdgeInsets.fromLTRB(isWideCall ? 24 : 12, 38, isWideCall ? 24 : 12, isWideCall ? 26 : 18),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [Colors.transparent, Colors.black.withValues(alpha: 0.82)],
-                        ),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (isIncoming) ...[
-                            Text(
-                              '$peer 邀请你进行${isVideo ? '视频' : '语音'}通话',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600),
-                            ),
-                            const SizedBox(height: 20),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                _callActionButton(
-                                  icon: Icons.call_end_rounded,
-                                  label: '拒绝',
-                                  color: const Color(0xFFE5484D),
-                                  onPressed: chat.rejectIncomingCall,
-                                  wide: isWideCall,
-                                ),
-                                const SizedBox(width: 28),
-                                _callActionButton(
-                                  icon: Icons.call_rounded,
-                                  label: '接听',
-                                  color: const Color(0xFF16A765),
-                                  onPressed: chat.acceptIncomingCall,
-                                  wide: isWideCall,
-                                ),
-                              ],
-                            ),
-                          ] else ...[
-                            Text(
-                              chat.callStatus.value,
-                              style: const TextStyle(color: Colors.white70, fontSize: 13),
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 18),
-                            Wrap(
-                              alignment: WrapAlignment.center,
-                              spacing: isWideCall ? 28 : 18,
-                              runSpacing: 14,
-                              children: [
-                                if (isVideo)
-                                  _callActionButton(
-                                    icon: chat.callCameraEnabled.value ? Icons.videocam_rounded : Icons.videocam_off_rounded,
-                                    label: chat.callCameraEnabled.value ? '摄像头' : '打开摄像头',
-                                    color: chat.callCameraEnabled.value ? const Color(0xFF343B43) : const Color(0xFF59616B),
-                                    onPressed: chat.toggleCallCamera,
-                                    wide: isWideCall,
-                                  ),
-                                _callActionButton(
-                                  icon: chat.callMicrophoneEnabled.value ? Icons.mic_rounded : Icons.mic_off_rounded,
-                                  label: chat.callMicrophoneEnabled.value ? '麦克风' : '已静音',
-                                  color: chat.callMicrophoneEnabled.value ? const Color(0xFF343B43) : const Color(0xFF59616B),
-                                  onPressed: chat.toggleCallMicrophone,
-                                  wide: isWideCall,
-                                ),
-                                if (isVideo)
-                                  _callActionButton(
-                                    icon: Icons.cameraswitch_rounded,
-                                    label: '切换摄像头',
-                                    color: const Color(0xFF343B43),
-                                    onPressed: chat.switchCallCamera,
-                                    wide: isWideCall,
-                                  ),
-                                _callActionButton(
-                                  icon: Icons.call_end_rounded,
-                                  label: '挂断',
-                                  color: const Color(0xFFE5484D),
-                                  onPressed: chat.hangupCall,
-                                  wide: isWideCall,
-                                  prominent: true,
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      }),
 
       // ========== 微信风格录音浮层 ==========
       Obx(() {
