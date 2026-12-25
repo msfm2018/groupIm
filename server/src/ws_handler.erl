@@ -356,13 +356,13 @@ handle_msg(#{<<"type">> := <<"group_invite">>,
     case chat_db:invite_group_member(ActorId, GroupId, TargetId) of
         ok ->
             _ = chat_registry:send_to(TargetId, #{
-                <<"type">> => <<"group_invite_received">>,
+                <<"type">> => <<"group_invited">>,
                 <<"group_id">> => GroupId
             }),
             send_json(#{<<"type">> => <<"group_invited">>,
                         <<"group_id">> => GroupId,
                         <<"user_id">> => TargetId}, State);
-        {error, permission_denied} -> send_error(<<"只有群主或管理员可以邀请成员">>, State);
+        {error, not_friend} -> send_error(<<"只能邀请好友加入群聊">>, State);
         {error, not_group_member} -> send_error(<<"你不是该群成员">>, State);
         {error, already_member} -> send_error(<<"对方已经是群成员">>, State);
         {error, user_not_found} -> send_error(<<"用户不存在">>, State);
