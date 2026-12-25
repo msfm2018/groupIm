@@ -1398,7 +1398,11 @@ class ChatController {
             for (var i = 0; i < publicGroupMembers.length; i++) {
               if (publicGroupMembers[i]['user_id'] == nextProfile['user_id']) {
                 publicGroupMembers[i] = {...publicGroupMembers[i], ...nextProfile};
-                break;
+              }
+            }
+            for (var i = 0; i < groupMemberRows.length; i++) {
+              if (groupMemberRows[i]['user_id'] == nextProfile['user_id']) {
+                groupMemberRows[i] = {...groupMemberRows[i], ...nextProfile};
               }
             }
           }
