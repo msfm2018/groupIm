@@ -120,13 +120,11 @@ class _MobileProfilePageState extends State<MobileProfilePage> {
           child: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('保存'),
         )],
       ),
-      body: ListView(
+      body: Obx(() {
+        _syncProfile(widget.chat.profile.value);
+        return ListView(
         padding: const EdgeInsets.only(bottom: 28),
         children: [
-          Obx(() {
-            _syncProfile(widget.chat.profile.value);
-            return const SizedBox.shrink();
-          }),
           const SizedBox(height: 12),
           Material(
             color: theme.colorScheme.surface,
@@ -180,7 +178,8 @@ class _MobileProfilePageState extends State<MobileProfilePage> {
             ListTile(title: const Text('账号'), subtitle: Text(widget.chat.username.value)),
           ]),
         ],
-      ),
+      );
+      }),
     );
   }
 
