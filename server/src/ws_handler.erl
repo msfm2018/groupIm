@@ -499,6 +499,26 @@ handle_msg(#{<<"type">> := <<"public_group_members">>}, State) ->
     send_json(#{<<"type">> => <<"public_group_members">>,
                 <<"users">> => Users}, State);
 
+%% 公共群资料：所有已认证用户均可修改。
+handle_msg(#{<<"type">> := <<"public_group_info_get">>}, State) ->
+    {Name, Announcement} = chat_db:public_group_info(),
+    send_json(#{<<"type">> => <<"public_group_info">>,
+                <<"name">> => Name, <<"announcement">> => Announcement}, State);
+
+handle_msg(#{<<"type">> := <<"public_group_info_update">>,
+             <<"name">> := Name, <<"announcement">> := Announcement}, State)
+  when is_binary(Name), byte_size(Name) > 0, byte_size(Name) =< 256,
+       is_binary(Announcement), byte_size(Announcement) =< 4096 ->
+    case chat_db:update_public_group_info(Name, Announcement) of
+        {atomic, ok} ->
+            Payload = #{<<"type">> => <<"public_group_info">>,
+                        <<"name">> => Name, <<"announcement">> => Announcement},
+            chat_registry:broadcast(Payload),
+            send_json(Payload, State);
+        _ -> send_json(#{<<"type">> => <<"error">>,
+                         <<"message">> => <<"保存群资料失败">>}, State)
+    end;
+
 %% 返回当前用户的完整好友通讯录（包括离线好友）。
 %% 在线状态由 chat_registry 实时补充；非好友不会出现在此列表。
 handle_msg(
