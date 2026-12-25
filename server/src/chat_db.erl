@@ -758,6 +758,10 @@ update_profile(UserId, Profile) when is_map(Profile) ->
                             undefined -> OldNickname;
                             _ -> Nickname
                         end,
+                        case validate_avatar_reference(Avatar, Id) of
+                            ok -> ok;
+                            {error, AvatarReason} -> mnesia:abort(AvatarReason)
+                        end,
                         mnesia:write({users, Id, Username, Hash, NewNickname}),
                         Old = profile_fields(mnesia:read(user_profiles, Id, write), true),
                         Values = #{
@@ -798,6 +802,27 @@ valid_optional_text(undefined, _Min, _Max) -> true;
 valid_optional_text(Value, Min, Max) when is_binary(Value) ->
     byte_size(Value) >= Min andalso byte_size(Value) =< Max;
 valid_optional_text(_, _, _) -> false.
+
+%% Avatar URLs must refer to an image uploaded by this same account.
+%% This prevents arbitrary external URLs and cross-account file references.
+validate_avatar_reference(undefined, _UserId) -> ok;
+validate_avatar_reference(<<>>, _UserId) -> ok;
+validate_avatar_reference(Avatar, UserId) when is_binary(Avatar) ->
+    Pattern = <<"^/files/([0-9a-f]{32}\\.(?:jpg|jpeg|png|gif|webp|bmp))$">>,
+    case re:run(Avatar, Pattern, [{capture, [1], binary}]) of
+        {match, [FileName]} ->
+            case mnesia:read(uploaded_files, FileName, write) of
+                [{uploaded_files, FileName, UserId, Size, CreatedAt, Status}]
+                        when Status =:= unreferenced; Status =:= referenced ->
+                    mnesia:write({uploaded_files, FileName, UserId, Size,
+                                  CreatedAt, referenced}),
+                    ok;
+                _ -> {error, invalid_avatar_reference}
+            end;
+        nomatch -> {error, invalid_avatar_reference}
+    end;
+validate_avatar_reference(_, _) ->
+    {error, invalid_avatar_reference}.
 
 profile_fields([], _IncludePhone) ->
     #{avatar_url => <<>>, gender => <<>>, region => <<>>,
