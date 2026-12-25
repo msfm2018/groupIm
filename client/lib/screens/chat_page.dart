@@ -368,8 +368,8 @@ class _ChatPageState extends State<ChatPage> {
             items: [
               const BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_outline), activeIcon: Icon(Icons.chat_bubble), label: '消息'),
               BottomNavigationBarItem(
-                icon: Obx(() => _friendRequestNavIcon(Icons.contacts_outlined, chat.pendingRequests.length)),
-                activeIcon: Obx(() => _friendRequestNavIcon(Icons.contacts, chat.pendingRequests.length)),
+                icon: Obx(() => _friendRequestNavIcon(Icons.people_alt_outlined, chat.pendingRequests.length)),
+                activeIcon: Obx(() => _friendRequestNavIcon(Icons.people_alt, chat.pendingRequests.length)),
                 label: '通讯录',
               ),
               const BottomNavigationBarItem(icon: Icon(Icons.explore_outlined), activeIcon: Icon(Icons.explore), label: '发现'),
@@ -1138,7 +1138,7 @@ class _ChatPageState extends State<ChatPage> {
             _railButton(Icons.chat_bubble_rounded, '消息', _desktopTab.value == 0, () {
               _desktopTab.value = 0;
             }),
-            _railButton(Icons.contacts_rounded, '通讯录', _desktopTab.value == 1, () {
+            _railButton(Icons.people_alt_rounded, '通讯录', _desktopTab.value == 1, () {
               _desktopTab.value = 1;
             }),
             _railButton(Icons.person_add_alt_1_rounded, '添加好友', false,
