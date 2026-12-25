@@ -12,6 +12,8 @@
     revoke_token/1,
     get_friends/1,
     get_user/1,
+    get_profile/1,
+    update_profile/2,
     add_friend/2,
     request_friend/2,
     accept_friend_request/2,
@@ -114,6 +116,7 @@ create_schema() ->
 create_tables() ->
     Tables = [
         {users, [id, username, password_hash, nickname]},
+        {user_profiles, [id, avatar_url, gender, region, phone, signature, updated_at]},
         {tokens, [token, user_id, created_at]},
         {friends, [id, user_id, friend_id, created_at]},
         {friend_requests, [id, from_id, to_id, created_at]},
@@ -137,7 +140,7 @@ create_tables() ->
     create_group_delivery_timeline_table(),
     create_public_group_tables(),
     case mnesia:wait_for_tables(
-        [users, tokens, friends, friend_requests, groups, public_group_info, group_members,
+        [users, user_profiles, tokens, friends, friend_requests, groups, public_group_info, group_members,
          group_invites, messages, message_attachments, upload_usage,
          upload_reservations, uploaded_files, message_deliveries, user_devices,
          message_deliveries_v2, group_message_deliveries,
@@ -719,7 +722,9 @@ get_user(UserId) ->
     case mnesia:transaction(fun() ->
         case mnesia:read(users, UserId, read) of
             [{users, Id, Username, _Hash, Nickname}] ->
-                {ok, #{user_id => Id, username => Username, nickname => Nickname}};
+                {ok, maps:merge(
+                    #{user_id => Id, username => Username, nickname => Nickname},
+                    profile_fields(mnesia:read(user_profiles, Id, read), true))};
             [] ->
                 {error, not_found}
         end
@@ -727,6 +732,84 @@ get_user(UserId) ->
         {atomic, Result} -> Result;
         {aborted, Reason} -> {error, Reason}
     end.
+
+get_profile(UserId) ->
+    case get_user(UserId) of
+        {ok, User} -> {ok, maps:with(
+            [user_id, username, nickname, avatar_url, gender, region,
+             phone, signature], User)};
+        Error -> Error
+    end.
+
+update_profile(UserId, Profile) when is_map(Profile) ->
+    Nickname = maps:get(nickname, Profile, undefined),
+    Avatar = maps:get(avatar_url, Profile, undefined),
+    Gender = maps:get(gender, Profile, undefined),
+    Region = maps:get(region, Profile, undefined),
+    Phone = maps:get(phone, Profile, undefined),
+    Signature = maps:get(signature, Profile, undefined),
+    case valid_profile_fields(Nickname, Avatar, Gender, Region, Phone, Signature) of
+        false -> {error, invalid_profile};
+        true ->
+            case mnesia:transaction(fun() ->
+                case mnesia:read(users, UserId, write) of
+                    [{users, Id, Username, Hash, OldNickname}] ->
+                        NewNickname = case Nickname of
+                            undefined -> OldNickname;
+                            _ -> Nickname
+                        end,
+                        mnesia:write({users, Id, Username, Hash, NewNickname}),
+                        Old = profile_fields(mnesia:read(user_profiles, Id, write), true),
+                        Values = #{
+                            avatar_url => choose_profile_value(Avatar, maps:get(avatar_url, Old)),
+                            gender => choose_profile_value(Gender, maps:get(gender, Old)),
+                            region => choose_profile_value(Region, maps:get(region, Old)),
+                            phone => choose_profile_value(Phone, maps:get(phone, Old)),
+                            signature => choose_profile_value(Signature, maps:get(signature, Old))
+                        },
+                        mnesia:write({user_profiles, Id,
+                            maps:get(avatar_url, Values), maps:get(gender, Values),
+                            maps:get(region, Values), maps:get(phone, Values),
+                            maps:get(signature, Values), erlang:system_time(millisecond)}),
+                        {ok, maps:merge(#{user_id => Id, username => Username,
+                                          nickname => NewNickname}, Values)};
+                    [] -> {error, not_found}
+                end
+            end) of
+                {atomic, Result} -> Result;
+                {aborted, Reason} -> {error, Reason}
+            end
+    end;
+update_profile(_, _) ->
+    {error, invalid_profile}.
+
+choose_profile_value(undefined, Existing) -> Existing;
+choose_profile_value(Value, _Existing) -> Value.
+
+valid_profile_fields(Nickname, Avatar, Gender, Region, Phone, Signature) ->
+    valid_optional_text(Nickname, 1, 64) andalso
+    valid_optional_text(Avatar, 0, 2048) andalso
+    valid_optional_text(Gender, 0, 16) andalso
+    valid_optional_text(Region, 0, 128) andalso
+    valid_optional_text(Phone, 0, 32) andalso
+    valid_optional_text(Signature, 0, 240).
+
+valid_optional_text(undefined, _Min, _Max) -> true;
+valid_optional_text(Value, Min, Max) when is_binary(Value) ->
+    byte_size(Value) >= Min andalso byte_size(Value) =< Max;
+valid_optional_text(_, _, _) -> false.
+
+profile_fields([], _IncludePhone) ->
+    #{avatar_url => <<>>, gender => <<>>, region => <<>>,
+      phone => <<>>, signature => <<>>};
+profile_fields([{user_profiles, _Id, Avatar, Gender, Region, Phone, Signature, _At}],
+               true) ->
+    #{avatar_url => Avatar, gender => Gender, region => Region,
+      phone => Phone, signature => Signature};
+profile_fields([{user_profiles, _Id, Avatar, Gender, Region, _Phone, Signature, _At}],
+               false) ->
+    #{avatar_url => Avatar, gender => Gender, region => Region,
+      signature => Signature}.
 
 get_friends(UserId) ->
     case mnesia:transaction(fun() ->
@@ -738,7 +821,8 @@ get_friends(UserId) ->
         [begin
             case mnesia:read(users, FriendId, read) of
                 [{users, Id, _Username, _Hash, Nickname}] ->
-                    #{user_id => Id, nickname => Nickname};
+                    maps:merge(#{user_id => Id, nickname => Nickname},
+                        profile_fields(mnesia:read(user_profiles, Id, read), false));
                 [] ->
                     #{user_id => FriendId, nickname => FriendId}
             end
