@@ -3,6 +3,7 @@
 -export([
     ensure_started/0,
     register/2,
+    set_nickname/2,
     unregister/1,
     broadcast/1,
     send_to/2,
@@ -59,6 +60,15 @@ register(UserId, Nickname)
     end,
 
     ok.
+
+%% Update the cached display name without re-registering WebSocket sessions.
+set_nickname(UserId, Nickname)
+        when is_binary(UserId), is_binary(Nickname) ->
+    ensure_started(),
+    case is_online(UserId) of
+        true -> ets:insert(?ONLINE_ETS, {UserId, Nickname}), ok;
+        false -> ok
+    end.
 
 %% ============================================================
 %% 用户是否在线
