@@ -1039,7 +1039,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _mobileDiscoverPage() => Material(
-    color: const Color(0xFFF5F5F5),
+    color: Theme.of(context).scaffoldBackgroundColor,
     child: ListView(
       children: [
         const SizedBox(height: 10),
@@ -1062,7 +1062,7 @@ class _ChatPageState extends State<ChatPage> {
         ),
         const SizedBox(height: 10),
         ListTile(
-          tileColor: Colors.white,
+          tileColor: Theme.of(context).colorScheme.surface,
           leading: _mobileAvatar('添加朋友', color: const Color(0xFFFA9D3B)),
           title: const Text('添加朋友'),
           trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
@@ -1118,33 +1118,62 @@ class _ChatPageState extends State<ChatPage> {
     color: Theme.of(context).scaffoldBackgroundColor,
     child: ListView(
       children: [
-        Container(
+        Material(
           color: Theme.of(context).colorScheme.surface,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 26),
-          child: Obx(() {
-            final nickname = chat.nickname.value.trim().isEmpty
-                ? chat.username.value : chat.nickname.value;
-            return Row(
-              children: [
-                _mobileAvatar(nickname, radius: 32),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(nickname, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 7),
-                      Text('账号：${chat.username.value}',
-                        style: const TextStyle(fontSize: 13, color: Color(0xFF999999))),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.qr_code_2, color: Color(0xFF999999), size: 24),
-                const SizedBox(width: 8),
-                const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
-              ],
-            );
-          }),
+          child: InkWell(
+            onTap: _showProfileDialog,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 26),
+              child: Obx(() {
+                final nickname = chat.nickname.value.trim().isEmpty
+                    ? chat.username.value
+                    : chat.nickname.value;
+                return Row(
+                  children: [
+                    _mobileAvatar(nickname, radius: 32),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(nickname, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 7),
+                          Text(
+                            '账号：${chat.username.value}',
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.qr_code_2, color: Theme.of(context).colorScheme.onSurfaceVariant, size: 24),
+                    const SizedBox(width: 8),
+                    Icon(Icons.chevron_right, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  ],
+                );
+              }),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        ListTile(
+          tileColor: Theme.of(context).colorScheme.surface,
+          leading: const Icon(Icons.settings_rounded, color: Color(0xFF07C160)),
+          title: const Text('设置'),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: _showSettingsDialog,
+        ),
+        const SizedBox(height: 10),
+        ListTile(
+          tileColor: Theme.of(context).colorScheme.surface,
+          leading: const Icon(Icons.logout_rounded, color: Colors.red),
+          title: const Text('退出登录', style: TextStyle(color: Colors.red)),
+          onTap: chat.disconnect,
+        ),
+      ],
+    ),
+  );),
         ),
         const SizedBox(height: 10),
         ListTile(
@@ -2386,68 +2415,71 @@ Widget voiceHoldButton() {
   }
 
   void _showProfileDialog() {
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => Obx(() {
-        final nickname = chat.nickname.value.trim().isEmpty
-            ? chat.username.value
-            : chat.nickname.value;
-
-        return AlertDialog(
-          title: const Text('个人资料'),
-          content: SizedBox(
-            width: 340,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CircleAvatar(
-                  radius: 34,
-                  backgroundColor: const Color(0xFFDCEFE4),
-                  child: Text(
-                    nickname.isNotEmpty
-                        ? String.fromCharCode(nickname.runes.first)
-                        : '?',
-                    style: const TextStyle(
-                      color: Color(0xFF16864A),
-                      fontSize: 28,
+    LayerX.custom<void>(
+      Builder(
+        builder: (dialogContext) => Obx(() {
+          final theme = Theme.of(dialogContext);
+          final nickname = chat.nickname.value.trim().isEmpty
+              ? chat.username.value
+              : chat.nickname.value;
+          final initial = nickname.isEmpty
+              ? '?'
+              : String.fromCharCode(nickname.runes.first);
+          return AlertDialog(
+            backgroundColor: theme.dialogBackgroundColor,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: BorderSide(color: theme.dividerColor.withValues(alpha: 0.6)),
+            ),
+            title: const Text('个人资料'),
+            content: SizedBox(
+              width: 340,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircleAvatar(
+                    radius: 36,
+                    backgroundColor: theme.colorScheme.primaryContainer,
+                    child: Text(
+                      initial,
+                      style: TextStyle(
+                        color: theme.colorScheme.onPrimaryContainer,
+                        fontSize: 28,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  nickname,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
+                  const SizedBox(height: 14),
+                  Text(
+                    nickname,
+                    style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
                   ),
-                ),
-                const SizedBox(height: 18),
-                _profileInfoRow('用户 ID', chat.username.value),
-                _profileInfoRow(
-                  '连接状态',
-                  chat.connected.value ? '在线 · 已连接' : '未连接',
-                ),
-              ],
+                  const SizedBox(height: 18),
+                  _profileInfoRow('用户 ID', chat.username.value),
+                  _profileInfoRow(
+                    '连接状态',
+                    chat.connected.value ? '在线 · 已连接' : '未连接',
+                  ),
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Clipboard.setData(
-                  ClipboardData(text: chat.username.value),
-                );
-                LayerX.toast('用户 ID 已复制', context: context);
-              },
-              child: const Text('复制用户 ID'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('关闭'),
-            ),
-          ],
-        );
-      }),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: chat.username.value));
+                  LayerX.toast('用户 ID 已复制', context: dialogContext);
+                },
+                child: const Text('复制用户 ID'),
+              ),
+              TextButton(
+                onPressed: () => LayerX.dismiss<void>(dialogContext),
+                child: const Text('关闭'),
+              ),
+            ],
+          );
+        }),
+      ),
+      barrierDismissible: true,
     );
   }
 
