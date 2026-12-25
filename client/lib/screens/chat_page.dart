@@ -3336,7 +3336,7 @@ Widget voiceHoldButton() {
       ),
       child: Obx(() {
         final members = <Map<String, dynamic>>[
-          {'user_id': chat.username.value, 'nickname': chat.nickname.value},
+          {'user_id': chat.username.value, 'nickname': chat.nickname.value, 'avatar_url': chat.profile.value['avatar_url']},
           ...chat.publicGroupMembers.value,
         ];
         final query = _desktopGroupMemberQuery.trim().toLowerCase();
@@ -3388,7 +3388,12 @@ Widget voiceHoldButton() {
                         CircleAvatar(
                           radius: 21,
                           backgroundColor: const Color(0xFFE7F3EA),
-                          child: Text(name.isEmpty ? '?' : name.characters.first),
+                          backgroundImage: (member['avatar_url']?.toString().isNotEmpty ?? false)
+                              ? NetworkImage(Uri.parse(httpBase).resolve(member['avatar_url'].toString()).toString())
+                              : null,
+                          child: (member['avatar_url']?.toString().isNotEmpty ?? false)
+                              ? null
+                              : Text(name.isEmpty ? '?' : name.characters.first),
                         ),
                         const Positioned(right: 0, bottom: 0,
                           child: CircleAvatar(radius: 4, backgroundColor: Color(0xFF07C160))),
