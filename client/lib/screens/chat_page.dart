@@ -1055,7 +1055,7 @@ class _ChatPageState extends State<ChatPage> {
         ),
         const SizedBox(height: 10),
         ListTile(
-          tileColor: Colors.white,
+          tileColor: Theme.of(context).colorScheme.surface,
           leading: _mobileAvatar('我的群聊', group: true),
           title: const Text('我的群聊'),
           subtitle: Text('${chat.privateGroups.length} 个群组'),
@@ -1157,7 +1157,7 @@ class _ChatPageState extends State<ChatPage> {
           onTap: _showProfileDialog,
         ),
         ListTile(
-          tileColor: Colors.white,
+          tileColor: Theme.of(context).colorScheme.surface,
           leading: const Icon(Icons.settings_rounded,
               color: Color(0xFF07C160)),
           title: const Text('设置'),
@@ -1166,7 +1166,7 @@ class _ChatPageState extends State<ChatPage> {
         ),
         const SizedBox(height: 10),
         ListTile(
-          tileColor: Colors.white,
+          tileColor: Theme.of(context).colorScheme.surface,
           leading: const Icon(Icons.logout_rounded, color: Colors.red),
           title: const Text('退出登录', style: TextStyle(color: Colors.red)),
           onTap: chat.disconnect,
@@ -1631,7 +1631,6 @@ class _ChatPageState extends State<ChatPage> {
   }
 
 Widget chatView() {
-  final themeMode = AppThemeController.mode;
   final isWide = _isWide;
 
   return Stack(
@@ -1836,6 +1835,9 @@ Widget chatView() {
 
   Widget messageList() {
     return Obx(() {
+      final mode = AppThemeController.mode;
+      final dark = mode == ThemeMode.dark ||
+          (mode == ThemeMode.system && Theme.of(context).brightness == Brightness.dark);
       final friendId = chat.selectedFriend.value;
       final visibleMessages = chat.messages
           .where((item) => item.peerId == friendId)
@@ -1906,7 +1908,7 @@ Widget chatView() {
             decoration: BoxDecoration(
               color: mine
                   ? const Color(0xFF07C160)
-                  : (Theme.of(context).brightness == Brightness.dark
+                  : (dark
                       ? const Color(0xFF2C2C2E)
                       : Colors.white),
               borderRadius: BorderRadius.circular(_isWide ? 4 : 6),
