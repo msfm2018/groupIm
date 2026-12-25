@@ -489,6 +489,16 @@ handle_msg(
         <<"users">> => Users
     }, State);
 
+%% 公共群聊成员：仅返回当前在线的其他用户，不改变好友列表可见性。
+handle_msg(#{<<"type">> := <<"public_group_members">>}, State) ->
+    MyId = maps:get(user_id, State),
+    Users = [
+        #{<<"user_id">> => Uid, <<"nickname">> => Nick, <<"online">> => true}
+        || {Uid, Nick} <- chat_registry:online_users(), Uid =/= MyId
+    ],
+    send_json(#{<<"type">> => <<"public_group_members">>,
+                <<"users">> => Users}, State);
+
 %% 返回当前用户的完整好友通讯录（包括离线好友）。
 %% 在线状态由 chat_registry 实时补充；非好友不会出现在此列表。
 handle_msg(
