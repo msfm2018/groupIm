@@ -724,7 +724,7 @@ get_user(UserId) ->
             [{users, Id, Username, _Hash, Nickname}] ->
                 {ok, maps:merge(
                     #{user_id => Id, username => Username, nickname => Nickname},
-                    profile_fields(mnesia:read(user_profiles, Id, read), true))};
+                    profile_fields(mnesia:read(user_profiles, Id, read), false))};
             [] ->
                 {error, not_found}
         end
@@ -735,9 +735,13 @@ get_user(UserId) ->
 
 get_profile(UserId) ->
     case get_user(UserId) of
-        {ok, User} -> {ok, maps:with(
-            [user_id, username, nickname, avatar_url, gender, region,
-             phone, signature], User)};
+        {ok, User} ->
+            case mnesia:transaction(fun() ->
+                profile_fields(mnesia:read(user_profiles, UserId, read), true)
+            end) of
+                {atomic, PrivateFields} -> {ok, maps:merge(User, PrivateFields)};
+                {aborted, Reason} -> {error, Reason}
+            end;
         Error -> Error
     end.
 
