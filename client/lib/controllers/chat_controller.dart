@@ -80,69 +80,49 @@ class ChatController {
   bool? _hasLocalConversationIndex;
 
   // One-to-one WebRTC call state.
-  Timer? _incomingAlertTimer;
   Player? _outgoingRingPlayer;
   String? _outgoingRingCallId;
 
   void _startIncomingAlert() {
-    _stopIncomingAlert();
-    void play() {
-      if (callState.value == 'incoming') {
-        unawaited(SystemSound.play(SystemSoundType.alert).catchError((Object error) {
-          debugPrint('来电声音播放失败：$error');
-        }));
-      }
-    }
-    play();
-    _incomingAlertTimer = Timer.periodic(const Duration(seconds: 2), (_) => play());
+    final id = _activeCallId;
+    if (id == null) return;
+    unawaited(_startCallRing(id, video: callMedia.value == 'video', incoming: true));
   }
 
   void _stopIncomingAlert() {
-    _incomingAlertTimer?.cancel();
-    _incomingAlertTimer = null;
+    unawaited(_stopOutgoingRing());
   }
 
-  /// Plays a looping caller-side ringtone until the call leaves the outgoing
-  /// state. A dedicated Player keeps the ringtone independent from WebRTC.
-  Future<void> _startOutgoingRing(String callId, {required bool video}) async {
-    if (_activeCallId != callId || callState.value != 'outgoing') return;
+  Future<void> _startOutgoingRing(String callId, {required bool video}) =>
+      _startCallRing(callId, video: video, incoming: false);
 
+  /// Shared looping ringtone for caller and receiver. Never affects WebRTC.
+  Future<void> _startCallRing(String callId, {required bool video, required bool incoming}) async {
+    final expectedState = incoming ? 'incoming' : 'outgoing';
+    if (_activeCallId != callId || callState.value != expectedState) return;
+    await _stopOutgoingRing();
+    if (_activeCallId != callId || callState.value != expectedState) return;
     final player = Player();
     _outgoingRingPlayer = player;
     _outgoingRingCallId = callId;
+    bool current() => identical(_outgoingRingPlayer, player) &&
+        _outgoingRingCallId == callId && _activeCallId == callId &&
+        callState.value == expectedState;
     try {
       await player.setPlaylistMode(PlaylistMode.single);
-      if (!identical(_outgoingRingPlayer, player) ||
-          _outgoingRingCallId != callId ||
-          _activeCallId != callId ||
-          callState.value != 'outgoing') {
-        await player.dispose();
-        return;
-      }
-
-      final asset = video
+      if (!current()) return;
+      await player.open(Media(video
           ? 'asset:///assets/video_call.mp3'
-          : 'asset:///assets/call_ring.mp3';
-      await player.open(Media(asset));
-
-      // The peer may accept/reject while the native player is opening.
-      if (!identical(_outgoingRingPlayer, player) ||
-          _outgoingRingCallId != callId ||
-          _activeCallId != callId ||
-          callState.value != 'outgoing') {
-        await player.stop();
-        await player.dispose();
+          : 'asset:///assets/call_ring.mp3'), play: false);
+      if (!current()) return;
+      await player.play();
+      if (!current()) {
+        try { await player.stop(); } catch (_) {}
       }
     } catch (error) {
-      debugPrint('拨号铃声播放失败：$error');
+      debugPrint('通话铃声播放失败：$error');
       if (identical(_outgoingRingPlayer, player)) {
-        _outgoingRingPlayer = null;
-        _outgoingRingCallId = null;
-      }
-      try {
-        await player.dispose();
-      } catch (_) {
-        // Ignore cleanup errors; ringtone playback must not affect the call.
+        await _stopOutgoingRing();
       }
     }
   }
