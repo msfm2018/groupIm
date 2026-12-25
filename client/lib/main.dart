@@ -63,6 +63,31 @@ class MyApp extends StatelessWidget {
           dark ? const Color(0xFF111111) : const Color(0xFFF4F6F8),
       dialogBackgroundColor:
           dark ? const Color(0xFF242424) : const Color(0xFFFFFFFF),
+      dialogTheme: DialogThemeData(
+        backgroundColor: dark ? const Color(0xFF242424) : Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+        ),
+        titleTextStyle: TextStyle(
+          color: dark ? const Color(0xFFF2F2F2) : const Color(0xFF202632),
+          fontSize: 18,
+          fontWeight: FontWeight.w600,
+        ),
+        contentTextStyle: TextStyle(
+          color: dark ? const Color(0xFFE0E0E0) : const Color(0xFF333333),
+          fontSize: 14,
+          height: 1.45,
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: dark ? const Color(0xFF242424) : Colors.white,
+        modalBackgroundColor: dark ? const Color(0xFF242424) : Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+      ),
       appBarTheme: AppBarTheme(
         backgroundColor:
             dark ? const Color(0xFF202020) : const Color(0xFFFAFBFC),
