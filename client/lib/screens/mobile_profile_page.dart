@@ -1,4 +1,4 @@
-import 'package:file_picker/file_picker.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:rxflare/rxflare.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -56,9 +56,14 @@ class _MobileProfilePageState extends State<MobileProfilePage> {
 
   Future<void> _chooseAvatar() async {
     try {
-      final result = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
-      if (result == null || result.files.isEmpty) return;
-      final url = await widget.chat.uploadProfileAvatar(result.files.single);
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 88,
+      );
+      if (file == null) return;
+      final url = await widget.chat.uploadProfileAvatar(file);
       if (mounted) setState(() => _avatarUrl = url);
     } catch (e) {
       if (mounted) _message('头像上传失败：$e');
