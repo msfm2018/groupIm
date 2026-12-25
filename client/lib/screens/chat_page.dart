@@ -904,7 +904,7 @@ class _ChatPageState extends State<ChatPage> {
 
   /// On mobile, contacts open a profile first; only its actions start a chat/call.
   void _showMobileContactProfile(String id) {
-    Navigator.of(context, rootNavigator: true).push(
+    Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (profileContext) => Scaffold(
           backgroundColor: Theme.of(profileContext).scaffoldBackgroundColor,
@@ -962,7 +962,7 @@ class _ChatPageState extends State<ChatPage> {
                       padding: const EdgeInsets.symmetric(vertical: 14),
                     ),
                     onPressed: () {
-                      Navigator.of(profileContext, rootNavigator: true).pop();
+                      Navigator.of(profileContext).pop();
                       _mobileTab.value = 0;
                       _selectAndClose(() => chat.selectFriend(id));
                     },
@@ -1127,9 +1127,7 @@ class _ChatPageState extends State<ChatPage> {
           child: InkWell(
             onTap: () {
               chat.requestProfile();
-              Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
-                builder: (_) => MobileProfilePage(chat: chat),
-              ));
+              unawaited(rxr.to<void>('/mobile-profile', arguments: chat));
             },
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 26),
