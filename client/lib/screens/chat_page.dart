@@ -758,7 +758,7 @@ class _ChatPageState extends State<ChatPage> {
             }
             return ListView.separated(
               itemCount: filtered.length,
-              separatorBuilder: (_, _) => const Divider(
+              separatorBuilder: (_, _) => Divider(
                 height: 1, thickness: 0.5, indent: 84, color: Theme.of(context).dividerColor,
               ),
               itemBuilder: (context, index) {
