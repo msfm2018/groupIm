@@ -1835,19 +1835,16 @@ class ChatController {
     if (!_canSend()) return;
 
     try {
-      final result = await FilePicker.platform.pickFiles(
+      final file = await FilePicker.pickFile(
         type: kind == MsgKind.image
             ? FileType.image
             : kind == MsgKind.video
                 ? FileType.video
                 : FileType.any,
-        allowMultiple: false,
-        withData: kIsWeb,
       );
-      if (result == null || result.files.isEmpty) return; // 用户取消
-      final file = result.files.single;
+      if (file == null) return; // 用户取消
 
-      final Uint8List? bytes = kIsWeb ? file.bytes : null;
+      final Uint8List? bytes = kIsWeb ? await file.readAsBytes() : null;
       final String? path = kIsWeb ? null : file.path;
       await _uploadAndSend(name: file.name, path: path, bytes: bytes);
     } catch (e) {
