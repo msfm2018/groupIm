@@ -2470,7 +2470,7 @@ Widget voiceHoldButton() {
             width: 76,
             child: Text(
               label,
-              style: const TextStyle(color: Color(0xFF8993A3), fontSize: 13),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
           ),
           Expanded(
