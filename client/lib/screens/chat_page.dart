@@ -3141,25 +3141,38 @@ Widget voiceHoldButton() {
                   subtitle: Text('${chat.username.value} · 我'),
                 ),
                 Expanded(
-                  child: members.isEmpty
-                      ? const Center(child: Text('暂无其他在线成员'))
-                      : ListView.builder(
-                          itemCount: members.length,
-                          itemBuilder: (_, index) {
-                            final member = members[index];
-                            final id = (member['user_id'] ?? '').toString();
-                            final nickname = (member['nickname'] ?? id).toString();
-                            return ListTile(
-                              leading: CircleAvatar(
-                                child: Text(nickname.isEmpty ? '?' : nickname.substring(0, 1)),
-                              ),
-                              title: Text(nickname),
-                              subtitle: Text(id),
-                              trailing: const Icon(Icons.circle,
-                                  size: 10, color: Color(0xFF07C160)),
-                            );
-                          },
-                        ),
+                  child: GridView.builder(
+                    itemCount: members.length + 1,
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 4, childAspectRatio: 0.9,
+                      crossAxisSpacing: 8, mainAxisSpacing: 8,
+                    ),
+                    itemBuilder: (_, index) {
+                      final member = index == 0 ? <String, dynamic>{
+                        'nickname': chat.nickname.value, 'user_id': chat.username.value,
+                      } : members[index - 1];
+                      final id = (member['user_id'] ?? '').toString();
+                      final nickname = (member['nickname'] ?? id).toString();
+                      return Tooltip(
+                        message: id,
+                        child: Column(children: [
+                          Stack(children: [
+                            CircleAvatar(
+                              radius: 25,
+                              backgroundColor: const Color(0xFFE7F3EA),
+                              child: Text(nickname.isEmpty ? '?' : nickname.substring(0, 1),
+                                  style: const TextStyle(fontSize: 20)),
+                            ),
+                            const Positioned(right: 0, bottom: 0,
+                              child: CircleAvatar(radius: 5, backgroundColor: Color(0xFF07C160))),
+                          ]),
+                          const SizedBox(height: 5),
+                          Text(nickname, maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12)),
+                        ]),
+                      );
+                    },
+                  ),
                 ),
               ],
             );
