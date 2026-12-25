@@ -519,6 +519,37 @@ handle_msg(#{<<"type">> := <<"public_group_info_update">>,
                          <<"message">> => <<"保存群资料失败">>}, State)
     end;
 
+%% 个人资料只允许当前已认证用户读取/更新自己的完整资料。
+handle_msg(#{<<"type">> := <<"profile_get">>}, State) ->
+    UserId = maps:get(user_id, State),
+    case chat_db:get_profile(UserId) of
+        {ok, Profile} -> send_json(profile_payload(Profile, <<"profile">>), State);
+        _ -> send_error(<<"读取个人资料失败">>, State)
+    end;
+
+handle_msg(#{<<"type">> := <<"profile_update">>} = Data, State) ->
+    UserId = maps:get(user_id, State),
+    Profile = #{
+        nickname => maps:get(<<"nickname">>, Data, undefined),
+        avatar_url => maps:get(<<"avatar_url">>, Data, undefined),
+        gender => maps:get(<<"gender">>, Data, undefined),
+        region => maps:get(<<"region">>, Data, undefined),
+        phone => maps:get(<<"phone">>, Data, undefined),
+        signature => maps:get(<<"signature">>, Data, undefined)
+    },
+    case chat_db:update_profile(UserId, Profile) of
+        {ok, Updated} ->
+            Public = maps:without([phone], Updated),
+            Payload = profile_payload(Public, <<"profile_updated">>),
+            lists:foreach(fun(Friend) ->
+                _ = chat_registry:send_to(maps:get(user_id, Friend), Payload)
+            end, chat_db:get_friends(UserId)),
+            _ = chat_registry:send_to(UserId, profile_payload(Updated, <<"profile_updated">>)),
+            send_json(profile_payload(Updated, <<"profile_updated">>), State);
+        {error, invalid_profile} -> send_error(<<"个人资料格式无效或超出长度限制">>, State);
+        _ -> send_error(<<"保存个人资料失败">>, State)
+    end;
+
 %% 返回当前用户的完整好友通讯录（包括离线好友）。
 %% 在线状态由 chat_registry 实时补充；非好友不会出现在此列表。
 handle_msg(
@@ -830,6 +861,18 @@ send_history_page(Page, Room, Extra, State) ->
              <<"next_cursor">> => maps:get(next_cursor, Page)},
     send_json(maps:merge(Base, Extra), State).
 
+profile_payload(Profile, Type) ->
+    #{
+        <<"type">> => Type,
+        <<"user_id">> => maps:get(user_id, Profile),
+        <<"nickname">> => maps:get(nickname, Profile, <<>>),
+        <<"avatar_url">> => maps:get(avatar_url, Profile, <<>>),
+        <<"gender">> => maps:get(gender, Profile, <<>>),
+        <<"region">> => maps:get(region, Profile, <<>>),
+        <<"phone">> => maps:get(phone, Profile, <<>>),
+        <<"signature">> => maps:get(signature, Profile, <<>>)
+    }.
+
 %% Build the authoritative contact list for both request/accept
 %% notifications and explicit client refreshes.
 friend_list_payload(UserId) ->
@@ -840,6 +883,10 @@ friend_list_payload(UserId) ->
             #{
                 <<"user_id">> => FriendId,
                 <<"nickname">> => maps:get(nickname, Friend, FriendId),
+                <<"avatar_url">> => maps:get(avatar_url, Friend, <<>>),
+                <<"gender">> => maps:get(gender, Friend, <<>>),
+                <<"region">> => maps:get(region, Friend, <<>>),
+                <<"signature">> => maps:get(signature, Friend, <<>>),
                 <<"online">> => maps:is_key(FriendId, Online)
             }
         end
