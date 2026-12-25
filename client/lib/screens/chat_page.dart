@@ -1222,7 +1222,7 @@ class _ChatPageState extends State<ChatPage> {
       var isGroup = id == groupPeerId;
       var title = id.isEmpty ? '选择一个会话' : id;
       if (id == groupPeerId) {
-        title = '公共群聊';
+        title = chat.publicGroupName.value;
       } else {
         for (var i = 0; i < chat.privateGroups.length; i++) {
           final group = chat.privateGroups[i];
@@ -3209,15 +3209,46 @@ Widget voiceHoldButton() {
             const Divider(height: 32),
             const Text('群聊名称', style: TextStyle(fontSize: 13)),
             const SizedBox(height: 8),
-            const Text('公共群聊', style: TextStyle(color: Color(0xFF8993A3))),
+            ListTile(dense: true, contentPadding: EdgeInsets.zero,
+              title: Text(chat.publicGroupName.value), trailing: const Icon(Icons.chevron_right),
+              onTap: () => _editPublicGroupField(false)),
             const Divider(height: 32),
             const Text('群公告', style: TextStyle(fontSize: 13)),
             const SizedBox(height: 8),
-            const Text('暂无群公告', style: TextStyle(color: Color(0xFF8993A3))),
+            ListTile(dense: true, contentPadding: EdgeInsets.zero,
+              title: Text(chat.publicGroupAnnouncement.value.isEmpty ? '暂无群公告' : chat.publicGroupAnnouncement.value),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _editPublicGroupField(true)),
           ],
         );
       }),
     );
+  }
+
+  Future<void> _editPublicGroupField(bool announcement) async {
+    final controller = TextEditingController(
+      text: announcement ? chat.publicGroupAnnouncement.value : chat.publicGroupName.value);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(announcement ? '修改群公告' : '修改群名称'),
+        content: TextField(controller: controller, autofocus: true,
+          maxLines: announcement ? 6 : 1,
+          maxLength: announcement ? 1000 : 64),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消')),
+          TextButton(onPressed: () {
+            final value = controller.text.trim();
+            if (announcement || value.isNotEmpty) Navigator.pop(dialogContext, value);
+          }, child: const Text('保存')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result == null) return;
+    chat.updatePublicGroupInfo(
+      announcement ? chat.publicGroupName.value : result,
+      announcement ? result : chat.publicGroupAnnouncement.value);
   }
 
   void _showPublicGroupMembers() {
