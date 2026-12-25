@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:file_picker/file_picker.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:http/http.dart' as http;
@@ -338,23 +338,18 @@ class ChatController {
     }
   }
 
-  Future<String> uploadProfileAvatar(PlatformFile file) async {
-    final ext = file.extension?.toLowerCase() ?? '';
+  Future<String> uploadProfileAvatar(XFile file) async {
+    final ext = file.name.split('.').last.toLowerCase();
     if (!const ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'].contains(ext)) {
       throw const FormatException('头像仅支持 JPG、PNG、GIF、WebP 或 BMP');
     }
-    if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
+    final size = await file.length();
+    if (size <= 0 || size > 5 * 1024 * 1024) {
       throw const FormatException('头像大小不能超过 5MB');
     }
     final request = http.MultipartRequest('POST', Uri.parse('$httpBase/upload'))
-      ..headers['Authorization'] = 'Bearer ${token.value}';
-    if (file.bytes != null) {
-      request.files.add(http.MultipartFile.fromBytes('file', file.bytes!, filename: file.name));
-    } else if (file.path != null) {
-      request.files.add(await http.MultipartFile.fromPath('file', file.path!, filename: file.name));
-    } else {
-      throw const FormatException('无法读取所选图片');
-    }
+      ..headers['Authorization'] = 'Bearer ${token.value}'
+      ..files.add(await http.MultipartFile.fromPath('file', file.path, filename: file.name));
     final response = await request.send();
     final body = await response.stream.bytesToString();
     final data = jsonDecode(body) as Map<String, dynamic>;
