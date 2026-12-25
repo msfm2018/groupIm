@@ -2072,6 +2072,12 @@ class ChatController {
     connected.value = false;
     loggedIn.value = false;
     token.value = '';
+    profile.value = {};
+    final pendingProfileSave = _profileSaveCompleter;
+    _profileSaveCompleter = null;
+    if (pendingProfileSave != null && !pendingProfileSave.isCompleted) {
+      pendingProfileSave.completeError(StateError('连接已断开'));
+    }
     onlineUsers.clear();
     publicGroupMembers.clear();
     publicGroupMembersLoading.value = false;
