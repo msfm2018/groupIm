@@ -13,6 +13,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../core/app_config.dart';
+import '../core/app_theme_controller.dart';
 import '../models/chat_message.dart';
 import '../controllers/chat_controller.dart';
 import '../services/webrtc_call_service.dart';
@@ -279,8 +280,8 @@ class _ChatPageState extends State<ChatPage> {
           : PreferredSize(
               preferredSize: const Size.fromHeight(kToolbarHeight),
               child: Rx(() => AppBar(
-              backgroundColor: Colors.white,
-              foregroundColor: const Color(0xFF191919),
+              backgroundColor: Theme.of(context).appBarTheme.backgroundColor,
+              foregroundColor: Theme.of(context).appBarTheme.foregroundColor,
               elevation: 0,
               scrolledUnderElevation: 0,
               title: Text(
@@ -359,8 +360,8 @@ class _ChatPageState extends State<ChatPage> {
         }
         return Container(
           decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(top: BorderSide(color: Color(0xFFEDEDED), width: 0.6)),
+            color: Theme.of(context).colorScheme.surface,
+            border: Border(top: BorderSide(color: Theme.of(context).dividerColor, width: 0.6)),
           ),
           child: BottomNavigationBar(
             currentIndex: _mobileTab.value,
@@ -371,10 +372,10 @@ class _ChatPageState extends State<ChatPage> {
               _mobileSearchQuery.value = '';
             },
             type: BottomNavigationBarType.fixed,
-            backgroundColor: Colors.white,
+            backgroundColor: Theme.of(context).colorScheme.surface,
             elevation: 0,
-            selectedItemColor: const Color(0xFF07C160),
-            unselectedItemColor: const Color(0xFF777777),
+            selectedItemColor: Theme.of(context).colorScheme.primary,
+            unselectedItemColor: Theme.of(context).colorScheme.onSurfaceVariant,
             selectedFontSize: 11,
             unselectedFontSize: 11,
             iconSize: 22,
@@ -702,7 +703,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _mobileMessagesPage() => Container(
-    color: Colors.white,
+    color: Theme.of(context).scaffoldBackgroundColor,
     child: Column(
       children: [
         _mobileSearchBar('搜索'),
@@ -758,7 +759,7 @@ class _ChatPageState extends State<ChatPage> {
             return ListView.separated(
               itemCount: filtered.length,
               separatorBuilder: (_, _) => const Divider(
-                height: 1, thickness: 0.5, indent: 84, color: Color(0xFFEDEDED),
+                height: 1, thickness: 0.5, indent: 84, color: Theme.of(context).dividerColor,
               ),
               itemBuilder: (context, index) {
                 final entry = filtered[index];
@@ -788,7 +789,7 @@ class _ChatPageState extends State<ChatPage> {
                                 children: [
                                   Expanded(
                                     child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 16, color: Color(0xFF191919), fontWeight: FontWeight.w500)),
+                                      style: TextStyle(fontSize: 16, color: Theme.of(context).colorScheme.onSurface, fontWeight: FontWeight.w500)),
                                   ),
                                   const SizedBox(width: 8),
                                   Text(_mobileConversationTime(message?.timestamp),
@@ -1045,7 +1046,7 @@ class _ChatPageState extends State<ChatPage> {
       children: [
         const SizedBox(height: 10),
         ListTile(
-          tileColor: Colors.white,
+          tileColor: Theme.of(context).colorScheme.surface,
           leading: _mobileAvatar('公共群聊', group: true),
           title: const Text('公共群聊'),
           subtitle: const Text('进入所有在线成员可见的群聊'),
@@ -1116,11 +1117,11 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _mobileMePage() => Material(
-    color: const Color(0xFFF5F5F5),
+    color: Theme.of(context).scaffoldBackgroundColor,
     child: ListView(
       children: [
         Container(
-          color: Colors.white,
+          color: Theme.of(context).colorScheme.surface,
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 26),
           child: Obx(() {
             final nickname = chat.nickname.value.trim().isEmpty
@@ -1687,7 +1688,9 @@ Widget chatView() {
           children: [
             Expanded(
               child: Container(
-                color: const Color(0xFFEDEDED),
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? const Color(0xFF000000)
+                    : const Color(0xFFEDEDED),
                 child: messageList(),
               ),
             ),
@@ -1898,7 +1901,11 @@ Widget chatView() {
             constraints: BoxConstraints(maxWidth: maxBubbleW),
             padding: EdgeInsets.all(_isWide ? 11 : 10),
             decoration: BoxDecoration(
-              color: mine ? const Color(0xFF95EC69) : Colors.white,
+              color: mine
+                  ? const Color(0xFF07C160)
+                  : (Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFF2C2C2E)
+                      : Colors.white),
               borderRadius: BorderRadius.circular(_isWide ? 4 : 6),
             ),
             child: Column(
@@ -2283,6 +2290,33 @@ Widget voiceHoldButton() {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                ValueListenableBuilder<ThemeMode>(
+                  valueListenable: AppThemeController.mode,
+                  builder: (context, mode, _) => ListTile(
+                    leading: Icon(
+                      mode == ThemeMode.dark
+                          ? Icons.dark_mode_rounded
+                          : mode == ThemeMode.light
+                              ? Icons.light_mode_rounded
+                              : Icons.brightness_auto_rounded,
+                      color: const Color(0xFF07C160),
+                    ),
+                    title: const Text('外观'),
+                    subtitle: Text(AppThemeController.label(mode)),
+                    trailing: PopupMenuButton<ThemeMode>(
+                      tooltip: '切换主题',
+                      initialValue: mode,
+                      onSelected: AppThemeController.setMode,
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: ThemeMode.system, child: Text('跟随系统')),
+                        PopupMenuItem(value: ThemeMode.light, child: Text('浅色模式')),
+                        PopupMenuItem(value: ThemeMode.dark, child: Text('深色模式')),
+                      ],
+                      child: const Icon(Icons.chevron_right_rounded),
+                    ),
+                  ),
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
                 ListTile(
                   leading: const Icon(
                     Icons.videocam_outlined,
