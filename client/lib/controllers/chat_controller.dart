@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:rxflare/rxflare.dart';
 import 'package:rxws/rxws.dart';
@@ -78,6 +79,26 @@ class ChatController {
   bool? _hasLocalConversationIndex;
 
   // One-to-one WebRTC call state.
+  Timer? _incomingAlertTimer;
+
+  void _startIncomingAlert() {
+    _stopIncomingAlert();
+    void play() {
+      if (callState.value == 'incoming') {
+        unawaited(SystemSound.play(SystemSoundType.alert).catchError((Object error) {
+          debugPrint('来电声音播放失败：$error');
+        }));
+      }
+    }
+    play();
+    _incomingAlertTimer = Timer.periodic(const Duration(seconds: 2), (_) => play());
+  }
+
+  void _stopIncomingAlert() {
+    _incomingAlertTimer?.cancel();
+    _incomingAlertTimer = null;
+  }
+
   final callState = 'idle'.rx; // idle, outgoing, incoming, connecting, connected
   final callPeerId = ''.rx;
   final callMedia = 'audio'.rx;
@@ -511,6 +532,7 @@ class ChatController {
   Future<void> acceptIncomingCall() async {
     final id = _activeCallId;
     if (id == null || callState.value != 'incoming') return;
+    _stopIncomingAlert();
     try {
       _callIceServers = await _requestIceServers();
     } catch (error) {
@@ -576,7 +598,7 @@ class ChatController {
           _callDisconnectTimer?.cancel();
           _callDisconnectTimer = null;
           callState.value = 'connected';
-          callStatus.value = '点对点通话已连接';
+          callStatus.value = '通话已连接';
         } else if (state == 'disconnected') {
           // "disconnected" contains the substring "connected". Match exact
           // states so a transient outage is never mistaken for success.
@@ -595,7 +617,7 @@ class ChatController {
           _callDisconnectTimer = Timer(const Duration(seconds: 12), () {
             final latest = _callService?.connectionState.toLowerCase() ?? '';
             if (latest == 'failed' && callState.value != 'idle') {
-              status.value = '点对点媒体连接失败，请重试';
+              status.value = '通话连接失败，请重试';
               hangupCall();
             }
           });
@@ -603,7 +625,7 @@ class ChatController {
           _callDisconnectTimer?.cancel();
           _callDisconnectTimer = null;
           if (callState.value != 'idle') {
-            status.value = '点对点媒体连接已关闭';
+            status.value = '通话连接已关闭';
             hangupCall();
           }
         } else if (callState.value == 'connecting') {
@@ -642,7 +664,7 @@ class ChatController {
       await service.setCameraEnabled(callCameraEnabled.value);
       if (callState.value != 'connected') {
         callState.value = 'connecting';
-        callStatus.value = '正在建立点对点媒体连接…';
+        callStatus.value = '正在建立通话连接…';
         _armCallSetupTimeout(id);
       }
     } catch (error) {
@@ -710,6 +732,7 @@ class ChatController {
     _callIceServers = null;
     callMicrophoneEnabled.value = true;
     callCameraEnabled.value = true;
+    _stopIncomingAlert();
     callState.value = 'idle';
     callPeerId.value = '';
     callMedia.value = 'audio';
@@ -1178,6 +1201,7 @@ class ChatController {
           callMedia.value = data['media']?.toString() == 'video'
               ? 'video' : 'audio';
           callState.value = 'incoming';
+          _startIncomingAlert();
           callStatus.value = callMedia.value == 'video'
               ? '收到视频通话邀请' : '收到语音通话邀请';
           break;
@@ -1978,6 +2002,7 @@ class ChatController {
     selectedFriend.dispose();
     conversationIds.dispose();
     hiddenConversationIds.dispose();
+    _stopIncomingAlert();
     callState.dispose();
     callPeerId.dispose();
     callMedia.dispose();
