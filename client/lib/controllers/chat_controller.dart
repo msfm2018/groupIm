@@ -103,6 +103,9 @@ class ChatController {
     if (_activeCallId != callId || callState.value != expectedState) return;
     await _stopOutgoingRing();
     if (_activeCallId != callId || callState.value != expectedState) return;
+    final preferences = await SharedPreferences.getInstance();
+    if (!(preferences.getBool('groupim.call_ringtone_enabled') ?? true)) return;
+    if (_activeCallId != callId || callState.value != expectedState) return;
     final player = Player();
     _outgoingRingPlayer = player;
     _outgoingRingCallId = callId;
