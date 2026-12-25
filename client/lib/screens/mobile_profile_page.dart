@@ -89,7 +89,7 @@ class _MobileProfilePageState extends State<MobileProfilePage> {
       });
       if (!mounted) return;
       _message('个人资料已保存');
-      Navigator.of(context).pop();
+      Navigator.of(context, rootNavigator: true).pop();
     } catch (e) {
       if (mounted) _message('保存失败：$e');
     } finally {
