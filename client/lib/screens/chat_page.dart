@@ -415,6 +415,9 @@ class _ChatPageState extends State<ChatPage> {
     for (final group in chat.privateGroups.value) {
       if (group['group_id'] == id) return (group['name'] ?? id).toString();
     }
+    for (final group in chat.exitedGroups.value) {
+      if (group['group_id'] == id) return (group['name'] ?? id).toString();
+    }
     for (final friend in chat.friends.value) {
       if (friend['user_id'] == id) return (friend['nickname'] ?? id).toString();
     }
@@ -443,6 +446,12 @@ class _ChatPageState extends State<ChatPage> {
                     'title': (group['name'] ?? group['group_id']).toString(),
                     'group': true,
                     'subtitle': '群聊 · ${group['owner_id'] == chat.username.value ? '群主' : '群成员'}',
+                  }),
+              ...chat.exitedGroups.map((group) => {
+                    'id': group['group_id'].toString(),
+                    'title': (group['name'] ?? group['group_id']).toString(),
+                    'group': true,
+                    'subtitle': '已退出群聊 · 历史记录',
                   }),
               ...chat.conversationFriends.map((friend) => {
                     'id': friend['user_id'].toString(),
