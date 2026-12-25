@@ -31,6 +31,8 @@ class ChatController {
   int _selectionGeneration = 0;
   final username = ''.rx;
   final nickname = ''.rx;
+  final profile = RxState<Map<String, dynamic>>({});
+  Completer<void>? _profileSaveCompleter;
   final token = ''.rx;
 
   final status = '未登录'.rx;
@@ -308,11 +310,55 @@ class ChatController {
 
   void requestOnlineList() {
     if (!connected.value) return;
+    requestProfile();
     _ws?.sendJson({'type': 'friend_list'});
     _ws?.sendJson({'type': 'online_list'});
     requestFriendRequests();
     requestPrivateGroups();
     requestGroupInvites();
+  }
+
+  void requestProfile() {
+    if (connected.value) _ws?.sendJson({'type': 'profile_get'});
+  }
+
+  Future<void> saveProfile(Map<String, dynamic> values) async {
+    if (!connected.value) throw StateError('尚未连接服务器');
+    if (_profileSaveCompleter != null) throw StateError('正在保存个人资料');
+    final completer = Completer<void>();
+    _profileSaveCompleter = completer;
+    _ws?.sendJson({'type': 'profile_update', ...values});
+    try {
+      await completer.future.timeout(const Duration(seconds: 10));
+    } finally {
+      _profileSaveCompleter = null;
+    }
+  }
+
+  Future<String> uploadProfileAvatar(PlatformFile file) async {
+    final ext = file.extension?.toLowerCase() ?? '';
+    if (!const ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'].contains(ext)) {
+      throw const FormatException('头像仅支持 JPG、PNG、GIF、WebP 或 BMP');
+    }
+    if (file.size <= 0 || file.size > 5 * 1024 * 1024) {
+      throw const FormatException('头像大小不能超过 5MB');
+    }
+    final request = http.MultipartRequest('POST', Uri.parse('$httpBase/upload'))
+      ..headers['Authorization'] = 'Bearer ${token.value}';
+    if (file.bytes != null) {
+      request.files.add(http.MultipartFile.fromBytes('file', file.bytes!, filename: file.name));
+    } else if (file.path != null) {
+      request.files.add(await http.MultipartFile.fromPath('file', file.path!, filename: file.name));
+    } else {
+      throw const FormatException('无法读取所选图片');
+    }
+    final response = await request.send();
+    final body = await response.stream.bytesToString();
+    final data = jsonDecode(body) as Map<String, dynamic>;
+    if (response.statusCode != 200 || data['code'] != 0 || data['kind'] != 'image') {
+      throw StateError((data['msg'] ?? '头像上传失败').toString());
+    }
+    return data['url'].toString();
   }
 
   void requestPublicGroupMembers() {
@@ -1327,6 +1373,34 @@ class ChatController {
           requestGroupInvites();
           break;
 
+        case 'profile':
+        case 'profile_updated':
+          final nextProfile = Map<String, dynamic>.from(data)
+            ..remove('type');
+          profile.value = nextProfile;
+          if (nextProfile['user_id']?.toString() == username.value) {
+            final nextNickname = nextProfile['nickname']?.toString() ?? '';
+            if (nextNickname.isNotEmpty) nickname.value = nextNickname;
+            if (data['type'] == 'profile_updated') {
+              final pending = _profileSaveCompleter;
+              if (pending != null && !pending.isCompleted) pending.complete();
+            }
+          } else {
+            for (var i = 0; i < friends.length; i++) {
+              if (friends[i]['user_id'] == nextProfile['user_id']) {
+                friends[i] = {...friends[i], ...nextProfile};
+                break;
+              }
+            }
+            for (var i = 0; i < publicGroupMembers.length; i++) {
+              if (publicGroupMembers[i]['user_id'] == nextProfile['user_id']) {
+                publicGroupMembers[i] = {...publicGroupMembers[i], ...nextProfile};
+                break;
+              }
+            }
+          }
+          break;
+
         case 'friend_list':
           friends
             ..clear()
@@ -2027,6 +2101,7 @@ class ChatController {
     // asynchronous shutdown work has completed.
     username.dispose();
     nickname.dispose();
+    profile.dispose();
     token.dispose();
     status.dispose();
     connected.dispose();
