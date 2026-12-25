@@ -2632,6 +2632,41 @@ Widget voiceHoldButton() {
     );
   }
 
+  Widget _desktopGroupContactCard({
+    required String name,
+    required String description,
+    required VoidCallback onEnter,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(children: [
+          _mobileAvatar(name, group: true, radius: 25),
+          const SizedBox(width: 14),
+          Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+              const SizedBox(height: 5),
+              Text(description, style: const TextStyle(color: Color(0xFF888888))),
+            ],
+          )),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFF07C160)),
+            onPressed: onEnter,
+            child: const Text('进入群聊'),
+          ),
+        ]),
+      ),
+    );
+  }
+
   Widget _desktopContactProfile() {
     return Obx(() {
       final section = _desktopContactsSection.value;
@@ -2653,15 +2688,19 @@ Widget voiceHoldButton() {
       if (section == 'groups') return _desktopContactsCollection(
         '群聊',
         [
-          ListTile(leading: _mobileAvatar('公共群聊', group: true),
-            title: Text(chat.publicGroupName.value),
-            onTap: () { chat.selectGroup(); _desktopTab.value = 0; }),
+          _desktopGroupContactCard(
+            name: chat.publicGroupName.value,
+            description: '公共群聊',
+            onEnter: () { chat.selectGroup(); _desktopTab.value = 0; },
+          ),
           ...chat.privateGroups.value.map((group) {
             final id = (group['group_id'] ?? '').toString();
             final name = (group['name'] ?? id).toString();
-            return ListTile(leading: _mobileAvatar(name, group: true),
-              title: Text(name),
-              onTap: () { chat.selectFriend(id); _desktopTab.value = 0; });
+            return _desktopGroupContactCard(
+              name: name,
+              description: '私有群聊',
+              onEnter: () { chat.selectFriend(id); _desktopTab.value = 0; },
+            );
           }),
         ],
         '暂无群聊',
