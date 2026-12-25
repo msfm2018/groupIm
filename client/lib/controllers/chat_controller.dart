@@ -1399,7 +1399,8 @@ class ChatController {
           break;
 
         case 'group_invited':
-          status.value = '群组邀请已发送';
+          requestPrivateGroups();
+          status.value = '已加入私有群聊';
           break;
 
         case 'group_member_removed':
