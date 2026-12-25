@@ -1749,6 +1749,10 @@ class ChatController {
           break;
 
         case 'error':
+          final profileSave = _profileSaveCompleter;
+          if (profileSave != null && !profileSave.isCompleted) {
+            profileSave.completeError(StateError(data['msg']?.toString() ?? '个人资料保存失败'));
+          }
           final friendAck = _friendRequestAck;
           if (friendAck != null && !friendAck.isCompleted) {
             friendAck.completeError(Exception(data['msg']?.toString() ?? '发送失败'));
