@@ -2482,10 +2482,10 @@ Widget voiceHoldButton() {
                   onTap: _showMobileGroupsSheet,
                 ),
                 const Divider(height: 1, indent: 68),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                   child: InkWell(onTap: () => _desktopContactsSection.value = 'friends',
-                    child: Text('我的好友', style: TextStyle(fontSize: 12, color: Color(0xFF888888)))),
+                    child: const Text('我的好友', style: TextStyle(fontSize: 12, color: Color(0xFF888888)))),
                 ),
                 if (friends.isEmpty)
                   const Padding(
