@@ -319,6 +319,13 @@ class _ChatPageState extends State<ChatPage> {
                 if (_mobileConversationOpen.value)
                   Obx(() {
                     final id = chat.selectedFriend.value;
+                    if (id == groupPeerId) {
+                      return IconButton(
+                        tooltip: '群成员',
+                        onPressed: _showPublicGroupMembers,
+                        icon: const Icon(Icons.people_outline_rounded),
+                      );
+                    }
                     final online = chat.friends.value.any((f) =>
                         f['user_id'] == id && f['online'] == true);
                     if (!online) return const SizedBox.shrink();
@@ -1285,6 +1292,13 @@ class _ChatPageState extends State<ChatPage> {
                 ],
               ),
             ),
+            if (id == groupPeerId)
+              IconButton(
+                tooltip: '群成员',
+                onPressed: _showPublicGroupMembers,
+                icon: const Icon(Icons.people_outline_rounded,
+                    color: Color(0xFF7D8795)),
+              ),
             if (!isGroup && isFriend) ...[
               IconButton(
                 tooltip: '语音通话',
@@ -3099,6 +3113,71 @@ Widget voiceHoldButton() {
   ),
 ),
     )).whenComplete(controller.dispose);
+  }
+
+  void _showPublicGroupMembers() {
+    chat.requestPublicGroupMembers();
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('公共群聊 · 群成员'),
+        content: SizedBox(
+          width: 360,
+          height: 420,
+          child: Obx(() {
+            final members = chat.publicGroupMembers;
+            if (chat.publicGroupMembersLoading.value && members.isEmpty) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('当前在线 ${members.length + 1} 人',
+                    style: Theme.of(dialogContext).textTheme.bodySmall),
+                const SizedBox(height: 8),
+                ListTile(
+                  leading: const CircleAvatar(child: Icon(Icons.person)),
+                  title: Text(chat.nickname.value),
+                  subtitle: Text('${chat.username.value} · 我'),
+                ),
+                Expanded(
+                  child: members.isEmpty
+                      ? const Center(child: Text('暂无其他在线成员'))
+                      : ListView.builder(
+                          itemCount: members.length,
+                          itemBuilder: (_, index) {
+                            final member = members[index];
+                            final id = (member['user_id'] ?? '').toString();
+                            final nickname = (member['nickname'] ?? id).toString();
+                            return ListTile(
+                              leading: CircleAvatar(
+                                child: Text(nickname.isEmpty ? '?' : nickname.substring(0, 1)),
+                              ),
+                              title: Text(nickname),
+                              subtitle: Text(id),
+                              trailing: const Icon(Icons.circle,
+                                  size: 10, color: Color(0xFF07C160)),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            );
+          }),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: chat.requestPublicGroupMembers,
+            icon: const Icon(Icons.refresh),
+            label: const Text('刷新'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showGroupMembersDialog(String groupId) {
