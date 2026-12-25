@@ -4,6 +4,8 @@
 
 -export([
     start/0,
+    public_group_info/0,
+    update_public_group_info/2,
     login/2,
     register/3,
     authenticate/1,
@@ -78,6 +80,18 @@ start() ->
             {error, {start_mnesia_failed, Reason}}
     end.
 
+public_group_info() ->
+    case mnesia:transaction(fun() -> mnesia:read(public_group_info, public, read) end) of
+        {atomic, [{public_group_info, public, Name, Announcement}]} ->
+            {Name, Announcement};
+        _ -> {<<"公共群聊">>, <<>>}
+    end.
+
+update_public_group_info(Name, Announcement) ->
+    mnesia:transaction(fun() ->
+        mnesia:write({public_group_info, public, Name, Announcement})
+    end).
+
 create_schema() ->
     case mnesia:create_schema([node()]) of
         ok ->
@@ -104,6 +118,7 @@ create_tables() ->
         {friends, [id, user_id, friend_id, created_at]},
         {friend_requests, [id, from_id, to_id, created_at]},
         {groups, [id, name, owner_id, created_at]},
+        {public_group_info, [id, name, announcement]},
         {group_members, [id, group_id, user_id, role, joined_at]},
         {group_invites, [id, group_id, from_id, to_id, created_at]},
         {messages, [id, from_id, to_id, content, timestamp]},
@@ -122,7 +137,7 @@ create_tables() ->
     create_group_delivery_timeline_table(),
     create_public_group_tables(),
     case mnesia:wait_for_tables(
-        [users, tokens, friends, friend_requests, groups, group_members,
+        [users, tokens, friends, friend_requests, groups, public_group_info, group_members,
          group_invites, messages, message_attachments, upload_usage,
          upload_reservations, uploaded_files, message_deliveries, user_devices,
          message_deliveries_v2, group_message_deliveries,
