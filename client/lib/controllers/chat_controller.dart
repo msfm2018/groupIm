@@ -1275,8 +1275,8 @@ class ChatController {
           break;
 
         case 'friend_request_received':
+          // Refresh the contacts badge without posting a global status message.
           requestFriendRequests();
-          status.value = '收到新的好友申请';
           break;
 
         case 'friend_search_result':
