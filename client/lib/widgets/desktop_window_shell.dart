@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:rxflare/rxflare.dart';
 
+import '../routes/mobile_profile_router_host.dart';
+
 /// Shared desktop chrome color used by the title bar and navigation rail.
 class DesktopWindowTheme {
   static final backgroundColor = const Color(0xFFE7E7E7).rx;
@@ -89,26 +91,26 @@ class _DesktopWindowShellState extends State<DesktopWindowShell> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_isDesktop || _window == null) return widget.child;
-
-    return Obx(() => ColoredBox(
-          color: DesktopWindowTheme.backgroundColor.value,
-          child: DragToResizeArea(
-            resizeEdgeSize: 7,
-            child: Column(
-              children: [
-                _buildTitleBar(),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: widget.child,
-                  ),
+    final content = !_isDesktop || _window == null
+        ? widget.child
+        : Obx(() => ColoredBox(
+              color: DesktopWindowTheme.backgroundColor.value,
+              child: DragToResizeArea(
+                resizeEdgeSize: 7,
+                child: Column(
+                  children: [
+                    _buildTitleBar(),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: widget.child,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-          ),
-        ),
-    );
+              ),
+            ));
+    return MobileProfileRouterHost(child: content);
   }
 
   Widget _buildTitleBar() {
