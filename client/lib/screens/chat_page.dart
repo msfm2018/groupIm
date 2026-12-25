@@ -3137,7 +3137,7 @@ Widget voiceHoldButton() {
       child: Obx(() {
         final members = <Map<String, dynamic>>[
           {'user_id': chat.username.value, 'nickname': chat.nickname.value},
-          ...chat.publicGroupMembers,
+          ...chat.publicGroupMembers.value,
         ];
         final query = _desktopGroupMemberQuery.trim().toLowerCase();
         final filtered = members.where((member) {
