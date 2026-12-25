@@ -52,6 +52,8 @@ class ChatController {
   final onlineUsers = <Map<String, dynamic>>[].rxList;
   final publicGroupMembers = <Map<String, dynamic>>[].rxList;
   final publicGroupMembersLoading = false.rx;
+  final publicGroupName = '公共群聊'.rx;
+  final publicGroupAnnouncement = ''.rx;
   final pendingRequests = <Map<String, dynamic>>[].rxList;
   final privateGroups = <Map<String, dynamic>>[].rxList;
   final groupInvites = <Map<String, dynamic>>[].rxList;
@@ -250,6 +252,13 @@ class ChatController {
     if (!connected.value) return;
     publicGroupMembersLoading.value = true;
     _ws?.sendJson({'type': 'public_group_members'});
+    _ws?.sendJson({'type': 'public_group_info_get'});
+  }
+
+  void updatePublicGroupInfo(String name, String announcement) {
+    if (!connected.value) return;
+    _ws?.sendJson({'type': 'public_group_info_update', 'name': name,
+      'announcement': announcement});
   }
 
   void requestPrivateGroups() {
@@ -1250,6 +1259,10 @@ class ChatController {
           }
           break;
 
+        case 'public_group_info':
+          publicGroupName.value = (data['name'] ?? '公共群聊').toString();
+          publicGroupAnnouncement.value = (data['announcement'] ?? '').toString();
+          break;
         case 'public_group_members':
           publicGroupMembers
             ..clear()
