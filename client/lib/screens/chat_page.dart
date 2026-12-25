@@ -2479,7 +2479,7 @@ Widget voiceHoldButton() {
                   title: const Text('群聊'),
                   subtitle: Text('${chat.privateGroups.length} 个群聊'),
                   trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
-                  onTap: _showMobileGroupsSheet,
+                  onTap: () => _desktopContactsSection.value = 'groups',
                 ),
                 const Divider(height: 1, indent: 68),
                 Padding(
