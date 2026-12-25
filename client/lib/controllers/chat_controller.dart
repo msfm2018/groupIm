@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:media_kit/media_kit.dart';
 import 'package:http/http.dart' as http;
 import 'package:rxflare/rxflare.dart';
 import 'package:rxws/rxws.dart';
@@ -80,6 +81,8 @@ class ChatController {
 
   // One-to-one WebRTC call state.
   Timer? _incomingAlertTimer;
+  Player? _outgoingRingPlayer;
+  String? _outgoingRingCallId;
 
   void _startIncomingAlert() {
     _stopIncomingAlert();
@@ -97,6 +100,69 @@ class ChatController {
   void _stopIncomingAlert() {
     _incomingAlertTimer?.cancel();
     _incomingAlertTimer = null;
+  }
+
+  /// Plays a looping caller-side ringtone until the call leaves the outgoing
+  /// state. A dedicated Player keeps the ringtone independent from WebRTC.
+  Future<void> _startOutgoingRing(String callId, {required bool video}) async {
+    if (_activeCallId != callId || callState.value != 'outgoing') return;
+
+    final player = Player();
+    _outgoingRingPlayer = player;
+    _outgoingRingCallId = callId;
+    try {
+      await player.setPlaylistMode(PlaylistMode.single);
+      if (!identical(_outgoingRingPlayer, player) ||
+          _outgoingRingCallId != callId ||
+          _activeCallId != callId ||
+          callState.value != 'outgoing') {
+        await player.dispose();
+        return;
+      }
+
+      final asset = video
+          ? 'asset:///assets/video_call.mp3'
+          : 'asset:///assets/call_ring.mp3';
+      await player.open(Media(asset));
+
+      // The peer may accept/reject while the native player is opening.
+      if (!identical(_outgoingRingPlayer, player) ||
+          _outgoingRingCallId != callId ||
+          _activeCallId != callId ||
+          callState.value != 'outgoing') {
+        await player.stop();
+        await player.dispose();
+      }
+    } catch (error) {
+      debugPrint('拨号铃声播放失败：$error');
+      if (identical(_outgoingRingPlayer, player)) {
+        _outgoingRingPlayer = null;
+        _outgoingRingCallId = null;
+      }
+      try {
+        await player.dispose();
+      } catch (_) {
+        // Ignore cleanup errors; ringtone playback must not affect the call.
+      }
+    }
+  }
+
+  Future<void> _stopOutgoingRing() async {
+    final player = _outgoingRingPlayer;
+    _outgoingRingPlayer = null;
+    _outgoingRingCallId = null;
+    if (player == null) return;
+    try {
+      await player.stop();
+    } catch (error) {
+      debugPrint('停止拨号铃声失败：$error');
+    } finally {
+      try {
+        await player.dispose();
+      } catch (error) {
+        debugPrint('释放拨号铃声播放器失败：$error');
+      }
+    }
   }
 
   final callState = 'idle'.rx; // idle, outgoing, incoming, connecting, connected
@@ -527,6 +593,7 @@ class ChatController {
       'callee_id': peerId,
       'media': callMedia.value,
     });
+    unawaited(_startOutgoingRing(id, video: video));
   }
 
   Future<void> acceptIncomingCall() async {
@@ -717,6 +784,7 @@ class ChatController {
   }
 
   Future<void> _finishCall() async {
+    await _stopOutgoingRing();
     _callDisconnectTimer?.cancel();
     _callDisconnectTimer = null;
     final service = _callService;
@@ -1211,12 +1279,14 @@ class ChatController {
           break;
 
         case 'call_accepted':
+          unawaited(_stopOutgoingRing());
           callState.value = 'connecting';
           callStatus.value = '好友已接听，正在建立媒体连接…';
           unawaited(_startOutgoingMedia());
           break;
 
         case 'call_accept_ok':
+          unawaited(_stopOutgoingRing());
           callState.value = 'connecting';
           callStatus.value = '正在连接…';
           break;
@@ -1971,6 +2041,7 @@ class ChatController {
     _recordTimer?.cancel();
     await _recorder?.dispose();
     await disconnect();
+    await _stopOutgoingRing();
     _authService.close();
 
     // Release every reactive state owned by this controller after all

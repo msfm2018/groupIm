@@ -41,3 +41,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/call_ring.mp3
+    - assets/video_call.mp3
