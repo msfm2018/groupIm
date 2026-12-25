@@ -35,6 +35,9 @@ class _ChatPageState extends State<ChatPage> {
   bool _messageScrollbarHovered = false;
   bool _conversationScrollbarHovered = false;
   bool _contactsScrollbarHovered = false;
+  bool _desktopGroupInfoOpen = false;
+  bool _desktopGroupMembersExpanded = false;
+  String _desktopGroupMemberQuery = '';
 
   final usernameController = TextEditingController();
   final passwordController = TextEditingController();
@@ -1294,9 +1297,14 @@ class _ChatPageState extends State<ChatPage> {
             ),
             if (id == groupPeerId)
               IconButton(
-                tooltip: '群成员',
-                onPressed: _showPublicGroupMembers,
-                icon: const Icon(Icons.people_outline_rounded,
+                tooltip: '群聊资料',
+                onPressed: () {
+                  setState(() {
+                    _desktopGroupInfoOpen = !_desktopGroupInfoOpen;
+                    if (_desktopGroupInfoOpen) chat.requestPublicGroupMembers();
+                  });
+                },
+                icon: const Icon(Icons.more_horiz_rounded,
                     color: Color(0xFF7D8795)),
               ),
             if (!isGroup && isFriend) ...[
@@ -1380,6 +1388,10 @@ Widget chatView() {
                     : _desktopContactProfile(),
               ),
             ),
+            Obx(() => _desktopGroupInfoOpen && _desktopTab.value == 0 &&
+                    chat.selectedFriend.value == groupPeerId
+                ? _desktopPublicGroupInfoPanel()
+                : const SizedBox.shrink()),
           ],
         )
       else
@@ -3113,6 +3125,99 @@ Widget voiceHoldButton() {
   ),
 ),
     )).whenComplete(controller.dispose);
+  }
+
+  Widget _desktopPublicGroupInfoPanel() {
+    return Container(
+      width: 260,
+      decoration: const BoxDecoration(
+        color: Color(0xFFF7F7F7),
+        border: Border(left: BorderSide(color: Color(0xFFE5E5E5))),
+      ),
+      child: Obx(() {
+        final members = <Map<String, dynamic>>[
+          {'user_id': chat.username.value, 'nickname': chat.nickname.value},
+          ...chat.publicGroupMembers,
+        ];
+        final query = _desktopGroupMemberQuery.trim().toLowerCase();
+        final filtered = members.where((member) {
+          final id = (member['user_id'] ?? '').toString().toLowerCase();
+          final name = (member['nickname'] ?? '').toString().toLowerCase();
+          return query.isEmpty || id.contains(query) || name.contains(query);
+        }).toList();
+        final visible = query.isNotEmpty || _desktopGroupMembersExpanded
+            ? filtered
+            : filtered.take(12).toList();
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            TextField(
+              decoration: InputDecoration(
+                hintText: '搜索群成员',
+                prefixIcon: const Icon(Icons.search, size: 20),
+                isDense: true,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
+              ),
+              onChanged: (value) => setState(() => _desktopGroupMemberQuery = value),
+            ),
+            const SizedBox(height: 16),
+            Text('当前在线 ${members.length} 人',
+                style: const TextStyle(fontSize: 12, color: Color(0xFF8993A3))),
+            const SizedBox(height: 12),
+            if (chat.publicGroupMembersLoading.value && members.length == 1)
+              const Center(child: CircularProgressIndicator())
+            else if (visible.isEmpty)
+              const Center(child: Text('未找到成员'))
+            else
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: visible.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 4, childAspectRatio: 0.72,
+                  crossAxisSpacing: 4, mainAxisSpacing: 8,
+                ),
+                itemBuilder: (_, index) {
+                  final member = visible[index];
+                  final id = (member['user_id'] ?? '').toString();
+                  final name = (member['nickname'] ?? id).toString();
+                  return Tooltip(
+                    message: id,
+                    child: Column(children: [
+                      Stack(children: [
+                        CircleAvatar(
+                          radius: 21,
+                          backgroundColor: const Color(0xFFE7F3EA),
+                          child: Text(name.isEmpty ? '?' : name.characters.first),
+                        ),
+                        const Positioned(right: 0, bottom: 0,
+                          child: CircleAvatar(radius: 4, backgroundColor: Color(0xFF07C160))),
+                      ]),
+                      const SizedBox(height: 4),
+                      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11)),
+                    ]),
+                  );
+                },
+              ),
+            if (query.isEmpty && filtered.length > 12)
+              TextButton(
+                onPressed: () => setState(() =>
+                    _desktopGroupMembersExpanded = !_desktopGroupMembersExpanded),
+                child: Text(_desktopGroupMembersExpanded ? '收起' : '查看更多'),
+              ),
+            const Divider(height: 32),
+            const Text('群聊名称', style: TextStyle(fontSize: 13)),
+            const SizedBox(height: 8),
+            const Text('公共群聊', style: TextStyle(color: Color(0xFF8993A3))),
+            const Divider(height: 32),
+            const Text('群公告', style: TextStyle(fontSize: 13)),
+            const SizedBox(height: 8),
+            const Text('暂无群公告', style: TextStyle(color: Color(0xFF8993A3))),
+          ],
+        );
+      }),
+    );
   }
 
   void _showPublicGroupMembers() {
