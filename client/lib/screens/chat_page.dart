@@ -972,7 +972,7 @@ class _ChatPageState extends State<ChatPage> {
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
                     onPressed: online ? () {
-                      Navigator.of(profileContext, rootNavigator: true).pop();
+                      Navigator.of(profileContext).pop();
                       chat.startCall(id);
                     } : null,
                     icon: const Icon(Icons.call_outlined),
@@ -981,7 +981,7 @@ class _ChatPageState extends State<ChatPage> {
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
                     onPressed: online ? () {
-                      Navigator.of(profileContext, rootNavigator: true).pop();
+                      Navigator.of(profileContext).pop();
                       chat.startCall(id, video: true);
                     } : null,
                     icon: const Icon(Icons.videocam_outlined),
