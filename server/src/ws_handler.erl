@@ -384,10 +384,20 @@ handle_msg(#{<<"type">> := <<"group_members">>,
         when is_binary(GroupId) ->
     case chat_db:group_members(GroupId, maps:get(user_id, State)) of
         {ok, Members} ->
-            Rows = [#{<<"user_id">> => maps:get(user_id, M),
-                      <<"nickname">> => maps:get(nickname, M),
-                      <<"role">> => atom_to_binary(maps:get(role, M), utf8)}
-                    || M <- Members],
+            Rows = [begin
+                MemberId = maps:get(user_id, M),
+                Profile = case chat_db:get_user(MemberId) of
+                    {ok, P} -> P;
+                    _ -> #{}
+                end,
+                #{<<"user_id">> => MemberId,
+                  <<"nickname">> => maps:get(nickname, Profile, maps:get(nickname, M)),
+                  <<"avatar_url">> => maps:get(avatar_url, Profile, <<>>),
+                  <<"gender">> => maps:get(gender, Profile, <<>>),
+                  <<"region">> => maps:get(region, Profile, <<>>),
+                  <<"signature">> => maps:get(signature, Profile, <<>>),
+                  <<"role">> => atom_to_binary(maps:get(role, M), utf8)}
+            end || M <- Members],
             send_json(#{<<"type">> => <<"group_members">>,
                         <<"group_id">> => GroupId, <<"members">> => Rows}, State);
         _ -> send_error(<<"无权查看群成员">>, State)
@@ -493,7 +503,16 @@ handle_msg(
 handle_msg(#{<<"type">> := <<"public_group_members">>}, State) ->
     MyId = maps:get(user_id, State),
     Users = [
-        #{<<"user_id">> => Uid, <<"nickname">> => Nick, <<"online">> => true}
+        begin
+            Profile = case chat_db:get_user(Uid) of {ok, P} -> P; _ -> #{} end,
+            #{<<"user_id">> => Uid,
+              <<"nickname">> => maps:get(nickname, Profile, Nick),
+              <<"avatar_url">> => maps:get(avatar_url, Profile, <<>>),
+              <<"gender">> => maps:get(gender, Profile, <<>>),
+              <<"region">> => maps:get(region, Profile, <<>>),
+              <<"signature">> => maps:get(signature, Profile, <<>>),
+              <<"online">> => true}
+        end
         || {Uid, Nick} <- chat_registry:online_users(), Uid =/= MyId
     ],
     send_json(#{<<"type">> => <<"public_group_members">>,
@@ -541,9 +560,8 @@ handle_msg(#{<<"type">> := <<"profile_update">>} = Data, State) ->
         {ok, Updated} ->
             Public = maps:without([phone], Updated),
             Payload = profile_payload(Public, <<"profile_updated">>),
-            lists:foreach(fun(Friend) ->
-                _ = chat_registry:send_to(maps:get(user_id, Friend), Payload)
-            end, chat_db:get_friends(UserId)),
+            %% Only public profile fields are broadcast; phone remains private.
+            chat_registry:broadcast(Payload),
             _ = chat_registry:send_to(UserId, profile_payload(Updated, <<"profile_updated">>)),
             send_json(profile_payload(Updated, <<"profile_updated">>), State);
         {error, invalid_profile} -> send_error(<<"个人资料格式无效或超出长度限制">>, State);
