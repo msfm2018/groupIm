@@ -412,9 +412,7 @@ class _ChatPageState extends State<ChatPage> {
     ]);
   }
 
-  Widget _globalCallOverlay() => Stack(children: [
-    // ========== 全屏一对一语音 / 视频通话界面 ==========
-      Obx(() {
+  Widget _globalCallOverlay() => Obx(() {
         final state = chat.callState.value;
         if (state == 'idle') return const SizedBox.shrink();
 
@@ -685,8 +683,7 @@ class _ChatPageState extends State<ChatPage> {
             ),
           ),
         );
-      }),
-  ]);
+    });
 
 
   String _mobileChatTitle() {
