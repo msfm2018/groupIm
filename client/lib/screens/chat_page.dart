@@ -883,7 +883,7 @@ class _ChatPageState extends State<ChatPage> {
                   return Column(
                     children: [
                       ListTile(
-                        leading: _mobileAvatar(name),
+                        leading: _mobileAvatar(name, avatarUrl: friend['avatar_url']?.toString()),
                         title: Text(name),
                         subtitle: Text(id, style: const TextStyle(fontSize: 12, color: Color(0xFF999999))),
                         trailing: Icon(Icons.circle, size: 8,
@@ -927,7 +927,7 @@ class _ChatPageState extends State<ChatPage> {
                 children: [
                   Row(
                     children: [
-                      _mobileAvatar(name, radius: 36),
+                      _mobileAvatar(name, radius: 36, avatarUrl: friend['avatar_url']?.toString()),
                       const SizedBox(width: 18),
                       Expanded(
                         child: Column(
@@ -951,6 +951,9 @@ class _ChatPageState extends State<ChatPage> {
                   _desktopProfileInfoRow('昵称', name),
                   _desktopProfileInfoRow('GroupIM ID', id),
                   _desktopProfileInfoRow('状态', online ? '在线' : '离线'),
+                  if ((friend['gender'] ?? '').toString().isNotEmpty) _desktopProfileInfoRow('性别', friend['gender'].toString()),
+                  if ((friend['region'] ?? '').toString().isNotEmpty) _desktopProfileInfoRow('地区', friend['region'].toString()),
+                  if ((friend['signature'] ?? '').toString().isNotEmpty) _desktopProfileInfoRow('个性签名', friend['signature'].toString()),
                   const SizedBox(height: 32),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(
@@ -1136,7 +1139,7 @@ class _ChatPageState extends State<ChatPage> {
                     : chat.nickname.value;
                 return Row(
                   children: [
-                    _mobileAvatar(nickname, radius: 32),
+                    _mobileAvatar(nickname, radius: 32, avatarUrl: chat.profile.value['avatar_url']?.toString()),
                     const SizedBox(width: 16),
                     Expanded(
                       child: Column(
@@ -1224,19 +1227,26 @@ class _ChatPageState extends State<ChatPage> {
     bool group = false,
     double radius = 23,
     Color? color,
+    String? avatarUrl,
   }) {
     final background = color ?? (group ? const Color(0xFFDCEFE4) : const Color(0xFFE8E8E8));
     final initial = label.isEmpty ? '?' : String.fromCharCode(label.runes.first);
+    final imageUrl = avatarUrl?.trim() ?? '';
     return CircleAvatar(
       radius: radius,
       backgroundColor: background,
+      backgroundImage: imageUrl.isEmpty
+          ? null
+          : NetworkImage(Uri.parse(httpBase).resolve(imageUrl).toString()),
       child: group
           ? Icon(Icons.groups_rounded, color: const Color(0xFF16864A), size: radius * 1.05)
-          : Text(initial, style: TextStyle(
-              color: const Color(0xFF333333),
-              fontSize: radius * 0.78,
-              fontWeight: FontWeight.w500,
-            )),
+          : imageUrl.isNotEmpty
+              ? null
+              : Text(initial, style: TextStyle(
+                  color: const Color(0xFF333333),
+                  fontSize: radius * 0.78,
+                  fontWeight: FontWeight.w500,
+                )),
     );
   }
 
@@ -3548,6 +3558,7 @@ Widget voiceHoldButton() {
                       final isSelf = id == chat.username.value;
                       return ListTile(
                         dense: true,
+                        leading: _mobileAvatar(name, avatarUrl: member['avatar_url']?.toString(), radius: 18),
                         title: Text(name),
                         subtitle: Text('$id · $role'),
                         trailing: isSelf
