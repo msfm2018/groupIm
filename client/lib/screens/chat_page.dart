@@ -50,6 +50,7 @@ class _ChatPageState extends State<ChatPage> {
   final _mobileTab = 0.rx;
   final _desktopTab = 0.rx; // 0：消息，1：通讯录
   final _desktopContactProfileId = RxState<String?>(null);
+  final _desktopContactsSection = 'friends'.rx;
   final _mobileConversationOpen = false.rx;
   double _downY = 0;
 
@@ -67,6 +68,7 @@ class _ChatPageState extends State<ChatPage> {
     _mobileTab.dispose();
     _desktopTab.dispose();
     _desktopContactProfileId.dispose();
+    _desktopContactsSection.dispose();
     _mobileConversationOpen.dispose();
     usernameController.dispose();
     passwordController.dispose();
@@ -574,7 +576,7 @@ class _ChatPageState extends State<ChatPage> {
                   title: const Text('群聊'),
                   subtitle: Text('${chat.privateGroups.length} 个群聊'),
                   trailing: const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB)),
-                  onTap: _showMobileGroupsSheet,
+                  onTap: () => _desktopContactsSection.value = 'groups',
                 ),
                 const Divider(height: 1, indent: 72),
                 const Padding(
@@ -2465,7 +2467,7 @@ Widget voiceHoldButton() {
                   trailing: chat.pendingRequests.isEmpty
                       ? const Icon(Icons.chevron_right, color: Color(0xFFBBBBBB))
                       : _mobileUnreadBadge(chat.pendingRequests.length),
-                  onTap: _showFriendRequestsDialog,
+                  onTap: () => _desktopContactsSection.value = 'requests',
                 ),
                 const Divider(height: 1, indent: 68),
                 ListTile(
@@ -2482,8 +2484,8 @@ Widget voiceHoldButton() {
                 const Divider(height: 1, indent: 68),
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: Text('我的好友',
-                      style: TextStyle(fontSize: 12, color: Color(0xFF888888))),
+                  child: InkWell(onTap: () => _desktopContactsSection.value = 'friends',
+                    child: Text('我的好友', style: TextStyle(fontSize: 12, color: Color(0xFF888888)))),
                 ),
                 if (friends.isEmpty)
                   const Padding(
@@ -2509,6 +2511,7 @@ Widget voiceHoldButton() {
                                 : const Color(0xFFCCCCCC)),
                         selected: _desktopContactProfileId.value == id,
                         onTap: () {
+                          _desktopContactsSection.value = 'friends';
                           _desktopContactProfileId.value = id;
                           _mobileSearchQuery.value = '';
                           _mobileSearchController.clear();
@@ -2607,8 +2610,62 @@ Widget voiceHoldButton() {
   }
 
   /// 微信式好友资料页：选择好友后先展示资料，再由用户决定发消息或通话。
+  Widget _desktopContactsCollection(String title, List<Widget> items, String empty) {
+    return Container(
+      color: const Color(0xFFF7F7F7),
+      alignment: Alignment.topCenter,
+      child: ListView(
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 56),
+        children: [
+          Center(child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
+              const Divider(height: 32),
+              if (items.isEmpty) Padding(padding: const EdgeInsets.all(24),
+                child: Text(empty, textAlign: TextAlign.center))
+              else ...items,
+            ]),
+          )),
+        ],
+      ),
+    );
+  }
+
   Widget _desktopContactProfile() {
     return Obx(() {
+      final section = _desktopContactsSection.value;
+      if (section == 'requests') return _desktopContactsCollection(
+        '新的朋友',
+        chat.pendingRequests.map((request) {
+          final id = (request['user_id'] ?? '').toString();
+          final name = (request['nickname'] ?? id).toString();
+          return ListTile(
+            leading: _mobileAvatar(name), title: Text(name), subtitle: Text(id),
+            trailing: Wrap(children: [
+              TextButton(onPressed: () => chat.acceptFriendRequest(id), child: const Text('接受')),
+              TextButton(onPressed: () => chat.rejectFriendRequest(id), child: const Text('拒绝')),
+            ]),
+          );
+        }).toList(),
+        '暂无新的好友申请',
+      );
+      if (section == 'groups') return _desktopContactsCollection(
+        '群聊',
+        [
+          ListTile(leading: _mobileAvatar('公共群聊', group: true),
+            title: Text(chat.publicGroupName.value),
+            onTap: () { chat.selectGroup(); _desktopTab.value = 0; }),
+          ...chat.privateGroups.value.map((group) {
+            final id = (group['group_id'] ?? '').toString();
+            final name = (group['name'] ?? id).toString();
+            return ListTile(leading: _mobileAvatar(name, group: true),
+              title: Text(name),
+              onTap: () { chat.selectFriend(id); _desktopTab.value = 0; });
+          }),
+        ],
+        '暂无群聊',
+      );
       final id = _desktopContactProfileId.value;
       if (id == null || id.isEmpty) {
         return const Center(
