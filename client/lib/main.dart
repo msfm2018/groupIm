@@ -1,6 +1,5 @@
 import 'package:layerx/layerx.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -146,8 +145,6 @@ class MyApp extends StatelessWidget {
     final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
     return Rx(() => MaterialApp(
         builder: LayerX.init(),
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
         debugShowCheckedModeBanner: false,
         title: '局域网即时通讯',
         theme: _buildTheme(Brightness.light, isIOS),
