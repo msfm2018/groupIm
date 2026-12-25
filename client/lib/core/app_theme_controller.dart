@@ -1,12 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rxflare/rxflare.dart';
 
 /// App-wide appearance preference shared by mobile and desktop entry points.
 class AppThemeController {
   AppThemeController._();
 
-  static final ValueNotifier<ThemeMode> mode =
-      ValueNotifier<ThemeMode>(ThemeMode.system);
+  static final RxState<String> preference = RxState<String>('system');
+
+  static ThemeMode get mode => switch (preference.value) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
   static const _storageKey = 'groupim.theme_mode';
   static bool _initialized = false;
 
@@ -16,25 +22,22 @@ class AppThemeController {
     try {
       final preferences = await SharedPreferences.getInstance();
       final value = preferences.getString(_storageKey);
-      mode.value = switch (value) {
-        'light' => ThemeMode.light,
-        'dark' => ThemeMode.dark,
-        _ => ThemeMode.system,
-      };
+      preference.value = value == 'light' || value == 'dark' ? value! : 'system';
     } catch (error) {
       debugPrint('读取主题设置失败：$error');
     }
   }
 
   static Future<void> setMode(ThemeMode value) async {
-    mode.value = value;
+    final stored = switch (value) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+    };
+    preference.value = stored;
     try {
       final preferences = await SharedPreferences.getInstance();
-      await preferences.setString(_storageKey, switch (value) {
-        ThemeMode.light => 'light',
-        ThemeMode.dark => 'dark',
-        ThemeMode.system => 'system',
-      });
+      await preferences.setString(_storageKey, stored);
     } catch (error) {
       debugPrint('保存主题设置失败：$error');
     }
