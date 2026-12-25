@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'core/app_theme_controller.dart';
 import 'screens/chat_page.dart';
 import 'widgets/desktop_window_shell.dart';
 
@@ -18,6 +19,7 @@ void main() async{
     ]);
   }
   MediaKit.ensureInitialized();
+  await AppThemeController.initialize();
 
   // Remove native title bars before the first Flutter frame on desktop.
   final isDesktop = !kIsWeb &&
@@ -46,42 +48,40 @@ void main() async{
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
-  @override
-  Widget build(BuildContext context) {
-    final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
-
-    return MaterialApp(
-      builder: LayerX.init(),
-      debugShowCheckedModeBanner: false,
-      title: '局域网即时通讯',
-      theme: ThemeData(
+  ThemeData _buildTheme(Brightness brightness, bool isIOS) {
+    final isDark = brightness == Brightness.dark;
+    const green = Color(0xFF07C160);
+    final scheme = ColorScheme.fromSeed(
+      seedColor: green,
+      brightness: brightness,
+      primary: green,
+      surface: isDark ? const Color(0xFF1F1F1F) : const Color(0xFFFAFBFC),
+    );
+    return ThemeData(
         useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF07C160),
-          primary: const Color(0xFF07C160),
-          surface: const Color(0xFFFAFBFC),
-          brightness: Brightness.light,
-        ),
-        scaffoldBackgroundColor: const Color(0xFFF4F6F8),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFFFAFBFC),
-          foregroundColor: Color(0xFF202632),
+        colorScheme: scheme,
+        brightness: brightness,
+        scaffoldBackgroundColor: isDark ? const Color(0xFF111111) : const Color(0xFFF4F6F8),
+        dialogBackgroundColor: isDark ? const Color(0xFF242424) : const Color(0xFFFFFFFF),
+        appBarTheme: AppBarTheme(
+          backgroundColor: isDark ? const Color(0xFF202020) : const Color(0xFFFAFBFC),
+          foregroundColor: isDark ? const Color(0xFFF2F2F2) : const Color(0xFF202632),
           elevation: 0,
           centerTitle: false,
         ),
-        dividerColor: const Color(0xFFE7EAF0),
+        dividerColor: isDark ? const Color(0xFF303030) : const Color(0xFFE7EAF0),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: const Color(0xFFFFFFFF),
+          fillColor: isDark ? const Color(0xFF2A2A2A) : const Color(0xFFFFFFFF),
           contentPadding:
               const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFFE4E8EE)),
+            borderSide: BorderSide(color: isDark ? const Color(0xFF414141) : const Color(0xFFE4E8EE)),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFFE4E8EE)),
+            borderSide: BorderSide(color: isDark ? const Color(0xFF414141) : const Color(0xFFE4E8EE)),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(12),
