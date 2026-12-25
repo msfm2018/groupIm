@@ -50,6 +50,8 @@ class ChatController {
   // 好友通讯录（包含离线好友）；在线用户仅作为状态缓存，不直接展示为联系人。
   final friends = <Map<String, dynamic>>[].rxList;
   final onlineUsers = <Map<String, dynamic>>[].rxList;
+  final publicGroupMembers = <Map<String, dynamic>>[].rxList;
+  final publicGroupMembersLoading = false.rx;
   final pendingRequests = <Map<String, dynamic>>[].rxList;
   final privateGroups = <Map<String, dynamic>>[].rxList;
   final groupInvites = <Map<String, dynamic>>[].rxList;
@@ -242,6 +244,12 @@ class ChatController {
     requestFriendRequests();
     requestPrivateGroups();
     requestGroupInvites();
+  }
+
+  void requestPublicGroupMembers() {
+    if (!connected.value) return;
+    publicGroupMembersLoading.value = true;
+    _ws?.sendJson({'type': 'public_group_members'});
   }
 
   void requestPrivateGroups() {
@@ -1242,6 +1250,14 @@ class ChatController {
           }
           break;
 
+        case 'public_group_members':
+          publicGroupMembers
+            ..clear()
+            ..addAll((data['users'] as List? ?? [])
+                .map((item) => Map<String, dynamic>.from(item as Map)));
+          publicGroupMembersLoading.value = false;
+          break;
+
         case 'online_list':
           // 在线状态缓存仅服务于好友状态更新；界面联系人以 friend_list 为准。
           onlineUsers
@@ -1869,6 +1885,8 @@ class ChatController {
     loggedIn.value = false;
     token.value = '';
     onlineUsers.clear();
+    publicGroupMembers.clear();
+    publicGroupMembersLoading.value = false;
     friends.clear();
     conversationIds.clear();
     _hasLocalConversationIndex = null;
@@ -1910,6 +1928,8 @@ class ChatController {
     recordSeconds.dispose();
     friends.dispose();
     onlineUsers.dispose();
+    publicGroupMembers.dispose();
+    publicGroupMembersLoading.dispose();
     pendingRequests.dispose();
     privateGroups.dispose();
     groupInvites.dispose();
