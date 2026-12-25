@@ -354,6 +354,7 @@ class _ChatPageState extends State<ChatPage> {
             )),
             ),
       bottomNavigationBar: Rx(() {
+        AppThemeController.preference.value;
         if (_isWide || !chat.loggedIn.value || _mobileConversationOpen.value ||
             chat.callState.value != 'idle') {
           return const SizedBox.shrink();
@@ -393,6 +394,7 @@ class _ChatPageState extends State<ChatPage> {
         );
       }),
       body: Rx(() {
+        AppThemeController.preference.value;
         if (!chat.loggedIn.value) return loginView();
         if (_isWide) return chatView();
         if (_mobileConversationOpen.value) return chatView();
@@ -1629,6 +1631,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
 Widget chatView() {
+  final themeMode = AppThemeController.mode;
   final isWide = _isWide;
 
   return Stack(
@@ -2304,32 +2307,38 @@ Widget voiceHoldButton() {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ValueListenableBuilder<ThemeMode>(
-                  valueListenable: AppThemeController.mode,
-                  builder: (context, mode, _) => ListTile(
-                    leading: Icon(
-                      mode == ThemeMode.dark
-                          ? Icons.dark_mode_rounded
-                          : mode == ThemeMode.light
-                              ? Icons.light_mode_rounded
-                              : Icons.brightness_auto_rounded,
-                      color: const Color(0xFF07C160),
-                    ),
-                    title: const Text('外观'),
-                    subtitle: Text(AppThemeController.label(mode)),
-                    trailing: PopupMenuButton<ThemeMode>(
-                      tooltip: '切换主题',
-                      initialValue: mode,
-                      onSelected: AppThemeController.setMode,
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: ThemeMode.system, child: Text('跟随系统')),
-                        PopupMenuItem(value: ThemeMode.light, child: Text('浅色模式')),
-                        PopupMenuItem(value: ThemeMode.dark, child: Text('深色模式')),
-                      ],
-                      child: const Icon(Icons.chevron_right_rounded),
-                    ),
-                  ),
-                ),
+                Rx(() {
+                  final mode = AppThemeController.mode;
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const ListTile(
+                        leading: Icon(Icons.palette_outlined, color: Color(0xFF07C160)),
+                        title: Text('外观'),
+                        subtitle: Text('选择应用主题'),
+                      ),
+                      for (final option in ThemeMode.values)
+                        ListTile(
+                          dense: true,
+                          leading: Icon(
+                            mode == option
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_off,
+                            color: mode == option
+                                ? const Color(0xFF07C160)
+                                : Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                          title: Text(AppThemeController.label(option)),
+                          selected: mode == option,
+                          onTap: () {
+                            if (mode == option) return;
+                            LayerX.dismiss<void>(dialogContext);
+                            unawaited(AppThemeController.setMode(option));
+                          },
+                        ),
+                    ],
+                  );
+                }),
                 const Divider(height: 1, indent: 16, endIndent: 16),
                 ListTile(
                   leading: const Icon(
