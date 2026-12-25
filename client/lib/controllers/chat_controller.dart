@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:http/http.dart' as http;
@@ -1834,23 +1835,20 @@ class ChatController {
     if (!_canSend()) return;
 
     try {
-      final file = await FilePicker.pickFile(
+      final result = await FilePicker.platform.pickFiles(
         type: kind == MsgKind.image
             ? FileType.image
             : kind == MsgKind.video
-            ? FileType.video
-            : FileType.any,
+                ? FileType.video
+                : FileType.any,
+        allowMultiple: false,
+        withData: kIsWeb,
       );
-      if (file == null) return; // 用户取消
+      if (result == null || result.files.isEmpty) return; // 用户取消
+      final file = result.files.single;
 
-      Uint8List? bytes;
-      String? path;
-      if (kIsWeb) {
-        // 用 dynamic 避免不同版本 PlatformFile 字段差异
-        bytes = (file as dynamic).bytes as Uint8List?;
-      } else {
-        path = file.path;
-      }
+      final Uint8List? bytes = kIsWeb ? file.bytes : null;
+      final String? path = kIsWeb ? null : file.path;
       await _uploadAndSend(name: file.name, path: path, bytes: bytes);
     } catch (e) {
       status.value = '发送异常：$e';
