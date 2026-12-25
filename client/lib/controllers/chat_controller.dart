@@ -56,6 +56,7 @@ class ChatController {
   final publicGroupAnnouncement = ''.rx;
   final pendingRequests = <Map<String, dynamic>>[].rxList;
   final privateGroups = <Map<String, dynamic>>[].rxList;
+  final exitedGroups = <Map<String, dynamic>>[].rxList;
   final groupInvites = <Map<String, dynamic>>[].rxList;
   final groupMemberRows = <Map<String, dynamic>>[].rxList;
   final groupMembersGroupId = ''.rx;
@@ -904,11 +905,22 @@ class ChatController {
     final owner = username.value;
     final stored = await _conversationStore.loadConversationIds(owner);
     if (username.value != owner) return;
+    final prefs = await SharedPreferences.getInstance();
+    final archived = prefs.getStringList('groupim.exited_groups.$owner') ?? const <String>[];
+    exitedGroups.value = archived.map((row) => Map<String, dynamic>.from(jsonDecode(row) as Map)).toList();
     _hasLocalConversationIndex = stored != null;
     conversationIds
       ..clear()
       ..addAll(stored ?? const []);
   }
+
+  Future<void> _saveExitedGroups() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('groupim.exited_groups.${username.value}',
+      exitedGroups.value.map(jsonEncode).toList());
+  }
+
+  bool isExitedGroup(String id) => exitedGroups.value.any((g) => g['group_id'] == id);
 
   List<Map<String, dynamic>> get conversationFriends {
     final byId = <String, Map<String, dynamic>>{
@@ -1357,6 +1369,8 @@ class ChatController {
           break;
 
         case 'group_list':
+          exitedGroups.removeWhere((g) => (data['groups'] as List? ?? []).any((row) => row['group_id'] == g['group_id']));
+          unawaited(_saveExitedGroups());
           privateGroups
             ..clear()
             ..addAll((data['groups'] as List? ?? [])
@@ -1392,6 +1406,11 @@ class ChatController {
 
         case 'group_left':
           final groupId = data['group_id']?.toString() ?? '';
+          final archived = privateGroups.value.where((item) => item['group_id'] == groupId).toList();
+          if (archived.isNotEmpty && !isExitedGroup(groupId)) {
+            exitedGroups.add(Map<String, dynamic>.from(archived.first));
+            unawaited(_saveExitedGroups());
+          }
           privateGroups.removeWhere((item) => item['group_id'] == groupId);
           if (selectedFriend.value == groupId) selectGroup();
           requestPrivateGroups();
@@ -1600,6 +1619,7 @@ class ChatController {
   }
 
   void sendMessage(String text) {
+    if (isExitedGroup(selectedFriend.value)) return;
     final content = text.trim();
     if (content.isEmpty) return;
     _sendContent(content);
@@ -1906,6 +1926,7 @@ class ChatController {
     _hasLocalConversationIndex = null;
     pendingRequests.clear();
     privateGroups.clear();
+    exitedGroups.clear();
     groupInvites.clear();
     groupMemberRows.clear();
     ++_selectionGeneration;
@@ -1946,6 +1967,7 @@ class ChatController {
     publicGroupMembersLoading.dispose();
     pendingRequests.dispose();
     privateGroups.dispose();
+    exitedGroups.dispose();
     groupInvites.dispose();
     groupMemberRows.dispose();
     groupMembersGroupId.dispose();
