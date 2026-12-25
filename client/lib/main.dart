@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:rxflare/rxflare.dart';
 
 import 'core/app_theme_controller.dart';
 import 'screens/chat_page.dart';
@@ -117,15 +118,13 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
-    return ValueListenableBuilder<ThemeMode>(
-      valueListenable: AppThemeController.mode,
-      builder: (context, themeMode, _) => MaterialApp(
+    return Rx(() => MaterialApp(
         builder: LayerX.init(),
         debugShowCheckedModeBanner: false,
         title: '局域网即时通讯',
         theme: _buildTheme(Brightness.light, isIOS),
         darkTheme: _buildTheme(Brightness.dark, isIOS),
-        themeMode: themeMode,
+        themeMode: AppThemeController.mode,
         home: const DesktopWindowShell(child: ChatPage()),
       ),
     );
