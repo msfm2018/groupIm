@@ -16,6 +16,7 @@ import '../core/app_config.dart';
 import '../core/app_theme_controller.dart';
 import '../models/chat_message.dart';
 import '../controllers/chat_controller.dart';
+import 'mobile_profile_page.dart';
 import '../services/webrtc_call_service.dart';
 
 class ChatPage extends StatefulWidget {
@@ -1121,7 +1122,12 @@ class _ChatPageState extends State<ChatPage> {
         Material(
           color: Theme.of(context).colorScheme.surface,
           child: InkWell(
-            onTap: _showProfileDialog,
+            onTap: () {
+              chat.requestProfile();
+              Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => MobileProfilePage(chat: chat),
+              ));
+            },
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 26),
               child: Obx(() {
