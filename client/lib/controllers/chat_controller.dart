@@ -1380,8 +1380,8 @@ class ChatController {
         case 'profile_updated':
           final nextProfile = Map<String, dynamic>.from(data)
             ..remove('type');
-          profile.value = nextProfile;
           if (nextProfile['user_id']?.toString() == username.value) {
+            profile.value = nextProfile;
             final nextNickname = nextProfile['nickname']?.toString() ?? '';
             if (nextNickname.isNotEmpty) nickname.value = nextNickname;
             if (data['type'] == 'profile_updated') {
