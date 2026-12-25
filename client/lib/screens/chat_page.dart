@@ -588,7 +588,7 @@ class _ChatPageState extends State<ChatPage> {
                         subtitle: Text(id, style: const TextStyle(fontSize: 12, color: Color(0xFF999999))),
                         trailing: Icon(Icons.circle, size: 8,
                           color: friend['online'] == true ? const Color(0xFF07C160) : const Color(0xFFCCCCCC)),
-                        onTap: () => _selectAndClose(() => chat.selectFriend(id)),
+                        onTap: () => _showMobileContactProfile(id),
                       ),
                       const Divider(height: 1, indent: 72),
                     ],
@@ -601,6 +601,99 @@ class _ChatPageState extends State<ChatPage> {
       ],
     ),
   );
+
+  /// On mobile, contacts open a profile first; only its actions start a chat/call.
+  void _showMobileContactProfile(String id) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (profileContext) => Scaffold(
+          backgroundColor: Colors.white,
+          appBar: AppBar(
+            title: const Text('好友信息'),
+            backgroundColor: Colors.white,
+            foregroundColor: const Color(0xFF191919),
+          ),
+          body: Obx(() {
+            final matches = chat.friends.where(
+              (friend) => friend['user_id'].toString() == id,
+            );
+            if (matches.isEmpty) {
+              return const Center(child: Text('该好友资料暂不可用'));
+            }
+            final friend = matches.first;
+            final name = (friend['nickname'] ?? id).toString();
+            final online = friend['online'] == true;
+            return SafeArea(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+                children: [
+                  Row(
+                    children: [
+                      _mobileAvatar(name, radius: 36),
+                      const SizedBox(width: 18),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(name, style: const TextStyle(
+                              fontSize: 23, fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 8),
+                            Text('GroupIM ID：$id', style: const TextStyle(
+                              fontSize: 14, color: Color(0xFF777777))),
+                            const SizedBox(height: 6),
+                            Text(online ? '在线' : '离线', style: TextStyle(
+                              color: online ? const Color(0xFF07C160) : const Color(0xFF999999))),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 32),
+                  const Divider(),
+                  _desktopProfileInfoRow('昵称', name),
+                  _desktopProfileInfoRow('GroupIM ID', id),
+                  _desktopProfileInfoRow('状态', online ? '在线' : '离线'),
+                  const SizedBox(height: 32),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF07C160),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    onPressed: () {
+                      Navigator.of(profileContext).pop();
+                      _mobileTab.value = 0;
+                      _selectAndClose(() => chat.selectFriend(id));
+                    },
+                    icon: const Icon(Icons.chat_bubble_outline),
+                    label: const Text('发信息'),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: online ? () {
+                      Navigator.of(profileContext).pop();
+                      chat.startCall(id);
+                    } : null,
+                    icon: const Icon(Icons.call_outlined),
+                    label: const Text('语音通话'),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: online ? () {
+                      Navigator.of(profileContext).pop();
+                      chat.startCall(id, video: true);
+                    } : null,
+                    icon: const Icon(Icons.videocam_outlined),
+                    label: const Text('视频通话'),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ),
+      ),
+    );
+  }
 
   void _showFriendRequestsSheet() {
     showModalBottomSheet<void>(
