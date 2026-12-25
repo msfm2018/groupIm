@@ -2599,7 +2599,7 @@ Widget voiceHoldButton() {
                     children: [
                       ListTile(
                         dense: true,
-                        leading: _mobileAvatar(name),
+                        leading: _mobileAvatar(name, avatarUrl: friend['avatar_url']?.toString()),
                         title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
                         subtitle: Text(id,
                             style: const TextStyle(fontSize: 11, color: Color(0xFF999999))),
@@ -2849,7 +2849,7 @@ Widget voiceHoldButton() {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _mobileAvatar(name, radius: 42),
+                    _mobileAvatar(name, radius: 42, avatarUrl: friend['avatar_url']?.toString()),
                     const SizedBox(width: 22),
                     Expanded(
                       child: Column(
@@ -2892,6 +2892,12 @@ Widget voiceHoldButton() {
                 _desktopProfileInfoRow('昵称', name),
                 _desktopProfileInfoRow('GroupIM ID', id),
                 _desktopProfileInfoRow('状态', online ? '在线' : '离线'),
+                if ((friend['gender'] ?? '').toString().isNotEmpty)
+                  _desktopProfileInfoRow('性别', friend['gender'].toString()),
+                if ((friend['region'] ?? '').toString().isNotEmpty)
+                  _desktopProfileInfoRow('地区', friend['region'].toString()),
+                if ((friend['signature'] ?? '').toString().isNotEmpty)
+                  _desktopProfileInfoRow('个性签名', friend['signature'].toString()),
                 const SizedBox(height: 42),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
