@@ -932,20 +932,15 @@ invite_group_member(ActorId, GroupId, TargetId)
             {[], _, _, _} -> {error, group_not_found};
             {_, [], _, _} -> {error, user_not_found};
             {_, _, [], _} -> {error, not_group_member};
-            {_, _, [{group_members, _, _, _, Role, _}], _}
-                    when Role =:= owner; Role =:= admin ->
-                case mnesia:read(group_members, {GroupId, TargetId}, read) of
-                    [_] -> {error, already_member};
-                    [] ->
-                        case mnesia:read(group_invites, {GroupId, TargetId}, write) of
-                            [_] -> {error, invite_exists};
-                            [] ->
-                                mnesia:write({group_invites, {GroupId, TargetId},
-                                              GroupId, ActorId, TargetId, Now}),
-                                ok
-                        end
-                end;
-            _ -> {error, permission_denied}
+            {_, _, [_], [_]} -> {error, already_member};
+            {_, _, [_], []} ->
+                case mnesia:read(friends, {ActorId, TargetId}, read) of
+                    [] -> {error, not_friend};
+                    [_] ->
+                        mnesia:write({group_members, {GroupId, TargetId},
+                                      GroupId, TargetId, member, Now}),
+                        ok
+                end
         end
     end) of
         {atomic, Result} -> Result;
