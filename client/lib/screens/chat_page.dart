@@ -1270,12 +1270,7 @@ Widget chatView() {
                           messageInput(),
                         ],
                       )
-                    : Column(
-                        children: [
-                          _desktopFriendRequestBanner(),
-                          Expanded(child: _desktopContactProfile()),
-                        ],
-                      ),
+                    : _desktopContactProfile(),
               ),
             ),
           ],
@@ -2414,62 +2409,6 @@ Widget voiceHoldButton() {
     );
   }
 
-  Widget _desktopFriendRequestBanner() {
-    return Obx(() {
-      final count = chat.pendingRequests.length;
-      if (count == 0) return const SizedBox.shrink();
-      return Container(
-        width: double.infinity,
-        margin: const EdgeInsets.fromLTRB(24, 18, 24, 0),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFF5F3),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFFFD9D3)),
-        ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(14),
-            onTap: _showFriendRequestsDialog,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-              child: Row(
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFE4DF),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(Icons.person_add_alt_1_rounded, color: Color(0xFFE65A4F), size: 22),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('你有 $count 条新的好友申请',
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF352522))),
-                        const SizedBox(height: 4),
-                        const Text('查看申请并选择接受或拒绝',
-                          style: TextStyle(fontSize: 12, color: Color(0xFF8C6C67))),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Text('查看申请', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFFD94D43))),
-                  const SizedBox(width: 4),
-                  const Icon(Icons.chevron_right_rounded, color: Color(0xFFD94D43), size: 19),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    });
-  }
-
   void _showFriendRequestsDialog() {
     LayerX.custom<void>(
       Builder(builder: (dialogContext) => Dialog(
@@ -2742,40 +2681,6 @@ Widget voiceHoldButton() {
                 child: ListView(
               controller: _conversationScrollController,
               children: [
-                if (chat.pendingRequests.isNotEmpty) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                    child: Text(
-                      '好友申请（${chat.pendingRequests.length}）',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  ...chat.pendingRequests.map((request) {
-                    final id = request['user_id'].toString();
-                    final name = (request['nickname'] ?? id).toString();
-                    return ListTile(
-                      dense: true,
-                      title: Text(name),
-                      subtitle: Text(id),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: '接受',
-                            onPressed: () => chat.acceptFriendRequest(id),
-                            icon: const Icon(Icons.check_circle_outline),
-                          ),
-                          IconButton(
-                            tooltip: '拒绝',
-                            onPressed: () => chat.rejectFriendRequest(id),
-                            icon: const Icon(Icons.cancel_outlined),
-                          ),
-                        ],
-                      ),
-                    );
-                  }),
-                  const Divider(height: 1),
-                ],
                 // 公共群聊
                 _chatTargetTile(
                   context: context,
