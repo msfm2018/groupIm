@@ -7,8 +7,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:rxflare/rxflare.dart';
 
 import 'core/app_theme_controller.dart';
-import 'screens/chat_page.dart';
-import 'widgets/desktop_window_shell.dart';
+import 'routes/app_routes.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -150,7 +149,12 @@ class MyApp extends StatelessWidget {
         theme: _buildTheme(Brightness.light, isIOS),
         darkTheme: _buildTheme(Brightness.dark, isIOS),
         themeMode: AppThemeController.mode,
-        home: const DesktopWindowShell(child: ChatPage()),
+        home: RxWidgetsApp(
+          title: '局域网即时通讯',
+          color: const Color(0xFF07C160),
+          routes: AppRoutes.routes,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        ),
       ),
     );
   }

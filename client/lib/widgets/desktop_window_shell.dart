@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:rxflare/rxflare.dart';
 
-import '../routes/mobile_profile_router_host.dart';
 
 /// Shared desktop chrome color used by the title bar and navigation rail.
 class DesktopWindowTheme {
@@ -110,7 +109,7 @@ class _DesktopWindowShellState extends State<DesktopWindowShell> {
                 ),
               ),
             ));
-    return MobileProfileRouterHost(child: content);
+    return content;
   }
 
   Widget _buildTitleBar() {
