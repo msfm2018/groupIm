@@ -22,6 +22,10 @@ import '../services/local_message_store.dart';
 import '../services/webrtc_call_service.dart';
 
 class ChatController {
+  static final ChatController instance = ChatController._();
+
+  ChatController._();
+
   final AuthService _authService = AuthService();
   final ConversationStore _conversationStore = ConversationStore();
   final LocalMessageStore _localMessages = LocalMessageStore();
