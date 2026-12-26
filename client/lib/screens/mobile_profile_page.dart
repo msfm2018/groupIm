@@ -7,14 +7,14 @@ import '../controllers/chat_controller.dart';
 import '../core/app_config.dart';
 
 class MobileProfilePage extends StatefulWidget {
-  const MobileProfilePage({super.key, required this.chat});
-  final ChatController chat;
+  const MobileProfilePage({super.key});
 
   @override
   State<MobileProfilePage> createState() => _MobileProfilePageState();
 }
 
 class _MobileProfilePageState extends State<MobileProfilePage> {
+  late final ChatController chat;
   late final TextEditingController _nickname;
   late final TextEditingController _region;
   late final TextEditingController _phone;
@@ -28,8 +28,10 @@ class _MobileProfilePageState extends State<MobileProfilePage> {
   @override
   void initState() {
     super.initState();
-    final p = widget.chat.profile.value;
-    _nickname = TextEditingController(text: p['nickname']?.toString() ?? widget.chat.nickname.value);
+    chat = rxr.args<ChatController>() ??
+        (throw StateError('MobileProfilePage 缺少 ChatController 路由参数'));
+    final p = chat.profile.value;
+    _nickname = TextEditingController(text: p['nickname']?.toString() ?? chat.nickname.value);
     _region = TextEditingController(text: p['region']?.toString() ?? '');
     _phone = TextEditingController(text: p['phone']?.toString() ?? '');
     _signature = TextEditingController(text: p['signature']?.toString() ?? '');
@@ -63,7 +65,7 @@ class _MobileProfilePageState extends State<MobileProfilePage> {
         imageQuality: 88,
       );
       if (file == null) return;
-      final url = await widget.chat.uploadProfileAvatar(file);
+      final url = await chat.uploadProfileAvatar(file);
       if (mounted) setState(() => _avatarUrl = url);
     } catch (e) {
       if (mounted) _message('头像上传失败：$e');
@@ -79,7 +81,7 @@ class _MobileProfilePageState extends State<MobileProfilePage> {
     }
     setState(() => _saving = true);
     try {
-      await widget.chat.saveProfile({
+      await chat.saveProfile({
         'nickname': name,
         'avatar_url': _avatarUrl,
         'gender': _gender == '未设置' ? '' : _gender,
@@ -126,7 +128,7 @@ class _MobileProfilePageState extends State<MobileProfilePage> {
         )],
       ),
       body: Obx(() {
-        _syncProfile(widget.chat.profile.value);
+        _syncProfile(chat.profile.value);
         return ListView(
         padding: const EdgeInsets.only(bottom: 28),
         children: [
@@ -180,7 +182,7 @@ class _MobileProfilePageState extends State<MobileProfilePage> {
           ]),
           const SizedBox(height: 10),
           _section(theme, '账号信息', [
-            ListTile(title: const Text('账号'), subtitle: Text(widget.chat.username.value)),
+            ListTile(title: const Text('账号'), subtitle: Text(chat.username.value)),
           ]),
         ],
       );
