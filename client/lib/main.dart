@@ -2,6 +2,7 @@ import 'package:layerx/layerx.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:rxflare/rxflare.dart';
@@ -143,19 +144,26 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
     return Rx(() => MaterialApp(
-        builder: LayerX.init(),
-        debugShowCheckedModeBanner: false,
-        title: '局域网即时通讯',
-        theme: _buildTheme(Brightness.light, isIOS),
-        darkTheme: _buildTheme(Brightness.dark, isIOS),
-        themeMode: AppThemeController.mode,
-        home: RxWidgetsApp(
+          builder: LayerX.init(),
+          debugShowCheckedModeBanner: false,
           title: '局域网即时通讯',
-          color: const Color(0xFF07C160),
-          routes: AppRoutes.routes,
-          localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        ),
-      ),
-    );
+          theme: _buildTheme(Brightness.light, isIOS),
+          darkTheme: _buildTheme(Brightness.dark, isIOS),
+          themeMode: AppThemeController.mode,
+          home: RxWidgetsApp(
+            title: '局域网即时通讯',
+            color: const Color(0xFF07C160),
+            routes: AppRoutes.routes,
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            supportedLocales: const [
+              Locale('zh', 'CN'),
+              Locale('en', 'US'),
+            ],
+          ),
+        ));
   }
 }
