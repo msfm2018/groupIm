@@ -28,7 +28,7 @@ class ChatPage extends StatefulWidget {
 }
 
 class _ChatPageState extends State<ChatPage> {
-  final chat = ChatController();
+  final chat = ChatController.instance;
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _messageScrollController = ScrollController();
   final _conversationScrollController = ScrollController();
@@ -42,10 +42,6 @@ class _ChatPageState extends State<ChatPage> {
   bool _desktopGroupMembersExpanded = false;
   String _desktopGroupMemberQuery = '';
 
-  final usernameController = TextEditingController();
-  final passwordController = TextEditingController();
-  final nicknameController = TextEditingController();
-  final registerMode = false.rx;
   final messageController = TextEditingController();
   final _mobileSearchController = TextEditingController();
   final _mobileSearchQuery = ''.rx;
@@ -64,8 +60,6 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
-    chat.dispose();
-    registerMode.dispose();
     _mobileSearchQuery.dispose();
     voiceMode.dispose();
     _mobileTab.dispose();
@@ -73,9 +67,6 @@ class _ChatPageState extends State<ChatPage> {
     _desktopContactProfileId.dispose();
     _desktopContactsSection.dispose();
     _mobileConversationOpen.dispose();
-    usernameController.dispose();
-    passwordController.dispose();
-    nicknameController.dispose();
     messageController.dispose();
     _mobileSearchController.dispose();
     _messageScrollController.dispose();
@@ -83,6 +74,11 @@ class _ChatPageState extends State<ChatPage> {
     _contactsScrollController.dispose();
     _contactProfileScrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _logout() async {
+    await chat.disconnect();
+    if (mounted) rxr.back<void>();
   }
 
   Future<void> _showCameraPreview() async {
@@ -395,7 +391,6 @@ class _ChatPageState extends State<ChatPage> {
         );
       }),
       body: Rx(() {
-        if (!chat.loggedIn.value) return loginView();
         if (_isWide) return chatView();
         if (_mobileConversationOpen.value) return chatView();
         switch (_mobileTab.value) {
@@ -1103,7 +1098,7 @@ class _ChatPageState extends State<ChatPage> {
           tileColor: Theme.of(context).colorScheme.surface,
           leading: const Icon(Icons.logout_rounded, color: Colors.red),
           title: const Text('退出登录', style: TextStyle(color: Colors.red)),
-          onTap: chat.disconnect,
+          onTap: _logout,
         ),
       ],
     ),
@@ -1273,83 +1268,6 @@ class _ChatPageState extends State<ChatPage> {
     return '${date.year}/${date.month}/${date.day}';
   }
 
-  Widget loginView() {
-    final maxW = math.min(360.0, MediaQuery.sizeOf(context).width - 32);
-
-    return Center(
-      child: SizedBox(
-        width: maxW,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.forum, size: _isWide ? 76 : 64, color: Colors.blue),
-              const SizedBox(height: 20),
-              TextField(
-                controller: usernameController,
-                decoration: const InputDecoration(
-                  labelText: '用户名',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 14),
-              if (registerMode.value) ...[
-                TextField(
-                  controller: nicknameController,
-                  decoration: const InputDecoration(
-                    labelText: '昵称',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 14),
-              ],
-              TextField(
-                controller: passwordController,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: '密码（至少 6 位）',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: () {
-                    final name = usernameController.text.trim();
-                    final password = passwordController.text;
-                    if (!RegExp(r'^[A-Za-z0-9_]{3,20}$').hasMatch(name)) {
-                      chat.status.value = '用户名必须为 3-20 位字母、数字或下划线';
-                      return;
-                    }
-                    if (password.length < 6 || password.length > 64) {
-                      chat.status.value = '密码长度必须为 6-64 位';
-                      return;
-                    }
-                    if (registerMode.value) {
-                      final nickname = nicknameController.text.trim();
-                      chat.register(name, password, nickname.isEmpty ? name : nickname);
-                    } else {
-                      chat.login(name, password);
-                    }
-                  },
-                  child: Text(registerMode.value ? '注册并登录' : '登录'),
-                ),
-              ),
-              TextButton(
-                onPressed: () => registerMode.value = !registerMode.value,
-                child: Text(registerMode.value ? '已有账号？返回登录' : '没有账号？立即注册'),
-              ),
-              const SizedBox(height: 8),
-              Obx(() => Text(chat.status.value)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _desktopNavRail() {
     return Obx(() => Container(
         width: 66,
@@ -1389,7 +1307,7 @@ class _ChatPageState extends State<ChatPage> {
             _railButton(Icons.settings_rounded, '设置', false,
                 _showSettingsDialog),
             const SizedBox(height: 8),
-            _railButton(Icons.logout_rounded, '退出登录', false, chat.disconnect),
+            _railButton(Icons.logout_rounded, '退出登录', false, _logout),
             const SizedBox(height: 18),
           ],
         ),
@@ -2311,7 +2229,7 @@ Widget voiceHoldButton() {
                   ),
                   onTap: () {
                     LayerX.dismiss<void>(dialogContext);
-                    chat.disconnect();
+                    _logout();
                   },
                 ),
               ],
