@@ -81,12 +81,13 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Widget _loginForm({required bool desktop}) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: ConstrainedBox(
-          constraints: BoxConstraints.tightFor(width: desktop ? 360 : 420),
+          constraints: BoxConstraints.tightFor(
+            width: desktop ? 360 : MediaQuery.sizeOf(context).width - 48,
+          ),
           child: Card(
             elevation: desktop ? 3 : 0,
             child: Padding(
