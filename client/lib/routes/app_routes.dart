@@ -1,13 +1,15 @@
 import 'package:rxflare/rxflare.dart';
 
+import 'app_route_paths.dart';
+
 import '../screens/mobile_contact_profile_page.dart';
 import '../screens/mobile_profile_page.dart';
 import '../widgets/desktop_window_shell.dart';
 
 class AppRoutes {
-  static const home = '/';
-  static const mobileProfile = '/mobileProfile';
-  static const mobileContactProfile = '/mobile-contact-profile';
+  static const home = AppRoutePaths.home;
+  static const mobileProfile = AppRoutePaths.mobileProfile;
+  static const mobileContactProfile = AppRoutePaths.mobileContactProfile;
 
   static final routes = <String, RxRoute>{
     home: RxRoute(builder: () => const DesktopWindowShell()),
