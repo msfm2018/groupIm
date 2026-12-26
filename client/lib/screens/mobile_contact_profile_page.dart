@@ -17,12 +17,16 @@ class MobileContactProfileArgs {
 }
 
 class MobileContactProfilePage extends StatelessWidget {
-  const MobileContactProfilePage({super.key, required this.args});
-
-  final MobileContactProfileArgs args;
+  const MobileContactProfilePage({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final args = rxr.args<MobileContactProfileArgs>();
+    if (args == null) {
+      return const Scaffold(
+        body: Center(child: Text('好友资料页面缺少路由参数')),
+      );
+    }
     final chat = args.chat;
     final id = args.friendId;
     return Scaffold(
