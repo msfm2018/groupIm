@@ -6,7 +6,6 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
-import '../widgets/desktop_window_shell.dart';
 import 'package:http/http.dart' as http;
 import 'package:rxflare/rxflare.dart';
 import 'package:media_kit/media_kit.dart';
