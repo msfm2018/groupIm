@@ -142,25 +142,33 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isIOS = defaultTargetPlatform == TargetPlatform.iOS;
-    return Rx(() => MaterialApp(
-          builder: LayerX.init(),
-          debugShowCheckedModeBanner: false,
+
+    return Rx(() => RxWidgetsApp(
           title: '局域网即时通讯',
-          theme: _buildTheme(Brightness.light, isIOS),
-          darkTheme: _buildTheme(Brightness.dark, isIOS),
-          themeMode: AppThemeController.mode,
-          home: RxWidgetsApp(
-            title: '局域网即时通讯',
-            color: const Color(0xFF07C160),
-            initialRoute: AppRoutes.home,
-            routes: AppRoutes.routes,
-            locale: const Locale('zh', 'CN'),
-            localizationsDelegates: GlobalMaterialLocalizations.delegates,
-            supportedLocales: const [
-              Locale('zh', 'CN'),
-              Locale('en', 'US'),
-            ],
-          ),
+          color: const Color(0xFF07C160),
+          initialRoute: AppRoutes.home,
+          routes: AppRoutes.routes,
+          locale: const Locale('zh', 'CN'),
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: const [
+            Locale('zh', 'CN'),
+            Locale('en', 'US'),
+          ],
+          builder: (context, child) {
+            final brightness = AppThemeController.mode == ThemeMode.system
+                ? MediaQuery.platformBrightnessOf(context)
+                : AppThemeController.mode == ThemeMode.dark
+                    ? Brightness.dark
+                    : Brightness.light;
+
+            final themedChild = Theme(
+              data: _buildTheme(brightness, isIOS),
+              child: child ?? const SizedBox.shrink(),
+            );
+
+            return LayerX.init()(context, themedChild);
+          },
         ));
   }
+}
 }
