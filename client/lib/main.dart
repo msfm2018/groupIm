@@ -146,7 +146,7 @@ class MyApp extends StatelessWidget {
     return Rx(() => RxWidgetsApp(
           title: '局域网即时通讯',
           color: const Color(0xFF07C160),
-          initialRoute: AppRoutes.home,
+          initialRoute: AppRoutes.login,
           routes: AppRoutes.routes,
           locale: const Locale('zh', 'CN'),
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
