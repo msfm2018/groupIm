@@ -154,11 +154,8 @@ class MyApp extends StatelessWidget {
             title: '局域网即时通讯',
             color: const Color(0xFF07C160),
             routes: AppRoutes.routes,
-            localizationsDelegates: const [
-              GlobalMaterialLocalizations.delegate,
-              GlobalWidgetsLocalizations.delegate,
-              GlobalCupertinoLocalizations.delegate,
-            ],
+            locale: const Locale('zh', 'CN'),
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
             supportedLocales: const [
               Locale('zh', 'CN'),
               Locale('en', 'US'),
