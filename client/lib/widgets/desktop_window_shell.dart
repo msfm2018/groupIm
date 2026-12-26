@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:rxflare/rxflare.dart';
 
+import '../screens/chat_page.dart';
+
 
 /// Shared desktop chrome color used by the title bar and navigation rail.
 class DesktopWindowTheme {
@@ -24,9 +26,7 @@ class DesktopWindowTheme {
 
 /// Unified frameless window shell for Windows, macOS and Linux.
 class DesktopWindowShell extends StatefulWidget {
-  const DesktopWindowShell({super.key, required this.child});
-
-  final Widget child;
+  const DesktopWindowShell({super.key});
 
   @override
   State<DesktopWindowShell> createState() => _DesktopWindowShellState();
@@ -91,7 +91,7 @@ class _DesktopWindowShellState extends State<DesktopWindowShell> {
   @override
   Widget build(BuildContext context) {
     final content = !_isDesktop || _window == null
-        ? widget.child
+        ? const ChatPage()
         : Obx(() => ColoredBox(
               color: DesktopWindowTheme.backgroundColor.value,
               child: DragToResizeArea(
@@ -102,7 +102,7 @@ class _DesktopWindowShellState extends State<DesktopWindowShell> {
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.only(bottom: 4),
-                        child: widget.child,
+                        child: const ChatPage(),
                       ),
                     ),
                   ],
