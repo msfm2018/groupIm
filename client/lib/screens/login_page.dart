@@ -240,7 +240,7 @@ class _LoginPageState extends State<LoginPage> {
                 ],
               ),
             ),
-            child: _loginForm(desktop: false),
+            child: Rx(() => _loginForm(desktop: false)),
           ),
         ),
       );
@@ -253,7 +253,7 @@ class _LoginPageState extends State<LoginPage> {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
-                child: _loginForm(desktop: true),
+                child: Rx(() => _loginForm(desktop: true)),
               ),
             ),
           ),
