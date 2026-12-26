@@ -15,7 +15,7 @@ import '../core/app_config.dart';
 import '../core/app_theme_controller.dart';
 import '../models/chat_message.dart';
 import '../controllers/chat_controller.dart';
-import '../routes/app_routes.dart';
+import '../routes/app_route_paths.dart';
 import 'mobile_contact_profile_page.dart';
 import '../services/webrtc_call_service.dart';
 
@@ -905,7 +905,7 @@ class _ChatPageState extends State<ChatPage> {
   /// On mobile, contacts open a profile first; only its actions start a chat/call.
   void _showMobileContactProfile(String id) {
     unawaited(rxr.to<void>(
-      AppRoutes.mobileContactProfile,
+      AppRoutePaths.mobileContactProfile,
       arguments: MobileContactProfileArgs(
         chat: chat,
         friendId: id,
@@ -1048,7 +1048,7 @@ class _ChatPageState extends State<ChatPage> {
           child: InkWell(
             onTap: () {
               chat.requestProfile();
-              unawaited(rxr.to<void>(AppRoutes.mobileProfile, arguments: chat));
+              unawaited(rxr.to<void>(AppRoutePaths.mobileProfile, arguments: chat));
             },
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 26),
