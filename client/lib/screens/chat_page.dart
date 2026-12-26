@@ -18,6 +18,7 @@ import '../controllers/chat_controller.dart';
 import '../routes/app_route_paths.dart';
 import 'mobile_contact_profile_page.dart';
 import '../services/webrtc_call_service.dart';
+import '../widgets/desktop_window_shell.dart';
 
 class ChatPage extends StatefulWidget {
   const ChatPage({super.key});
